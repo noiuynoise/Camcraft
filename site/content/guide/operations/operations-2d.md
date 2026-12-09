@@ -685,7 +685,16 @@ same option as on 2D Offset:
   it is cut with Offset rings from the island or part wall out, and the
   notes say so.
 
-The Trochoidal method has no ring order: it refuses Inside and Outside.
+With **Outside**, an area that is open past the stock edge, or ends on
+it, is entered from the air. Spiral seats its entry helix in the air
+outside the stock and grows into the material from the open side.
+Trochoidal goes down in the air and joins its first loops with a tangent
+arc; it does not bore. Where the open edge is too narrow, or the entry
+cannot be proved clear of the stock, the operation keeps its usual entry
+and the notes say why. The stock outline decides what is open: clamps
+and fixtures are not read.
+
+The Trochoidal method has no ring order: it refuses Inside.
 
 **Do not touch** (Geometry tab, **Boundaries**): as 2D Offset, with both
 methods. 2D Adaptive plans one area for all levels, so its keep-out covers

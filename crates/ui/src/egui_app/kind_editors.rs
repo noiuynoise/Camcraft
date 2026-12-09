@@ -70,7 +70,8 @@ pub(super) fn roughing2d_pane(
         if let Some(s) = pass_start {
             super::pass_start_row::pass_start_row(ui, tag, s);
             // #3355: the Trochoidal loops have no ring order; said by name.
-            if trochoidal && *s != camcraft_app::machining2d::PassStart::Auto {
+            // #6102: Outside enters an open edge from the air, not refused.
+            if trochoidal && *s == camcraft_app::machining2d::PassStart::Inside {
                 consequence(ui, super::pass_start_row::TROCH_PASS_START_REFUSED);
             }
         }

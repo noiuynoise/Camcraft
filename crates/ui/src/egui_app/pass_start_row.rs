@@ -13,10 +13,11 @@ use super::fields::*;
 pub(crate) const PASS_START_LABEL: &str = "Pass starts at";
 
 /// The consequence line under the row when the 2D Adaptive method is
-/// Trochoidal and the row is off Auto (#3355): its loops have no ring
-/// order, so the generator refuses the operation by name.
+/// Trochoidal and the row is Inside (#3355): its loops have no ring
+/// order, so the generator refuses the operation by name. Outside is not
+/// refused: it enters an open edge from the air (#6102).
 pub(crate) const TROCH_PASS_START_REFUSED: &str =
-    "Inside and Outside are not available with the Trochoidal method (its loops have no ring order): the operation is refused";
+    "Inside is not available with the Trochoidal method (its loops have no ring order): the operation is refused";
 
 /// The note under the row when a Bore is Helical and the row is off
 /// Auto (#3360 x #2830): one helix per hole has no ring order, so the
