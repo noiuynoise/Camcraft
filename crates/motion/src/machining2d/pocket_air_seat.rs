@@ -43,6 +43,10 @@ const REACH_MARGIN: f64 = 0.5;
 /// before the seat is refused: offset noise only.
 const COVER_TOL: f64 = 1e-3;
 
+/// An air-seeded plan with its open centre area, why it is not used, or
+/// `None` where the area has no air side.
+type Seeded = Option<Result<(Planned, Region), String>>;
+
 /// The Adaptive passes of `region` (centre area `center`) grown from a
 /// descent in the air past its open edge, or why not.
 ///
@@ -53,7 +57,7 @@ const COVER_TOL: f64 = 1e-3;
 ///   name and says `why`.
 /// - `Ok(Some(Ok(planned)))`: the plan, with its open centre area: every
 ///   move of it below the retract plane is in that area.
-pub(super) fn air_seeded(region: &Region, center: &Region, p: &PocketParams, side: &StartSide) -> Result<Option<Result<(Planned, Region), String>>, GenError> {
+pub(super) fn air_seeded(region: &Region, center: &Region, p: &PocketParams, side: &StartSide) -> Result<Seeded, GenError> {
     let r = p.tool_diameter * 0.5;
     let helix_r = match p.entry {
         Entry3D::Helix => p.helix_radius.max(0.0),
