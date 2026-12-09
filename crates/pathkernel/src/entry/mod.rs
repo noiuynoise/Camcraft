@@ -14,6 +14,7 @@
 //! consulted.
 
 mod air;
+mod air_open;
 mod column;
 mod exit;
 mod hole;
@@ -22,6 +23,7 @@ mod proof;
 mod room;
 mod stage;
 
+pub use air_open::{NO_AIR_LEAD, OpenLead, open_lead};
 pub use exit::{
     BAD_EXIT, EXIT_OFF_CUT, Exit, LEAD_OUT_NAME, NO_END_DIRECTION, NO_LEAD_OUT_ROOM, RAPID_IN_MATERIAL, STRAIGHT_UP_NAME, UNPROVED_LEAD_OUT,
 };
