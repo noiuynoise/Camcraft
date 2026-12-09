@@ -90,8 +90,16 @@ reading. Making it opt-in under Outside keeps the default output unchanged
 - the stock simulation of the post;
 - stock to leave above 0;
 - "Do not touch" together with Outside (notes only);
-- Spiral on an oblique edge;
-- the Trochoidal retry fallback.
+- the Trochoidal retry fallback;
+- the heavy and light lanes on the merged head.
+
+**Seen on drawings, not pinned** (six boundaries, tool Ø 10, at the merge
+head): Spiral enters from the air only on the slot that ends on the stock
+edge. The open bay (a retract hop in stock), the corner notch (load over
+the limit), the 30° edge and the narrow mouth (the plan crosses itself)
+keep the rings and a note. Trochoidal enters from the air on the bay, the
+corner notch and the 30° edge. A 40-wide slot whose lanes run across the
+slot gets no lane end at the open edge, so it keeps its bores and a note.
 
 **Cost to change:**
 - Making it automatic (Auto) is one condition in each adapter, plus new
