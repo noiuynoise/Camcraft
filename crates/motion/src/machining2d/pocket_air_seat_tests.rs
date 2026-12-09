@@ -1,13 +1,20 @@
-//! Pins of the air-seeded entry (#6102, #5568). Ours.
+//! Pins of the air-seeded growth (#5568, #6102): a 70 x 70 stock centred on
+//! the origin, R = 5, two levels. The slot that ends on the stock edge is
+//! entered from the air; the open bay of the handoff probe, a closed
+//! pocket, a narrow mouth and a plunge entry keep a named fallback; Auto
+//! and the closed pocket are unchanged to the byte. Ours.
 
 use super::*;
-use crate::cl::Toolpath;
+use crate::cl::{MoveKind, Toolpath};
 use crate::entry::Entry3D;
 use crate::geo2d::{Loop, Point2};
 use crate::load::DEFAULT_OPTIMAL_LOAD;
 use crate::machining2d::{CornerRelief, PassStart, StartSide, pocket_started_on};
 
+use super::super::pocket_hsm::{RINGS_FALLBACK, in_air};
+
 const R: f64 = 5.0;
+const TOP: f64 = 10.0;
 
 fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Region {
     let Ok(l) = Loop::new(vec![Point2::new(x0, y0), Point2::new(x1, y0), Point2::new(x1, y1), Point2::new(x0, y1)]) else { panic!("loop") };
@@ -15,7 +22,8 @@ fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Region {
     r
 }
 
-fn params(entry: Entry3D, top: f64, bottom: f64) -> PocketParams {
+/// Two levels: z = 5 and z = 0 under a top at 10.
+fn params(entry: Entry3D) -> PocketParams {
     PocketParams {
         blend_radius: None,
         tool_diameter: 2.0 * R,
@@ -23,8 +31,8 @@ fn params(entry: Entry3D, top: f64, bottom: f64) -> PocketParams {
         stock_to_leave: 0.0,
         clearance_z: 40.0,
         retract_z: None,
-        top_z: top,
-        bottom_z: bottom,
+        top_z: TOP,
+        bottom_z: 0.0,
         stepdown: 5.0,
         feed: 1200.0,
         plunge_feed: 300.0,
@@ -42,9 +50,26 @@ fn stock() -> Region {
     rect(-35.0, -35.0, 35.0, 35.0)
 }
 
-fn cut(region: &Region, start: PassStart, stock: Option<&Region>, p: &PocketParams) -> Result<Toolpath, GenError> {
-    let side = StartSide { start, stock: stock.cloned(), around_part: false };
-    pocket_started_on(region, p, &[], &CornerRelief::default(), &side)
+/// The open bay of the handoff probe: walls at x = 0 and y = +-20, open
+/// past the stock edge at x = 35.
+fn bay() -> Region {
+    rect(0.0, -20.0, 48.0, 20.0)
+}
+
+/// The usual pick: a slot whose area ends exactly on the stock edge.
+fn slot() -> Region {
+    rect(0.0, -20.0, 35.0, 20.0)
+}
+
+fn side(start: PassStart, stock: Option<Region>) -> StartSide {
+    StartSide { start, stock, around_part: false }
+}
+
+fn cut(region: &Region, start: PassStart, stock: Option<Region>, p: &PocketParams) -> Toolpath {
+    match pocket_started_on(region, p, &[], &CornerRelief::default(), &side(start, stock)) {
+        Ok(t) => t,
+        Err(e) => panic!("{start:?}: {e}"),
+    }
 }
 
 /// FNV-1a of the moves and notes: the golden of a path.
@@ -53,38 +78,120 @@ fn print(t: &Toolpath) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
 }
 
-#[test]
-fn record_goldens() {
-    let p = params(Entry3D::Helix, 10.0, 0.0);
-    let closed = rect(-30.0, -30.0, 30.0, 30.0);
-    let bay = rect(0.0, -20.0, 48.0, 20.0);
-    for (name, t) in [
-        ("closed auto", cut(&closed, PassStart::Auto, None, &p)),
-        ("closed outside", cut(&closed, PassStart::Outside, Some(&stock()), &p)),
-        ("bay auto", cut(&bay, PassStart::Auto, None, &p)),
-        ("bay auto stock", cut(&bay, PassStart::Auto, Some(&stock()), &p)),
-        ("bay outside", cut(&bay, PassStart::Outside, Some(&stock()), &p)),
-    ] {
-        match t {
-            Ok(t) => println!("GOLDEN {name} {:#x} moves {} notes {:?}", print(&t), t.moves.len(), t.notes),
-            Err(e) => println!("GOLDEN {name} ERR {e}"),
+/// The XY points of a move, arcs sampled.
+fn xy(m: &crate::cl::Move) -> Vec<Point2> {
+    m.chords(0.01).into_iter().flat_map(|(a, b)| [a, b]).collect()
+}
+
+/// The descents from above the material: each run of downward moves that
+/// starts at or above the top (the clearance rapid, the helix or plunge
+/// under it), and every plunge.
+fn descents(t: &Toolpath) -> Vec<&crate::cl::Move> {
+    let mut out = Vec::new();
+    let mut run = false;
+    for m in &t.moves {
+        let down = m.to.z < m.from.z - 1e-9;
+        run = down && (run || m.from.z >= TOP - 1e-9);
+        if run || (down && m.kind == MoveKind::Plunge) {
+            out.push(m);
+        }
+    }
+    out
+}
+
+fn air_entered(t: &Toolpath) {
+    assert!(t.notes.iter().any(|n| n.starts_with(AIR_SEEDED)), "{:?}", t.notes);
+    assert!(!t.notes.iter().any(|n| n.contains(RINGS_FALLBACK) || n.contains("bore helix")), "{:?}", t.notes);
+    let ds = descents(t);
+    assert!(ds.iter().filter(|m| m.from.z >= TOP - 1e-9).count() >= 2, "one descent a level at least");
+    for m in ds {
+        for e in xy(m) {
+            // The old planner's oracle, not the kernel's.
+            assert!(in_air(&stock(), e, R), "a descent in the stock at {e:?}: {m:?}");
         }
     }
 }
 
-#[test]
-fn probe() {
-    for (name, area) in [("bay", rect(0.0, -20.0, 48.0, 20.0)), ("slot", rect(0.0, -20.0, 35.0, 20.0))] {
-        for (entry, k) in [(Entry3D::Helix, (0.6, 0.25)), (Entry3D::Helix, (0.8, 0.25)), (Entry3D::Helix, (1.0, 0.25)), (Entry3D::Helix, (0.8, 0.5)), (Entry3D::Plunge, (0.8, 0.25)), (Entry3D::Plunge, (1.0, 0.5))] {
-            let p = params(entry, 10.0, 0.0);
-            let center = area.offset(-R).expect("center");
-            let side = StartSide { start: PassStart::Outside, stock: Some(stock()), around_part: false };
-            match air_seeded_with(&area, &center, &p, &side, k) {
-                Ok(Some(Ok((pl, open)))) => println!("PROBE {name} {entry:?} {k:?} OK seed {:?} passes {} notes {:?}", seed_of(&pl), pl.0.len(), pl.1.iter().filter(|n| n.contains("worst") || n.contains("hops") || n.contains("no step")).collect::<Vec<_>>()),
-                Ok(Some(Err(why))) => println!("PROBE {name} {entry:?} {k:?} REFUSED {why}"),
-                Ok(None) => println!("PROBE {name} {entry:?} {k:?} NONE"),
-                Err(e) => println!("PROBE {name} {entry:?} {k:?} ERR {e}"),
+/// Every move below the top is in the open centre area; inside the stock
+/// it is the tool radius off the part (the stock less the area): read on
+/// the part, not on the open centre.
+fn never_in_the_part(t: &Toolpath, area: &Region, open: &Region) {
+    let part = match stock().difference(area) {
+        Ok(p) => p,
+        Err(e) => panic!("{e}"),
+    };
+    let mut n = 0;
+    for m in t.moves.iter().filter(|m| m.from.z < TOP - 1e-9 || m.to.z < TOP - 1e-9) {
+        for q in xy(m) {
+            n += 1;
+            assert!(open.contains(q) || super::super::adaptive::boundary_dist(open, q) < 1e-3, "off the open centre at {q:?}");
+            if stock().contains(q) {
+                assert!(!part.contains(q) && super::super::adaptive::boundary_dist(&part, q) >= R - 1e-3, "in the part at {q:?}");
             }
         }
     }
+    assert!(n > 100, "{n} points read");
+}
+
+fn open_of(area: &Region, p: &PocketParams) -> Region {
+    let center = match area.offset(-R) {
+        Ok(c) => c,
+        Err(e) => panic!("{e}"),
+    };
+    match air_seeded(area, &center, p, &side(PassStart::Outside, Some(stock()))) {
+        Ok(Some(Ok((_, open)))) => open,
+        other => panic!("no air-seeded plan: {:?}", other.map(|o| o.map(|r| r.map(|_| ())))),
+    }
+}
+
+#[test]
+fn a_slot_ending_on_the_stock_edge_is_grown_from_the_air() {
+    let p = params(Entry3D::Helix);
+    let t = cut(&slot(), PassStart::Outside, Some(stock()), &p);
+    air_entered(&t);
+    never_in_the_part(&t, &slot(), &open_of(&slot(), &p));
+}
+
+/// The bay's growth reaches its far corner only by a retract hop that
+/// descends in the stock: refused by name, the rings cut it as before.
+#[test]
+fn the_open_bay_falls_back_by_name_and_auto_is_unchanged() {
+    let p = params(Entry3D::Helix);
+    let t = cut(&bay(), PassStart::Outside, Some(stock()), &p);
+    assert!(t.notes.iter().any(|n| n.starts_with(AIR_NOT_USED) && n.contains("retract hops")), "{:?}", t.notes);
+    assert!(t.notes.iter().any(|n| n.contains(RINGS_FALLBACK)), "{:?}", t.notes);
+    assert!(!t.notes.iter().any(|n| n.starts_with(AIR_SEEDED)), "{:?}", t.notes);
+    // Recorded at c22fdf18d.
+    assert_eq!(print(&cut(&bay(), PassStart::Auto, None, &p)), 0x83fa_6179_8e60_d1fc);
+    assert_eq!(print(&cut(&bay(), PassStart::Auto, Some(stock()), &p)), 0x83fa_6179_8e60_d1fc);
+}
+
+#[test]
+fn a_closed_pocket_is_unchanged() {
+    let p = params(Entry3D::Helix);
+    let closed = rect(-30.0, -30.0, 30.0, 30.0);
+    // Recorded at c22fdf18d.
+    assert_eq!(print(&cut(&closed, PassStart::Auto, None, &p)), 0xcd7b_10e8_15f6_291d);
+    assert_eq!(print(&cut(&closed, PassStart::Outside, Some(stock()), &p)), 0x7cfa_b100_0325_3830);
+}
+
+/// A room with an 8 mm neck to the stock edge: the tool does not fit the
+/// mouth, so there is no air side and the named fallback stands.
+#[test]
+fn a_narrow_mouth_keeps_the_named_fallback() {
+    let Ok(area) = rect(-15.0, -15.0, 15.0, 15.0).union(&rect(0.0, -4.0, 35.0, 4.0)) else { panic!("union") };
+    let t = cut(&area, PassStart::Outside, Some(stock()), &params(Entry3D::Helix));
+    assert!(t.notes.iter().any(|n| n.contains("in the air past the stock edge") && n.contains(RINGS_FALLBACK)), "{:?}", t.notes);
+    assert!(!t.notes.iter().any(|n| n.starts_with(AIR_SEEDED)), "{:?}", t.notes);
+}
+
+/// A plunge's tool-size bore cannot hold the load on the first turn out:
+/// the growth is not taken from the air, and the note says why.
+#[test]
+fn a_plunge_or_ramp_entry_falls_back_by_name() {
+    let t = cut(&slot(), PassStart::Outside, Some(stock()), &params(Entry3D::Plunge));
+    assert!(t.notes.iter().any(|n| n.starts_with(AIR_NOT_USED) && n.contains("load")), "{:?}", t.notes);
+    assert!(t.notes.iter().any(|n| n.contains(RINGS_FALLBACK)), "{:?}", t.notes);
+    let t = cut(&slot(), PassStart::Outside, Some(stock()), &params(Entry3D::Ramp));
+    assert!(t.notes.iter().any(|n| n.starts_with(AIR_NOT_USED) && n.contains("ramp")), "{:?}", t.notes);
 }

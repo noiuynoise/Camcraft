@@ -19,7 +19,7 @@ pub const GROWTH_GEOMETRY: &str = "the air growth area could not be computed fro
 
 /// The air past the descent's own room that the growth may use, as a share
 /// of the tool radius: room for the first ring to turn about the descent.
-pub const GROWTH_AIR_PER_R: f64 = 0.5;
+pub const GROWTH_AIR_PER_R: f64 = 0.25;
 
 /// A descent in the air and the centre area that the growth from it may use.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,18 +54,12 @@ fn edge_dist(r: &Region, p: Point2) -> f64 {
 ///
 /// `Ok(None)`: no descent has the room in that area (`NO_AIR_ROOM`).
 pub fn air_growth(side: &AirSide, toward: Point2, room: f64) -> Result<Option<AirGrowth>, Refusal> {
-    air_growth_by(side, toward, room, GROWTH_AIR_PER_R)
-}
-
-/// [`air_growth`] with `air_per_r` tool radii of air past the descent's
-/// room in place of [`GROWTH_AIR_PER_R`].
-pub fn air_growth_by(side: &AirSide, toward: Point2, room: f64, air_per_r: f64) -> Result<Option<AirGrowth>, Refusal> {
-    if !finite(&[toward.x, toward.y, room, air_per_r]) || room < 0.0 || air_per_r < 0.0 {
+    if !finite(&[toward.x, toward.y, room]) || room < 0.0 {
         return Err(Refusal::new(Stage::Region, BAD_GROWTH_INPUT));
     }
     let Some(seed) = side.descent(toward, room)? else { return Ok(None) };
     let r = side.radius();
-    let band = geo(side.stock().offset(r + side.gap() + 2.0 * room + air_per_r * r))?;
+    let band = geo(side.stock().offset(r + side.gap() + 2.0 * room + GROWTH_AIR_PER_R * r))?;
     let kept = geo(side.center().intersect(&band))?;
     let mut center = None;
     for l in kept.loops().iter().filter(|l| l.is_ccw()) {

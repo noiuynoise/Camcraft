@@ -332,11 +332,19 @@ pub(super) fn pocket_over_with_relief(
     // The HSM plan may choose where its entry stands (`pocket_hsm`); a
     // proved hole seats it, or no hole is handed on (`adaptive_predrilled`).
     let mut holes = holes;
+    let mut open = None;
     let (mut passes, strategy, room, joins) = match strategy {
         PocketStrategy::Adaptive => {
-            let ((passes, notes, s, room, joins), served) =
+            let (planned, served) =
                 super::adaptive_predrilled::passes_from(region, center, p, "this pocket", side, holes)?;
             holes = served;
+            // #5568: an Outside area open past the stock edge, refused the
+            // air start above, grows from the air; its moves keep to its
+            // open centre area, the emitter's too.
+            let ((passes, notes, s, room, joins), air) = super::pocket_air_seat::instead(region, center, p, side, planned)?;
+            if air.is_some() {
+                (holes, open) = (&[], air);
+            }
             notes.into_iter().for_each(|n| b.note(n));
             (passes, s, room, joins)
         }
@@ -346,6 +354,7 @@ pub(super) fn pocket_over_with_relief(
             (passes, s, None, Vec::new())
         }
     };
+    let center = open.as_ref().unwrap_or(center);
     // #5671: the helix of an Adaptive entry leaves a ramp ring; its pitch
     // keeps the lap that cuts the ring inside the planner's own load cap.
     let pitched = super::adaptive_helix_pitch::capped(p, strategy)?;

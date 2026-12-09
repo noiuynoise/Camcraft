@@ -19,9 +19,6 @@ use super::pass_start::{PassStart, StartSide};
 /// `Ok(None)`: Auto or Inside, no stock, an Outside band round a part (the
 /// air rings of #1950 plan it), or no air side (a closed pocket keeps its
 /// entry).
-// The spiral and trochoidal call sites of #5568 / #6102 use it; until
-// they land only the pin below does.
-#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn air_side_of(area: &Region, side: &StartSide, keep_out: &Region, r: f64, leave: f64, reach: f64) -> Result<Option<AirSide>, GenError> {
     if side.start != PassStart::Outside || side.around_part {
         return Ok(None);
