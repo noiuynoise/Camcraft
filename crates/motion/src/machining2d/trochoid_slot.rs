@@ -216,6 +216,8 @@ pub(super) struct LaneLayout {
     pub(super) b: f64,
     pub(super) room: f64,
     pub(super) open: bool,
+    /// The lane runs round a closed spine (`layout_closed`).
+    pub(super) closed: bool,
     pub(super) entry: Point2,
     pub(super) tp: TrochoidParams,
 }
@@ -292,7 +294,7 @@ pub(super) fn plan_lane_layout(chain: &[Point2], p: &TrochoidParams, open: bool,
             )));
         }
         let entry = bore_start(&lay, p, open);
-        return Ok(LaneLayout { lay, step, deg: q.max_deg, b, room, open, entry, tp: *p });
+        return Ok(LaneLayout { lay, step, deg: q.max_deg, b, room, open, closed, entry, tp: *p });
     }
     let cap = |s: f64| {
         format!(

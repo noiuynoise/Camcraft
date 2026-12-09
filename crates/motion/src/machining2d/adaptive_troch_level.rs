@@ -101,7 +101,7 @@ pub(crate) fn plan_troch_level(center: &Region, p: &PocketParams, t: &AdaptiveTr
     // off: the area grown back by the radius (and the stock to leave).
     let reach = center.offset(r)?;
     let region = if p.stock_to_leave > 0.0 { center.offset(r + p.stock_to_leave)? } else { reach.clone() };
-    let planned = plan_all_lanes(&region, center, p, t)?;
+    let planned = plan_all_lanes(&region, center, p, t, None)?;
     let clean =
         plan_cleanup_checked(&region, center, &reach, &planned.layouts, &planned.used_center, &planned.cleared, p, t)?;
     let rest = rest_share(&reach, &clean.cleared);

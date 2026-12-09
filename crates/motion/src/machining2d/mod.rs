@@ -134,6 +134,9 @@ mod adaptive_method;
 mod adaptive_helix_pitch;
 mod adaptive_predrilled;
 mod adaptive_troch;
+mod adaptive_troch_air;
+pub use adaptive_troch_air::TROCHOIDAL_AVOID_OUTSIDE_NOTE;
+mod adaptive_troch_lane;
 mod adaptive_avoid;
 mod adaptive_troch_check;
 mod adaptive_troch_clean;
@@ -290,7 +293,7 @@ pub use unreached::{unreached_corner_note, unreached_corners, unreached_note, un
 pub use adaptive::{rest_adaptive, rest_levels, RestStock, StockFloor, REST_STOCK_FILM};
 pub use adaptive_method::AdaptiveMethod;
 pub use pocket_hsm_start::trochoidal_pass_start_refusal;
-pub use adaptive_troch::{AdaptiveTrochParams, adaptive_trochoidal, adaptive_trochoidal_with};
+pub use adaptive_troch::{AdaptiveTrochParams, adaptive_trochoidal, adaptive_trochoidal_on, adaptive_trochoidal_with};
 pub use adaptive_troch_check::{
     CLEANUP_ENGAGEMENT_NOTE_PREFIX, cleanup_engagement_exceeded, cleanup_engagement_move, cleanup_engagement_note,
 };

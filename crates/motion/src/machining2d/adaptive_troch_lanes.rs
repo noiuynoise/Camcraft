@@ -8,6 +8,8 @@ use crate::load::load_step;
 
 use super::adaptive::{Spine, medial_spine, widest_point};
 use super::adaptive_troch::AdaptiveTrochParams;
+use super::adaptive_troch_air::toward_air;
+use camcraft_pathkernel::region_air::AirSide;
 use super::adaptive_troch_slice::{candidate_angles, dedup_open, layout_confined, rotate_to_longest_edge, slice_angle};
 pub(super) use super::adaptive_troch_slice::{clearance, rest_share, straightened};
 use super::face::GenError;
@@ -66,11 +68,14 @@ pub(super) fn narrow_err(clear: f64, p: &PocketParams) -> GenError {
     ))
 }
 
+/// The lanes of `center`. With an air side `air` (#6102, Outside), each
+/// open lane starts at its end nearer the air, where it is entered.
 pub(super) fn plan_all_lanes(
     region: &Region,
     center: &Region,
     p: &PocketParams,
     t: &AdaptiveTrochParams,
+    air: Option<&AirSide>,
 ) -> Result<PlannedLanes, GenError> {
     let d = p.tool_diameter;
     let Some((_, widest)) = widest_point(center) else {
@@ -89,10 +94,10 @@ pub(super) fn plan_all_lanes(
         if widest_point(comp).is_none_or(|(_, w)| w - WALL_MARGIN <= MIN_BAND_PER_D * d) {
             continue;
         }
-        if comps.len() == 1 && try_single_fast_path(comp, &reach, p, t, &mut layouts, &mut used_center, &mut cleared)? {
+        if comps.len() == 1 && try_single_fast_path(comp, &reach, p, t, air, &mut layouts, &mut used_center, &mut cleared)? {
             continue;
         }
-        fill_component(comp, center, &reach, p, t, &mut layouts, &mut used_center, &mut cleared)?;
+        fill_component(comp, center, &reach, p, t, air, &mut layouts, &mut used_center, &mut cleared)?;
     }
     if layouts.is_empty() {
         return Err(narrow_err(widest, p));
@@ -131,11 +136,13 @@ fn plan_lane_safe(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn try_single_fast_path(
     comp: &Region,
     reach: &Region,
     p: &PocketParams,
     t: &AdaptiveTrochParams,
+    air: Option<&AirSide>,
     layouts: &mut Vec<LaneLayout>,
     used_center: &mut Region,
     cleared: &mut Region,
@@ -143,7 +150,7 @@ fn try_single_fast_path(
     let (d, r) = (p.tool_diameter, 0.5 * p.tool_diameter);
     match medial_spine(comp)? {
         Ok((Spine::Open(pts), half)) => {
-            let chain = dedup_open(&straightened(&pts, SPINE_TOL * half));
+            let chain = toward_air(dedup_open(&straightened(&pts, SPINE_TOL * half)), air);
             if chain.len() < 2 {
                 return Ok(false);
             }
@@ -211,6 +218,7 @@ fn fill_component(
     reach: &Region,
     p: &PocketParams,
     t: &AdaptiveTrochParams,
+    air: Option<&AirSide>,
     layouts: &mut Vec<LaneLayout>,
     used_center: &mut Region,
     cleared: &mut Region,
@@ -239,12 +247,12 @@ fn fill_component(
             if sub.offset(r - 0.02)?.intersect(&uncut)?.area() < min_uncut {
                 continue;
             }
-            if pass > 0 && sub.loops().len() == 1 && try_residual_medial(sub, center, p, t, layouts, used_center, cleared)? {
+            if pass > 0 && sub.loops().len() == 1 && try_residual_medial(sub, center, p, t, air, layouts, used_center, cleared)? {
                 added = true;
                 continue;
             }
-            if try_parallel_sub(sub, center, p, t, pass > 0, layouts, used_center, cleared)?
-                || try_residual_medial(sub, center, p, t, layouts, used_center, cleared)?
+            if try_parallel_sub(sub, center, p, t, pass > 0, air, layouts, used_center, cleared)?
+                || try_residual_medial(sub, center, p, t, air, layouts, used_center, cleared)?
             {
                 added = true;
             }
@@ -256,11 +264,13 @@ fn fill_component(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn try_residual_medial(
     sub: &Region,
     center: &Region,
     p: &PocketParams,
     t: &AdaptiveTrochParams,
+    air: Option<&AirSide>,
     layouts: &mut Vec<LaneLayout>,
     used_center: &mut Region,
     cleared: &mut Region,
@@ -269,7 +279,7 @@ fn try_residual_medial(
     let Ok(Ok((Spine::Open(pts), half))) = medial_spine(sub) else {
         return Ok(false);
     };
-    let chain = dedup_open(&straightened(&pts, SPINE_TOL * half));
+    let chain = toward_air(dedup_open(&straightened(&pts, SPINE_TOL * half)), air);
     if chain.len() < 2 {
         return Ok(false);
     }
@@ -303,6 +313,7 @@ fn try_parallel_sub(
     p: &PocketParams,
     t: &AdaptiveTrochParams,
     allow_short: bool,
+    air: Option<&AirSide>,
     layouts: &mut Vec<LaneLayout>,
     used_center: &mut Region,
     cleared: &mut Region,
@@ -337,7 +348,7 @@ fn try_parallel_sub(
     let mut placed = false;
     let mut step_hint: Option<f64> = None;
     for seg in segs {
-        let chain = vec![seg[0], seg[1]];
+        let chain = toward_air(vec![seg[0], seg[1]], air);
         if let Ok(lay) = plan_lane_safe(&chain, b_use, None, step_hint, b_use > r, false, p, t)
             && layout_confined(&lay, center, false, p)?
         {
