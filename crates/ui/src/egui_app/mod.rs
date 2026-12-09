@@ -58,6 +58,7 @@ mod tips;
 mod settings_about;
 mod settings_drop;
 pub(crate) mod settings_graphics;
+pub(crate) mod settings_navigation;
 pub(crate) mod settings_moved;
 pub(crate) mod settings_toolbar;
 pub(crate) mod settings_window;

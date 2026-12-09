@@ -21,6 +21,8 @@ pub mod display_quality;
 pub mod draw_list;
 pub mod ground_shadow;
 pub(crate) mod look_at;
+/// Mouse navigation presets (Fusion, SolidWorks, ...), ported from SolidCraft.
+pub mod nav_preset;
 pub(crate) mod look_at_plane;
 pub mod occlusion;
 pub(crate) mod shade_cache;
@@ -169,6 +171,8 @@ mod pockets_tests;
 mod wcs_gizmo_tests;
 #[cfg(test)]
 mod move_drag_tests;
+#[cfg(test)]
+mod nav_preset_tests;
 #[cfg(test)]
 mod turn_drag_tests;
 #[cfg(test)]

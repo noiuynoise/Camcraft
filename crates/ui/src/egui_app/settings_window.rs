@@ -1,6 +1,6 @@
 //! The Settings window (#4493, design on #3025): one in-app window for the
 //! per-user application settings - Appearance (with the
-//! UI scale of #4563), Graphics, Graphics device (read-only), Tools and
+//! UI scale of #4563), Graphics, Mouse navigation, Graphics device (read-only), Tools and
 //! import, AI, Updates and About. #4494 (F2) moved the last three per-user rows in
 //! (`settings_moved.rs`). Each choice applies at once and
 //! goes to the per-user file (`prefs.json`, `view.json`), outside the
@@ -46,6 +46,8 @@ pub enum Section {
     #[default]
     Appearance,
     Graphics,
+    /// The mouse navigation preset (Fusion, SolidWorks, ...).
+    Navigation,
     Device,
     /// #4494: the tool library import choices.
     Tools,
@@ -58,8 +60,8 @@ pub enum Section {
 }
 
 impl Section {
-    pub(crate) const ALL: [Section; 8] = [
-        Section::Appearance, Section::Graphics, Section::Device, Section::Tools, Section::Ai, Section::Toolbar,
+    pub(crate) const ALL: [Section; 9] = [
+        Section::Appearance, Section::Graphics, Section::Navigation, Section::Device, Section::Tools, Section::Ai, Section::Toolbar,
         Section::Updates, Section::About,
     ];
 
@@ -68,6 +70,7 @@ impl Section {
         match self {
             Section::Appearance => "Appearance",
             Section::Graphics => "Graphics",
+            Section::Navigation => super::settings_navigation::SECTION,
             Section::Device => "Graphics device",
             Section::Tools => "Tools and import",
             Section::Ai => "AI",
@@ -157,6 +160,7 @@ pub(crate) fn window(ctx: &egui::Context, state: &mut State) {
                 ui.vertical(|ui| match state.settings_section {
                     Section::Appearance => appearance(ui, state),
                     Section::Graphics => graphics(ui, state),
+                    Section::Navigation => super::settings_navigation::draw(ui, state),
                     Section::Device => device(ui, state),
                     Section::Tools => super::settings_moved::tools(ui, state),
                     Section::Ai => super::settings_moved::ai(ui, state),
