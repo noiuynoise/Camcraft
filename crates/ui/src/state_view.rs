@@ -63,7 +63,18 @@ impl State {
     /// anti-aliasing). The headless suites have no file and write nothing.
     /// A failed write is logged by `view::save`; the session stays right.
     pub(crate) fn persist_view(&self) {
-        let Some(path) = &self.view_store else { return };
+        // #5957: the Settings window holds the file until Apply or OK.
+        if self.prefs_hold.skip_view() {
+            return;
+        }
+        // A failed write is logged by `view::save`; the session stays right.
+        let _ = self.save_view();
+    }
+
+    /// Write the view file now; the refusal when it cannot be written
+    /// (#5957: the Settings window's Apply and OK name it).
+    pub(super) fn save_view(&self) -> Result<(), String> {
+        let Some(path) = &self.view_store else { return Ok(()) };
         let prefs = view::ViewPrefs {
             show_gizmo_names: self.show_gizmo_names,
             display: self.display.key().to_owned(),
@@ -75,7 +86,7 @@ impl State {
             ui_scale: self.ui_scale,
             ribbon_folded: self.ribbon_view.folded,
         };
-        let _ = view::save(path, &prefs);
+        view::save(path, &prefs)
     }
 
     /// The shading switches of the Display menu (#2834), as the draw list

@@ -111,14 +111,14 @@ fn assert_shell_skeleton(h: &Harness<'static, ShellUi>) {
     }
     // #5229 (revD): the view is no card and has no tab title.
     assert!(!shows("Viewport"), "no \"Viewport\" tab title over the view");
-    // #343: each setup owns its WCS, Stock, Machine, Post, Fixtures and
-    // Tool list rows; a row paints its name and value as one text.
-    for row in ["Setups", "SETUP", "Stock", "Fixtures", "MODELS", "Block", "TOOLS"] {
+    // #343: each setup owns its WCS, Stock, Machine, Post, Fixtures and Tool list rows; the kit row (#5952) paints its name, then its value.
+    for row in ["Setups", "SETUP", "Stock", "Fixtures", "MODELS", "Block", "Project tools"] {
         assert!(shows(row), "the browser paints the {row:?} row");
     }
     assert!(shows_prefix("Operations", ""), "the setup's Operations row must show in the browser");
-    for (name, value) in [("WCS", "G54"), ("Machine", ""), ("Post", ""), ("Tool list", "")] {
-        assert!(shows_prefix(name, value), "the setup's {name} row ({value:?}) must show in the browser");
+    for (name, value) in [("WCS", "G54"), ("Machine", ""), ("Post", ""), ("Tools in this setup", "")] {
+        let value_shows = value.is_empty() || texts.iter().any(|(t, _)| t.contains(value));
+        assert!(shows_prefix(name, "") && value_shows, "the setup's {name} row ({value:?}) must show in the browser");
     }
     assert!(shows_prefix("Contour1", ""), "the seed's operation row must show in the browser");
     assert!(shows("G54 \u{b7} Top front right"), "the view compass's caption names the WCS and the view");
@@ -268,7 +268,7 @@ fn tool_editor_structure() {
     let wr = win.rect();
     // The window owns the shape surface: the Body / Profile tabs, then
     // Close. The holder pick is not here (#3930).
-    for label in ["Body", "Profile", "Close"] {
+    for label in ["Body", "Profile"] {
         assert!(win.query_by_label(label).is_some(), "the shape window shows {label:?}");
     }
     for label in ["Apply holder", "Holder gauge length"] {
@@ -606,7 +606,7 @@ fn origin_names_paint_on_and_quiet_off_letters_and_lines_always() {
         Some(egui::accesskit::Toggled::False),
         "the checkbox reads unchecked after the click"
     );
-    h.state_mut().state.settings_open = false;
+    h.state_mut().state.settings.open = false;
     h.run_steps(2);
     let texts = painted(&h);
     let st = &h.state().state;

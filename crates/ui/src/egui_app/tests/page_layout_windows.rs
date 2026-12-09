@@ -82,19 +82,18 @@ fn layout_window_tool_shape() {
         &["Body", "Holder profile", "Parametric", "Apply profile"],
     );
     assert!(h.query_by_label("Apply holder").is_none(), "the shape window has no holder library");
-    // Close is the window's fixed footer, under the shape.
+    // #5958: Close is the kit title row's button, above the shape.
     let win = h
         .query_all_by_role(egui::accesskit::Role::Window)
         .find(|n| n.accesskit_node().label().as_deref() == Some("Tool shape: EM-0600-4FL"))
         .expect("the shape window");
-    let close = win.get_by_label("Close");
+    let close = h
+        .get_all_by_role_and_label(egui::accesskit::Role::Button, crate::egui_app::layout::KIT_CLOSE)
+        .find(|b| win.rect().expand(1.0).contains_rect(b.rect()))
+        .expect("the title row's close button stands inside the shape window");
     assert!(
-        win.rect().contains_rect(close.rect()),
-        "Close {close:?} stands inside the shape window {win:?}"
-    );
-    assert!(
-        close.rect().top() > h.get_by_label("Apply profile").rect().top(),
-        "Close is the window's footer, under the profile controls"
+        close.rect().top() < h.get_by_label("Apply profile").rect().top(),
+        "Close is the title row's, above the profile controls"
     );
     // #2007 through #2397: the fixed frame keeps every door inside it.
     let win_rect = win.rect();
@@ -141,9 +140,9 @@ fn layout_window_post_refusal() {
             "The document has changed since this post was refused - post again to check it.",
         ],
     );
-    let dialog = h.get_by_role_and_label(egui::accesskit::Role::Window, "Post refused").rect();
-    let center = vp_center(h.state());
-    assert!(dialog.center().distance(center) <= 2.0, "{dialog:?} must be centred over the view at {center:?}");
+    let (dialog, center) = (h.get_by_role_and_label(egui::accesskit::Role::Window, "Post refused").rect(), vp_center(h.state()));
+    assert!(dialog.contains(center), "{dialog:?} must stand over the view's centre {center:?} (#6191: was within 2 px)");
+    super::fit_rule::assert_reachable(&mut h, "Post refused", dialog, &["Refused move at X0"]);
 }
 
 #[test]
@@ -379,39 +378,39 @@ fn layout_window_display_menu() {
 }
 
 /// #4493: the Settings window at the plan's smallest screen (1366 x 768).
-/// The section list stands top to bottom, and each section's rows stand
-/// top to bottom inside the window.
+/// #5957: it is the kit's Preferences window: the page list stands top to
+/// bottom, each page's rows stand top to bottom, and the footer (Restore
+/// page defaults, OK, Cancel, Apply) stands under them, all on screen.
 #[test]
 fn layout_window_settings() {
+    use crate::egui_app::settings_window::{self as settings, Section};
     let mut h = Harness::builder()
         .with_size(Vec2::new(1366.0, 768.0))
         .build_ui_state(frame, ShellUi::seeded());
     h.run();
-    crate::egui_app::settings_window::open(&mut h.state_mut().state);
+    settings::open(&mut h.state_mut().state);
     h.run_steps(3);
-    let title = crate::egui_app::settings_window::TITLE;
-    assert_window_layout(
-        &h,
-        title,
-        &["Appearance", "Graphics", "Graphics device", "Tools and import", "AI", "Updates", "About"],
-    );
-    assert_window_layout(&h, title, &["Colour theme", "Colour vision", "Reset to defaults"]);
-    h.get_by_label("Graphics").click();
-    h.run_steps(2);
-    assert_window_layout(&h, title, &["Line width", "Anti-aliasing", "Show origin names", "Reset to defaults"]);
-    h.get_by_label("Graphics device").click();
-    h.run_steps(2);
-    assert_window_layout(&h, title, &["Adapter", "Backend", "Sample counts"]);
-    h.get_by_label("Tools and import").click();
-    h.run_steps(2);
-    assert_window_layout(&h, title, &["Import tool holders", "Reset to defaults"]);
-    h.get_by_label("AI").click();
-    h.run_steps(2);
-    assert_window_layout(&h, title, &["Offline only", "Reset to defaults"]);
-    h.get_by_label("Updates").click();
-    h.run_steps(2);
-    assert_window_layout(&h, title, &["Check for updates", "Reset to defaults"]);
-    h.get_by_label("About").click();
-    h.run_steps(2);
-    assert_window_layout(&h, title, &["Source commit", crate::build_info::SOURCE_SHA]);
+    let title = settings::TITLE;
+    let window = |h: &H| {
+        let r = solidcraft_ui_registry::rect_of("settings:window").expect("the kit publishes the window");
+        assert!(h.ctx.content_rect().contains_rect(r), "{title} window: {r:?} leaves the screen");
+        r
+    };
+    let tabs: Vec<&str> = Section::ALL.iter().map(|s| s.label()).collect();
+    assert_stack_in(&h, window(&h), title, &tabs);
+    let pages: [(Section, &[&str]); 8] = [
+        (Section::Appearance, &["Colour theme", "Colour vision", "UI scale", settings::RESET]),
+        (Section::Graphics, &["Line width", "Anti-aliasing", "Show origin names", settings::RESET]),
+        (Section::Device, &["Adapter", "Backend", "Sample counts", settings::OK]),
+        (Section::Tools, &["Import tool holders", settings::RESET]),
+        (Section::Ai, &["Offline only", settings::RESET]),
+        (Section::Toolbar, &["On the toolbar", "Add a button", settings::RESET]),
+        (Section::Updates, &["Check for updates", settings::APPLY]),
+        (Section::About, &["Source commit", crate::build_info::SOURCE_SHA]),
+    ];
+    for (section, anchors) in pages {
+        h.get_by_role_and_label(egui::accesskit::Role::Button, section.label()).click();
+        h.run_steps(2);
+        assert_stack_in(&h, window(&h), title, anchors);
+    }
 }

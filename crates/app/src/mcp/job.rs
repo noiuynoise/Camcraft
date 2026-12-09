@@ -170,7 +170,7 @@ pub(super) fn get_job(env: &mut Env, a: &Map<String, Value>) -> Result<Value, St
             row
         }))
         .collect();
-    let ops: Vec<Value> = inventory(env).iter().map(|(k, e, s)| op_full(env, k, e, *s)).collect();
+    let ops: Vec<Value> = inventory(env).iter().map(|(k, e, s)| crate::op_time::with_json(op_full(env, k, e, *s), w, e)).collect();
     let mut job = json!({
         "document": env.doc_path.as_ref().map(|p| p.display().to_string()),
         // #902: the document's unit - display and posted program.
@@ -388,6 +388,7 @@ pub(super) fn finding(op: &str, w: &Warning) -> Value {
         Warning::EntryNotRecommended { at, .. } => ("entry_not_recommended", *at),
         Warning::EntryStandIn { at, .. } => ("entry_stand_in", *at),
         Warning::PlungeIntoStock { at } => ("plunge_into_stock", *at),
+        Warning::StandInDive { at, .. } => ("stand_in_dive", *at),
         Warning::EngagementExceeded { at, .. } => ("engagement_exceeded", *at),
     };
     json!({

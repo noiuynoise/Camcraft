@@ -158,7 +158,7 @@ pub(crate) const USAGE: &str = "\
 usage:
   cargo xtask gate quick [--base main] [--heavy]   tests the diff touches (test fns where it can); the site tests when a site_step::INPUTS path changed
   cargo xtask gate batch                           per-crate debug prebuilds, then parallel lanes for each test target minus SLOW_BINARIES, ui, clippy, site tests (#1941, #2727, #4133)
-  cargo xtask gate light                           the light twins of the heavy tests, in release (#2569): at review and merge time
+  cargo xtask gate light                           the light twins of the heavy tests, in release (#2569): a tool, no condition (#6194)
   cargo xtask gate heavy [--base main]             the release --ignored heavy lanes the diff reaches, also through crate dependencies (#2568)
       gate heavy: --covers <PR>:<head sha> [--covers ...]   a wave's trial tree: refuse a head that is not an ancestor of HEAD,
                                                    print the heads and HEAD^{tree}, write covers.txt to the logs (#3460)

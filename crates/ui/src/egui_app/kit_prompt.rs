@@ -3,10 +3,11 @@
 //! with only CamCraft's message inside. The prompts (`unsaved_prompt`,
 //! `overwrite_prompt`, `step_units_prompt`, `dxf_units_dialog`) answer through
 //! the command queue; this helper only turns the kit's answer into one value.
-//! Escape and the close button are Cancel; Enter answers `Ok`, the primary,
-//! unless the prompt turns Enter off (`Labels::enter`: the unit prompts, where
-//! a unit is a safety choice that no habit key may make). Only the topmost
-//! prompt takes keys (`Prompt`, `takes_keys`); a buried one ignores them.
+//! Escape and the close button are Cancel. Enter answers nothing: each
+//! prompt asks for a decision, and a decision prompt has no default answer
+//! (UI owner decision of 8 Dec 2026, #6176), so only a click answers it.
+//! Only the topmost prompt takes keys (`Prompt`, `takes_keys`); a buried one
+//! ignores them.
 //!
 //! Provenance: our own glue over the kit's public `Confirm`; no vendor material.
 
@@ -14,14 +15,12 @@ use egui::{Id, Ui};
 use crate::state::State;
 use solidcraft_ui_kit::{Action, Confirm, Tone};
 
-/// The three answers of a prompt: the primary (Enter, rightmost), the
-/// secondary left action and Cancel.
+/// The three answers of a prompt: the primary (rightmost), the secondary
+/// left action and Cancel. None of them is Enter's.
 pub(crate) struct Labels<'a> {
     pub ok: &'a str,
     pub left: &'a str,
     pub cancel: &'a str,
-    /// Whether Enter answers the primary. Off on the unit prompts.
-    pub enter: bool,
 }
 
 /// The kit prompts, in the order the shell draws them: the last active one
@@ -83,8 +82,8 @@ pub(crate) fn ask(
     if !held.is_empty() {
         ctx.input_mut(|i| i.events.extend(held));
     }
-    // Enter off: the kit's Enter answer is dropped, a click is not.
-    let action = if keys && !labels.enter && enter_pressed && action == Action::Ok { Action::None } else { action };
+    // No default answer: the kit's Enter answer is dropped, a click is not.
+    let action = if keys && enter_pressed && action == Action::Ok { Action::None } else { action };
     if !keys {
         return None;
     }

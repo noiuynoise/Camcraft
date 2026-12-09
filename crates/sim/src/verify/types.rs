@@ -471,6 +471,10 @@ pub enum Warning {
     /// stock at a pass start that no earlier cut cleared, from the first
     /// cut at `at`. Advisory: the entry is the user's and is verified.
     PlungeIntoStock { at: usize },
+    /// #5730: a planar ladder (not start-side) where the selected entry did
+    /// not fit at `dives` levels, from the first cut at `at`: a named axial
+    /// dive into the stock at the plunge feed stood in. Advisory (verified).
+    StandInDive { at: usize, dives: usize },
     /// #5681: the feed plunge at move `at` of a tool that is not
     /// centre-cutting goes down into stock that the cuts before it left
     /// standing (law (d4), [`super::thin_stock`]). It holds the post: the
@@ -502,6 +506,7 @@ impl Warning {
                 | Warning::EntryNotRecommended { .. }
                 | Warning::EntryStandIn { .. }
                 | Warning::PlungeIntoStock { .. }
+                | Warning::StandInDive { .. }
                 | Warning::EngagementExceeded { .. })
     }
 
@@ -667,13 +672,8 @@ impl core::fmt::Display for Warning {
                 "{}, from move {at} (the post is not held: the cut is verified)",
                 super::entry_advice(*entry, *inside)
             ),
-            Warning::EntryStandIn { at, entries } => write!(
-                f,
-                "Pass starts at: the selected entry did not fit at {entries} pass start{} in material, from move {at}: \
-                 a stand-in entry is used there, and the notes name each one - set the stock so that an Arc entry can \
-                 start in the air outside it, or use a smaller stepover (the post is not held: the cut is verified)",
-                if *entries == 1 { "" } else { "s" }
-            ),
+            Warning::EntryStandIn { at, entries } => f.write_str(&super::entry_advice::stand_in(*at, *entries)),
+            Warning::StandInDive { at, dives } => f.write_str(&super::entry_advice::stand_in_dive(*at, *dives)),
             Warning::CenterCutPlunge { at } => write!(
                 f,
                 "move {at}: a tool that is not centre-cutting plunges into stock that the cuts before it left standing - \

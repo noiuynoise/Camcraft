@@ -54,7 +54,13 @@ pub(super) fn written_version(entities: &[EntityDto]) -> u32 {
     let predrilled = if holds_predrilled_only { fed.max(super::file::PREDRILLED_ONLY_PROJECT_VERSION) } else { fed };
     // #4670: a non-default coarse_cause steps above v94.
     let holds_coarse_cause = entities.iter().any(|entity| !entity.coarse_cause.is_default());
-    if holds_coarse_cause { predrilled.max(super::file::COARSE_CAUSE_PROJECT_VERSION) } else { predrilled }
+    let coarse = if holds_coarse_cause { predrilled.max(super::file::COARSE_CAUSE_PROJECT_VERSION) } else { predrilled };
+    // #5985: a shared geometry steps above every other step.
+    if super::shared_geometry_dto::holds_geometry(entities) {
+        coarse.max(super::shared_geometry_dto::SHARED_GEOMETRY_PROJECT_VERSION)
+    } else {
+        coarse
+    }
 }
 
 /// #1449: the operation's saved approach says "pre-drilled only", on any

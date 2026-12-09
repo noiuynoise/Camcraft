@@ -932,6 +932,7 @@ impl OpParams {
                 plunge_feed,
                 climb: _,
                 link_style: _,
+                lateral_shift,
                 lead_deg,
                 lag_deg,
                 max_tilt_deg,
@@ -952,6 +953,9 @@ impl OpParams {
                     && *max_tilt_deg > 0.0
                     && *max_tilt_deg <= 180.0
                     && direction(stated_axis)
+                    // #6037: any finite shift; its reach against the
+                    // work is the kernel's own refusal, by name.
+                    && lateral_shift.is_finite()
             }
             // The wrap ladder's door (M5.1 stage E2): the Pocket3D
             // door's numbers - plain stepover, radial stepdown, the

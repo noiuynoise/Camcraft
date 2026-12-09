@@ -11,7 +11,7 @@ use flecs_ecs::prelude::*;
 
 use crate::cl::Toolpath as ClPath;
 use crate::geometry::{IDENTITY_Q, Point3, Triangle};
-use crate::operation::types::{AfterOperation, AreaControls, CoolantMode, GenStamp, OpParams, SrcRef};
+use crate::operation::types::{AfterOperation, AreaControls, CoolantMode, GenStamp, GeoSel, OpParams, SrcRef};
 use crate::stock::StockShape;
 use crate::tools::Tool;
 use crate::verify::Warning;
@@ -752,6 +752,20 @@ pub struct ModelGroupDef {
     pub members: Vec<String>,
 }
 
+/// A named pick list of the document (#5985), shared by reference. The
+/// entity's [`Name`] is the stable key `GeometryN`; the label is what a
+/// person sees. It belongs to the document, not to a setup, and has no
+/// type: each operation's kind decides what the picks mean.
+#[derive(Component, Debug, Clone, PartialEq)]
+pub struct GeometryDef {
+    /// User-facing label, unique among geometries.
+    pub label: String,
+    /// Stable display position among geometries.
+    pub order: u32,
+    /// The picks, never empty, without repeats.
+    pub items: Vec<GeoSel>,
+}
+
 /// The cached result of generating an operation: the path plus the
 /// warnings `verify` attached to it. Deleting the operation entity frees
 /// both through the Rust-owned drop hooks (AGENTS.md resource invariant).
@@ -1180,6 +1194,7 @@ pub fn register_schema(world: &World) {
     world.component::<ProgramEntry>();
     world.component::<PatternDef>();
     world.component::<ModelGroupDef>();
+    world.component::<GeometryDef>();
     world.component::<Toolpath>();
     world.component::<GenFailure>();
     world.component::<Units>();

@@ -718,12 +718,6 @@ On a DXF profile, 2D Offset takes the same picks as 2D Pocket.
 **Known issue in 0.26.0:** **Inside** and **Outside** on 2D Offset can
 produce ramped linear cuts and lifts instead of the intended level rings.
 Inspect these paths before posting; use **Auto** if this affects the job.
-The report is [#3741](https://github.com/NeoTech/Camcraft/issues/3741),
-with follow-ups [#3744](https://github.com/NeoTech/Camcraft/issues/3744),
-[#3745](https://github.com/NeoTech/Camcraft/issues/3745),
-[#3746](https://github.com/NeoTech/Camcraft/issues/3746),
-[#3747](https://github.com/NeoTech/Camcraft/issues/3747) and
-[#3748](https://github.com/NeoTech/Camcraft/issues/3748).
 This release note applies until a build with the fixes ships.
 
 **Pass starts at** (Passes tab) sets where each level starts:

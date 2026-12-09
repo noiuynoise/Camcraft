@@ -20,6 +20,8 @@ pub mod feature_pick;
 pub mod feature_sel;
 // #561: face / point datums for the fixture locate mates.
 pub mod mate;
+// #5176: the Measure tool's readings of one or two picks.
+pub mod measure;
 pub mod model_plane;
 pub mod names;
 pub mod plane;

@@ -113,6 +113,8 @@ pub mod update_model;
 pub mod update_model_follow;
 // #2463: link a model to its source file, or unlink it.
 pub mod model_group;
+// #5985: named pick lists that operations can share.
+pub mod shared_geometry;
 pub mod model_link;
 pub mod linked_model_update;
 // #3691: a save into another folder keeps relative model links on their files.
@@ -138,6 +140,7 @@ pub use fixture_plate::{InsertPlate, PlaceOnPlate, PlatePlacement, SetPlate, Set
 pub use mod_vise::PlaceModVisePair;
 pub use mod_vise_edit::{RefitModVise, SetModJaw};
 pub use model_group::{CreateModelGroup, DeleteModelGroup, RenameModelGroup, SetModelGroupMembers};
+pub use shared_geometry::{CreateGeometry, DeleteGeometry, RenameGeometry};
 pub use import_fixture::ImportFixture;
 pub use import_dxf::{DxfOptions, ImportDxf};
 pub use import_svg::ImportSvg;

@@ -81,6 +81,22 @@ Tormach PathPilot, Doosan DNM and Makera Carvera. Machine files:
 To exchange tool tables with Tormach PathPilot (`.csv`) or Hurco WinMax
 (`.TCM`), see
 [Machine tool tables](@/guide/set-up/tools.md#machine-tool-tables-tormach-pathpilot-and-hurco-winmax).
+
+The library also has the **Makera Z1 Pro** (`makera-z1-pro.mch`), which
+posts through the Makera Carvera post. Its file states X and Y ±200 mm and
+Z ±100 mm of travel, a 13000 rpm spindle, and 2000 mm/min on each axis for
+the cutting feed and the rapid.
+
+The **3040 router (FluidNC)** (`fluidnc-3040.mch`) is a mill file for a
+generic 3040 hobby router, and posts through the **FluidNC** post. The post
+writes the Grbl 1.1 words, posts drill cycles as plain moves and a tool
+change as `M0`, and its header says that the post is not verified on a
+machine. The machine file holds typical values, not the data sheet of one
+maker: X ±300 mm, Y ±400 mm and Z ±70 mm of travel, an 800 W spindle from
+6000 to 24000 rpm, a manual collet change, no coolant and no safe retract.
+X and Y cut at 2000 mm/min with a 2500 mm/min rapid; Z cuts at 800 mm/min
+with a 1000 mm/min rapid. Confirm each value for your own machine in the
+Machines file editor before you post.
 **Doosan DNM 5700** is the 3-axis machine; **Doosan DNM 5700 + rotary
 table** is the separate rotary configuration. Pick the one that matches
 your installed hardware.
@@ -343,7 +359,7 @@ judge laser removal, and the post gate says so. Machine file:
 The library includes **Sodick ALC400G** (`sodick-alc400g.mch`): X/Y
 travel is 400/300 mm and U/V travel is 150/150 mm, centred on zero in
 the file. Its stated taper maximum is 25 degrees at 130 mm work height.
-The file ships an example starter set (#3214): the conditions `C110`,
+The file ships an example starter set: the conditions `C110`,
 `C120` and `C130`, guide heights 0 and 130 mm, and automatic threading.
 These are not Sodick figures. Replace them with the rows of your
 control's condition table and your machine's guide heights before you
@@ -365,7 +381,7 @@ then the first `G01`. Set Z0 at the control to the height of the upper
 head above the part. The post writes no `G20` or `G21`, because the
 LN2W control refuses `G21`: it posts millimetre documents only, and the
 unit setting of the control must be millimetres. The post writes
-a constant taper as a 4-axis program (#4075): after the `C` word it
+a constant taper as a 4-axis program: after the `C` word it
 writes `TP` (the cut's bottom above the worktable), `TN` (the cut's
 top above the worktable) and `G74`. Each cut is `G01 X Y U V`: X Y on
 the cut's bottom, U V the top minus the bottom. `G75` follows the last

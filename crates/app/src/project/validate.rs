@@ -65,7 +65,7 @@ pub(super) fn validate_kind(dto: &EntityDto, kind: EntityKind) -> Result<Option<
         vouch.check(&dto.name, matches!(kind, EntityKind::Model), flagged).map_err(corrupt)?;
     }
     match kind {
-        EntityKind::Entry | EntityKind::Pattern | EntityKind::ModelGroup | EntityKind::Sketch => {}
+        EntityKind::Entry | EntityKind::Pattern | EntityKind::ModelGroup | EntityKind::Sketch | EntityKind::Geometry => {}
         EntityKind::Model => {
             if dto.stock.is_some()
                 || dto.tool.is_some()

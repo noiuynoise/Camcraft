@@ -359,6 +359,8 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             Warning::EngagementExceeded { .. } => (230, false),
             // #5681: a plunge of a tool that is not centre-cutting into stock - holds the post.
             Warning::CenterCutPlunge { .. } => (231, false),
+            // #5730: a stand-in axial dive on a planar ladder - advisory, its own line.
+            Warning::StandInDive { .. } => (232, false),
             // A lathe holder's rub (#369) splits part from stock too.
             Warning::HolderHit { part, .. } => (212 + *part as u8, false),
         }
@@ -393,6 +395,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::EntryNotRecommended { at, .. }
             | Warning::EntryStandIn { at, .. }
             | Warning::PlungeIntoStock { at }
+            | Warning::StandInDive { at, .. }
             | Warning::EngagementExceeded { at, .. } => *at,
         }
     }

@@ -227,9 +227,21 @@ impl State {
         }
     }
 
-    /// Ask where to write `setup`'s tool list, then write it.
+    /// Ask where to write `setup`'s tool list, then write it; in the
+    /// browser, download it as CSV.
     pub(super) fn tool_list_export_dialog(&mut self, setup: Option<String>) {
         let stem = setup.clone().or_else(|| setup::effective(&self.world, None)).unwrap_or_else(|| "setup".to_owned());
+        if self.browser_build {
+            // #1437: the CSV the desktop writes for the same `.csv` name.
+            let name = crate::browser_files::file_name(&format!("{stem}-tools.csv"), "csv");
+            let text = tool_list_export::csv(&self.world, setup.as_deref());
+            let count = tool_list_export::rows(&self.world, setup.as_deref()).len();
+            match crate::browser_files::offer(&name, text.as_bytes(), "text/csv") {
+                Ok(()) => self.status = format!("tool list ({count} tool(s)) saved as {name} (downloaded)"),
+                Err(err) => self.status = format!("tool list download failed: {err}"),
+            }
+            return;
+        }
         let picked: Option<PathBuf> = crate::file_dialog::FileDialog::new()
             .add_filter("CSV", &["csv"])
             .add_filter("Text", &["txt"])

@@ -12,6 +12,7 @@ use camcraft_app::operation;
 use crate::actions;
 use crate::state::{CommandKind, State, TreeMenuTarget, UiTarget};
 
+use super::browser_kit::Drawn;
 use super::browser_tree::Leaf;
 use super::tree_entry;
 use super::theme::Tokens;
@@ -52,13 +53,13 @@ fn after_row_label(a: operation::AfterOperation) -> &'static str {
 /// ribbon's dropdowns (the panel is geometry, not a Widget): an Area
 /// at Foreground order, so a press on a row belongs to the row, never
 /// to the tree behind it; any other primary press closes it.
-pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, rect: Rect, leaves: &[Leaf]) {
+pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, drawn: &Drawn, leaves: &[Leaf]) {
     let Some(target) = state.tree_menu.clone() else {
         return;
     };
     // Models, tools and a setup's Fixtures node share the command menu.
     if matches!(target, TreeMenuTarget::Model { .. } | TreeMenuTarget::ModelGroup { .. } | TreeMenuTarget::Tool { .. } | TreeMenuTarget::Fixtures(_)) {
-        super::fixture_menu::fixture_menu(ui, state, pal, rect, leaves, &target);
+        super::fixture_menu::fixture_menu(ui, state, pal, drawn, leaves, &target);
         return;
     }
     // A setup's Operations row anchors Paste: the active setup's (the
@@ -84,6 +85,8 @@ pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, rect: Rect
         state.retype_confirm = None;
         return;
     };
+    // No rows drawn this pass (the fonts bind first): the menu waits.
+    let Some(row) = drawn.anchor(ix) else { return };
     // #155: a Pause / Home entry's own menu (gone - the menu closes).
     let entry = match &target {
         TreeMenuTarget::Entry(n) => {
@@ -182,7 +185,7 @@ pub(super) fn tree_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, rect: Rect
         lines = tree_entry::entry_lines(e);
     }
     let g = pal.dropdown();
-    let (anchor, width) = g.tree_anchor(rect, ui.ctx().content_rect(), ix, pal.row_height);
+    let (anchor, width) = g.tree_anchor(row, ui.ctx().content_rect(), 0, row.height());
     let panel = Rect::from_min_size(
         anchor,
         Vec2::new(width, lines.len() as f32 * pal.row_height),

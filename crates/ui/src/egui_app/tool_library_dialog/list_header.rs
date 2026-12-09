@@ -9,7 +9,7 @@
 use egui::{Align, Key, Layout, TextEdit, Ui, WidgetInfo};
 use solidcraft_ui_kit::{Item, Menu};
 
-use crate::browser_files::{self, NEEDS_PICKER, NO_EXPORT};
+use crate::browser_files::{self, NEEDS_PICKER};
 use crate::state::{ErrorScope, State, ToolSource};
 use crate::{actions, egui_app::colorvision, egui_app::error_text};
 use camcraft_app::commands::ImportMode;
@@ -58,7 +58,7 @@ pub(super) fn draw(ui: &mut Ui, state: &mut State) {
                 .clicked();
             export = browser_files::button(
                 ui,
-                state.in_browser(NO_EXPORT),
+                None,
                 EXPORT,
                 "write the document's tools to a CamCraft (.camtools), PathPilot (.csv) or Hurco (.TCM) file",
             );

@@ -382,7 +382,9 @@ pub const NEWEST_PROJECT_VERSION: u32 = {
     let group = if MODEL_GROUP_PROJECT_VERSION > finish { MODEL_GROUP_PROJECT_VERSION } else { finish };
     let retract = if RETRACT_FEED_PROJECT_VERSION > group { RETRACT_FEED_PROJECT_VERSION } else { group };
     let predrilled = if PREDRILLED_ONLY_PROJECT_VERSION > retract { PREDRILLED_ONLY_PROJECT_VERSION } else { retract };
-    if COARSE_CAUSE_PROJECT_VERSION > predrilled { COARSE_CAUSE_PROJECT_VERSION } else { predrilled }
+    let coarse = if COARSE_CAUSE_PROJECT_VERSION > predrilled { COARSE_CAUSE_PROJECT_VERSION } else { predrilled };
+    let shared = super::shared_geometry_dto::SHARED_GEOMETRY_PROJECT_VERSION;
+    if shared > coarse { shared } else { coarse }
 };
 const _: () = assert!(
     PROJECT_VERSION != TIP_FORM_PROJECT_VERSION,
@@ -599,6 +601,8 @@ pub enum EntityKind {
     ModelGroup,
     /// A DXF profile placed on a setup's stock (#1862).
     Sketch,
+    /// A shared geometry: a named pick list (#5985).
+    Geometry,
 }
 
 /// The file mirror of `StockShape`, kept separate so the domain enum can

@@ -303,10 +303,22 @@ fn is_feature_edge(f: &Features, tris: &[Triangle], i: usize) -> bool {
     }
 }
 
+/// The indexes into `features.edges` that are feature edges, ascending:
+/// [`FeatureGraph::edges`] for features the caller built from `tris`
+/// itself. The re-import follow (#4215) builds its own features, never
+/// from the digest caches, whose facet order can be another mesh's.
+#[must_use]
+pub fn feature_edges_of(features: &Features, tris: &[Triangle]) -> Vec<u32> {
+    (0..features.edges.len())
+        .filter(|&i| is_feature_edge(features, tris, i))
+        .filter_map(|i| u32::try_from(i).ok())
+        .collect()
+}
+
 fn graph_of(features: Arc<Features>, tris: &[Triangle]) -> FeatureGraph {
     let f = &*features;
     let (face_of_facet, faces) = welded_faces(f);
-    let edges: Vec<u32> = (0..f.edges.len()).filter(|&i| is_feature_edge(f, tris, i)).map(|i| i as u32).collect();
+    let edges: Vec<u32> = feature_edges_of(f, tris);
 
     // Vertex -> incident feature edges.
     let mut incident: HashMap<u32, Vec<u32>> = HashMap::new();

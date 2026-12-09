@@ -175,14 +175,13 @@ fn settings_toggle_persists_check_for_updates_and_hides_notice_without_dirtying_
     h.get_by_role_and_label(Role::Button, SETTINGS).click();
     // The window is centred: let its sizing pass settle before a click.
     h.run_steps(4);
-    h.get_by_label(Section::Updates.label()).click();
-    h.run_steps(2);
+    super::settings_window::tab(&mut h, Section::Updates);
     assert_eq!(row_check(&h, CHECK_FOR_UPDATES).accesskit_node().toggled(), Some(Toggled::True));
     h.get_by_label(CHECK_FOR_UPDATES).click();
     h.run_steps(2);
 
     assert!(!h.state().state.check_for_updates);
-    assert!(h.state().state.settings_open, "a setting applies at once; the window stays open");
+    assert!(h.state().state.settings.open, "a setting shows at once; the window stays open");
     assert!(
         h.query_by_role_and_label(Role::Button, "Update available: v99.1.0").is_none(),
         "turning off update checks hides the title-bar notice"
@@ -191,6 +190,7 @@ fn settings_toggle_persists_check_for_updates_and_hides_notice_without_dirtying_
     assert_eq!(h.state().state.doc_version, before_ver);
     assert!(!h.state().state.history.is_dirty());
 
+    super::settings_window::apply(&mut h);
     let (saved, note) = prefs::load(&store);
     assert_eq!(note, None);
     assert!(!saved.check_for_updates);
@@ -203,6 +203,7 @@ fn settings_toggle_persists_check_for_updates_and_hides_notice_without_dirtying_
     h.get_by_label(CHECK_FOR_UPDATES).click();
     h.run_steps(2);
     assert!(h.state().state.check_for_updates);
+    super::settings_window::apply(&mut h);
     assert!(prefs::load(&store).0.check_for_updates);
 }
 

@@ -18,6 +18,7 @@ use camcraft_app::{model, model_group, setup};
 
 use crate::state::{CommandKind, ModelGroupAction, SetupPage, State, TreeMenuTarget};
 
+use super::browser_kit::Drawn;
 use super::browser_tree::Leaf;
 use super::theme::Tokens;
 
@@ -187,14 +188,16 @@ fn anchor_row(target: &TreeMenuTarget, leaves: &[Leaf]) -> Option<usize> {
 
 /// Draw the menu for a model, tool or Fixtures target; a click queues its
 /// command and closes the menu.
-pub(super) fn fixture_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, rect: Rect, leaves: &[Leaf], target: &TreeMenuTarget) {
+pub(super) fn fixture_menu(ui: &mut Ui, state: &mut State, pal: &Tokens, drawn: &Drawn, leaves: &[Leaf], target: &TreeMenuTarget) {
     let lines = menu_rows(state, target);
     let Some(ix) = anchor_row(target, leaves).filter(|_| !lines.is_empty()) else {
         state.tree_menu = None;
         return;
     };
+    // No rows drawn this pass (the fonts bind first): the menu waits.
+    let Some(row) = drawn.anchor(ix) else { return };
     let g = pal.dropdown();
-    let (anchor, width) = g.tree_anchor(rect, ui.ctx().content_rect(), ix, pal.row_height);
+    let (anchor, width) = g.tree_anchor(row, ui.ctx().content_rect(), 0, row.height());
     let panel = Rect::from_min_size(anchor, Vec2::new(width, lines.len() as f32 * pal.row_height));
     let mut chosen: Option<usize> = None;
     egui::Area::new(ui.scope_id().with(("fixture-menu", ix)))

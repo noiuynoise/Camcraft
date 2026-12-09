@@ -1,6 +1,6 @@
 //! #5958: the confirm prompts draw through the kit's `Confirm`. Each
-//! answer reaches the command queue, Escape is Cancel, and Enter never
-//! answers a destructive choice: on the overwrite prompt it is Save As.
+//! answer reaches the command queue, Escape is Cancel, and Enter answers
+//! nothing: a decision prompt has no default answer (#6176).
 //! Provenance: our own tests over our own shell; no vendor material.
 //!
 //! Gate map (#5958): covers ui::egui_app::kit_prompt,
@@ -40,13 +40,40 @@ fn press_enter_once(h: &mut Harness<'static, ShellUi>) {
 }
 
 #[test]
-fn enter_on_the_overwrite_prompt_answers_save_as_and_never_overwrites() {
+fn enter_on_the_overwrite_prompt_answers_nothing() {
     let mut h = held_overwrite();
     press_enter_once(&mut h);
     let st = &h.state().state;
+    assert!(st.save_guard.held.is_some(), "the question stays");
+    assert!(st.pending.is_empty(), "Enter queued neither Save As nor a write over the file");
+    h.run_steps(2);
+    assert!(h.state().state.save_guard.held.is_some(), "the question still stays a frame later");
+}
+
+#[test]
+fn the_save_as_button_answers_save_as() {
+    let mut h = held_overwrite();
+    // The ribbon has a Save As too: click the prompt's own button.
+    let modal = h.ctx.memory(|m| m.area_rect(egui::Id::unique("overwrite-prompt"))).expect("the prompt is laid out");
+    h.get_all_by_role_and_label(egui::accesskit::Role::Button, "Save As")
+        .find(|b| modal.contains_rect(b.rect()))
+        .expect("the prompt's Save As")
+        .click();
+    h.step();
+    let st = &h.state().state;
     assert!(st.save_guard.held.is_none(), "the prompt is answered");
-    assert!(st.pending.iter().any(|c| matches!(c, CommandKind::SaveProjectAsDialog)), "Enter answers Save As");
-    assert!(!st.pending.iter().any(|c| matches!(c, CommandKind::SaveProjectFile(_))), "Enter queued no write over the file");
+    assert!(st.pending.iter().any(|c| matches!(c, CommandKind::SaveProjectAsDialog)), "Save As queues the Save As dialog");
+    assert!(!st.pending.iter().any(|c| matches!(c, CommandKind::SaveProjectFile(_))), "Save As writes nothing over the file");
+}
+
+#[test]
+fn the_cancel_button_on_the_overwrite_prompt_writes_nothing() {
+    let mut h = held_overwrite();
+    h.get_by_label("Cancel").click();
+    h.step();
+    let st = &h.state().state;
+    assert!(st.save_guard.held.is_none(), "the prompt is answered");
+    assert!(st.pending.is_empty(), "Cancel queues no save");
 }
 
 #[test]
@@ -135,7 +162,7 @@ fn step_answers(h: &Harness<'static, ShellUi>) -> usize {
 }
 
 #[test]
-fn only_the_top_prompt_takes_enter() {
+fn enter_answers_neither_stacked_prompt() {
     let path = std::env::temp_dir().join(format!("camcraft-kit-prompts-{}.camproj", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let mut h = stacked();
@@ -144,8 +171,10 @@ fn only_the_top_prompt_takes_enter() {
     assert_eq!(step_answers(&h), 0, "the buried unit prompt answered nothing");
     assert!(h.state().state.step_units_ask.is_some(), "the unit question stays");
     h.run_steps(2);
+    let written = path.exists();
     let _ = std::fs::remove_file(&path);
-    assert!(h.state().state.unsaved_prompt.is_none(), "the top prompt took Enter (Save)");
+    assert!(!written, "Enter saved nothing");
+    assert!(h.state().state.unsaved_prompt.is_some(), "the top prompt has no default answer");
 }
 
 #[test]

@@ -192,7 +192,7 @@ fn the_browser_lists_the_profile_under_its_stock_with_an_eye() {
     let stock = leaves.iter().position(|l| matches!(l, panes::Leaf::Stock(_))).expect("stock row");
     assert!(ix > stock && rows[ix].depth == rows[stock].depth + 1, "the profile sits under its stock");
     assert_eq!(rows[ix].suffix, "Profile");
-    assert!(painted::has_eye(rows[ix].kind), "the row can hide");
+    assert!(tree_rows::has_eye(rows[ix].kind), "the row can hide");
     super::super::browser_pane::eye(&mut h.state_mut().state, &leaves[ix]);
     assert!(h.state().state.hidden_models.iter().any(|n| n == "plate"), "the eye hides it");
     super::super::browser_pane::click(&mut h.state_mut().state, leaves[ix].clone());

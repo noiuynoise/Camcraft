@@ -120,7 +120,7 @@ pub(super) fn page(ui: &mut Ui, state: &mut State, target: &str, label: &str, li
             }
             let open = state.op_groups.is_open(kind, sec);
             let warn = match sec {
-                SEC_FEEDS => os.as_ref().filter(|o| o.word == Word::Blocked).map(|o| o.blocked.clone().unwrap_or_default()),
+                SEC_FEEDS => feeds_warn(os.as_ref()),
                 SEC_HEIGHTS => unresolved.clone(),
                 _ => None,
             };
@@ -209,4 +209,10 @@ fn section_body(
         }
         _ => super::super::params_page::params_fields(ui, state, sec),
     }
+}
+
+/// The warn hover of the Feeds group header (#6006): a blocked operation
+/// names the state; the reason is in the Issues card, once.
+pub(crate) fn feeds_warn(os: Option<&OperationState>) -> Option<String> {
+    os.filter(|o| o.word == Word::Blocked).map(|_| "Blocked - see Issues".to_owned())
 }

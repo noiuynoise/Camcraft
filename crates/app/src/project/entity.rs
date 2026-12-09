@@ -742,6 +742,10 @@ pub struct EntityDto {
     /// `kind == Some(ModelGroup)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_group: Option<super::model_group_dto::ModelGroupDto>,
+    /// A shared geometry (#5985); present exactly when
+    /// `kind == Some(Geometry)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<super::shared_geometry_dto::SharedGeometryDto>,
     /// A DXF profile's drawing (#1862); present exactly when
     /// `kind == Some(Sketch)`.
     #[serde(default, skip_serializing_if = "Option::is_none")]

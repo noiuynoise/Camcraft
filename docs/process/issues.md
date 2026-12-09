@@ -130,10 +130,33 @@ areas is `docs/roadmap/roadmap.toml` (**Roadmap place**). Decisions go to
     `.claude/PROCESS_VERSION`. Its body has the line `Process change: yes`.
   - The reviewer requests a change if that line is missing, or if the PR
     edits `PROCESS_VERSION`.
+  - A merge of `main` into a side branch inherits the process files,
+    dependency changes (`Cargo.toml`, `Cargo.lock`, `vendor/`), `build.rs`,
+    `.github/`, `scripts/`, `.cargo/` and `xtask/` changes of `main`. A file
+    that is identical to the merged commit of `main` (the merge's `main`
+    parent `<P>`, not the moving `origin/main`) is not an edit: it needs no
+    `Process change: yes` and no `Loosened rules:`, it does not break the
+    `PROCESS_VERSION` ban, and it does not by itself make the PR "read, not
+    built" or `needs-maintainer`. This holds only if `<P>` is a commit of
+    `main`: `git merge-base --is-ancestor <P> origin/main` exits 0. The
+    reviewer names `<P>` and this check in its table. If the check fails,
+    no file of the merge is exempt. The reviewer checks that each file is
+    identical and reviews the hand-resolved delta of the merge and every
+    follow-up commit on the sync PR.
+  - The exemption changes the "read, not built" and `needs-maintainer` text
+    of `docs/process/pull-requests.md` (`needs-maintainer`), of
+    `docs/process/review.md` (**Outside PRs are reviewed with
+    `/review-prs`**) and of `.claude/agents/PR-reviewer.md` (step 2 and Hard
+    rules). The merge decision of `docs/process/merge.md` (high risk: new
+    dependency, `build.rs`, scripts, `.github/`) does not change: a sync PR
+    whose diff against its base shows such a file is still merged by the
+    maintainer by hand.
   - A process PR that removes or loosens a rule of this file, or makes a
     check of an agent file, a skill or `xtask/` weaker, lists each such
     change under `Loosened rules:` in its body. It merges only with the
-    maintainer's word. The reviewer makes its own list from the diff and
+    maintainer's word. The same applies to a PR that, by a change in
+    `.github/`, removes or weakens a check or a hold that a rule of this
+    file uses. The reviewer makes its own list from the diff and
     requests a change if the body does not have each item.
   - The merger is the one writer. After a merge batch with one or more
     process PRs, it runs `cargo xtask process-bump` once, in a worktree off

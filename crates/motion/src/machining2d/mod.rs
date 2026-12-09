@@ -46,6 +46,7 @@ mod circular_helix;
 mod thread_mill;
 mod thread_passes;
 mod thread_ride;
+mod thread_step;
 mod trochoid_air;
 mod trochoid_bore;
 mod trochoid_level;
@@ -65,6 +66,8 @@ mod contour_bore;
 mod contour_chain;
 mod contour_chain_room;
 mod contour_comp;
+mod contour_comp_open;
+mod contour_comp_open_geom;
 mod contour_comp_pick;
 mod contour_comp_room;
 mod contour_depth;
@@ -88,6 +91,7 @@ mod air_entry;
 mod descent;
 mod descent_dive;
 mod descent_helix;
+mod descent_pass_room;
 mod descent_xy;
 mod entry_warn;
 mod equal_steps;
@@ -126,6 +130,7 @@ mod pocket_troch;
 mod predrilled;
 mod adaptive;
 mod adaptive_method;
+mod adaptive_helix_pitch;
 mod adaptive_predrilled;
 mod adaptive_troch;
 mod adaptive_avoid;
@@ -200,7 +205,9 @@ pub use circular::{circular, CircularParams};
 pub use contour::{contour, contour_on_bodies, contour_on_part, contour_on_picked, ContourParams, Lead, Side};
 pub use contour_params::tab_depth_refusal;
 pub use contour_avoid::{contour_avoid, contour_on_bodies_avoid, contour_on_part_avoid, contour_on_picked_avoid};
-pub use contour_avoid_open::{contour_along_chain_avoid, contour_open_run_avoid, contour_open_run_sided_avoid};
+pub use contour_avoid_open::{
+    contour_along_chain_avoid, contour_along_sided_chain_avoid, contour_open_run_avoid, contour_open_run_sided_avoid,
+};
 pub use contour_avoid_whole::contour_whole_bodies_with_avoid;
 pub use contour_whole::{contour_whole_bodies, contour_whole_bodies_with};
 pub use contour_whole_finish::contour_finish_whole;
@@ -209,7 +216,8 @@ pub use contour_finish::{
     finish_feed_refusal, finish_schedule,
 };
 pub use contour_auto::{auto_side, AutoSide, AUTO_BAND, AUTO_PROBE_DZ};
-pub use contour_chain::contour_along_chain;
+pub use contour_chain::{contour_along_chain, contour_along_sided_chain};
+pub use contour_comp_open::open_wall_at_leave;
 pub use contour_chain_room::{
     SidedWall, sided_chain_path_clear, sided_chain_ride_clear, sided_chain_simple, sided_wall_resolves,
 };
@@ -236,7 +244,10 @@ pub use kernel_region::{
     pocket_selection as kernel_pocket_selection, selection_of_area, selection_of_picks,
 };
 pub use crate::approach::OUTSIDE_AIR_REFUSAL;
-pub use entry_warn::{ENTRY_STAND_IN_NOTE, PLUNGE_INTO_STOCK_NOTE, entry_stand_ins, entry_warnings, is_entry_stand_in};
+pub use entry_warn::{
+    ENTRY_STAND_IN_NOTE, PLUNGE_INTO_STOCK_NOTE, STAND_IN_DIVE_NOTE, entry_stand_ins, entry_warnings, is_entry_stand_in,
+    is_stand_in_dive,
+};
 pub use pass_start::{
     PASS_START_NOTE, PASS_START_REST_NOTE, PASS_START_ZIGZAG_NOTE, PassStart, StartSide, advised, entry_advice, pass_start_fallbacks,
     uncounted as uncounted_fallback,
@@ -288,6 +299,7 @@ pub use trochoid_slot::{
     plan_trochoidal_slot, trochoidal_slot, TrochoidParams, TrochoidPlan, TrochoidReturn, DEFAULT_MAX_ENGAGEMENT,
     DEFAULT_MICROLIFT,
 };
+pub use thread_step::resolve_thread_steps;
 pub use thread_mill::{thread_mill, PassSchedule, ThreadHole, ThreadParams, ThreadPasses, MAX_SPRING_PASSES, MAX_THREAD_STARTS, EXTERNAL_THREAD_DEPTH_PER_PITCH, THREAD_DEPTH_PER_PITCH};
 pub(crate) use pocket::plan_passes;
 pub(crate) use pocket_zigzag::{SeamWrap, ringed_passes as zigzag_ringed_passes};

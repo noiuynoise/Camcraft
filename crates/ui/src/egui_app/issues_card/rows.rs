@@ -8,7 +8,6 @@
 //! Provenance: our own code; no HSMWorks material involved.
 
 use camcraft_app::{model, operation, program_entry, setup, setup_mount};
-use camcraft_ui_kit::fold::{ChipState, ChipTone};
 
 use crate::operation_state::{OperationState, Word};
 use crate::state::State;
@@ -34,16 +33,6 @@ impl Level {
             Level::Stale => "stale",
             Level::Review => "review",
             Level::Note => "note",
-        }
-    }
-
-    /// The glyph in front of the word.
-    pub(crate) fn glyph(self) -> &'static str {
-        match self {
-            Level::Failed => "\u{2716}",
-            Level::Stale => "\u{1F553}",
-            Level::Review => "\u{26A0}",
-            Level::Note => "\u{2139}",
         }
     }
 }
@@ -93,6 +82,23 @@ impl IssueRow {
             Fix::Regenerate(n) | Fix::ChooseTool(n) | Fix::Open(n) => Some(n),
             Fix::ChooseMachine(_) | Fix::ShowRefusal => None,
         }
+    }
+}
+
+impl IssueRow {
+    /// What the row is about, for its fields: the operation, the setup or
+    /// the post. `None` for the implicit setup.
+    pub(crate) fn subject(&self) -> Option<&str> {
+        match &self.fix {
+            Fix::Regenerate(n) | Fix::ChooseTool(n) | Fix::Open(n) => Some(n),
+            Fix::ChooseMachine(s) => Some(s.as_str()).filter(|s| !s.is_empty()),
+            Fix::ShowRefusal => Some("Post"),
+        }
+    }
+
+    /// A key that stays with the row between frames (its open state).
+    pub(crate) fn key(&self) -> String {
+        format!("{}:{}", self.fix.label(), self.subject().unwrap_or_default())
     }
 }
 
@@ -229,15 +235,5 @@ impl Counts {
             .map(|(n, word)| format!("{n} {word}"))
             .collect::<Vec<_>>()
             .join(" \u{b7} ")
-    }
-
-    /// The pill's state line: the counts with the attention glyph, or "No
-    /// issues" with the check mark.
-    pub(crate) fn chip(self) -> ChipState {
-        if self.total() == 0 {
-            ChipState { tone: ChipTone::Ok, text: "No issues".to_owned(), detail: String::new() }
-        } else {
-            ChipState { tone: ChipTone::Attention, text: self.text(), detail: String::new() }
-        }
     }
 }

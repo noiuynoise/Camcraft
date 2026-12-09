@@ -54,6 +54,7 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::EntryNotRecommended { .. }
         | Warning::EntryStandIn { .. }
         | Warning::PlungeIntoStock { .. }
+        | Warning::StandInDive { .. }
         | Warning::EngagementExceeded { .. } => CheckClass::Advisory,
     }
 }
@@ -94,6 +95,7 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::EntryStandIn { at: 0, entries: 1 },
         Warning::PlungeIntoStock { at: 0 },
         Warning::EngagementExceeded { at: 0, measured_deg: 120.0, limit_deg: 90.0 },
+        Warning::StandInDive { at: 0, dives: 1 },
     ]
 }
 
@@ -135,6 +137,7 @@ mod tests {
             Warning::EntryStandIn { .. } => 26,
             Warning::PlungeIntoStock { .. } => 27,
             Warning::EngagementExceeded { .. } => 28,
+            Warning::StandInDive { .. } => 29,
         }
     }
 

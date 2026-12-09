@@ -256,4 +256,4 @@ head's offset applied. A mark that puts the torch outside the X or Y
 travel is refused by name. A marking head that the machine file does not
 state is refused by name too.
 
-Waterjet and laser setups do not have this operation yet (issue #5101).
+Waterjet and laser setups do not have this operation yet.

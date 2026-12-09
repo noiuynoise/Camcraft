@@ -19,8 +19,6 @@ pub(crate) mod timeline;
 
 use egui::{Align, FontId, Layout, Rect, RichText, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 
-use camcraft_ui_kit::pill::{PILL_GAP, PILL_INSET};
-
 use camcraft_app::sim::Script;
 
 use crate::state::{Sim, State};
@@ -30,6 +28,11 @@ use super::sim_steps::{cached_op_starts, op_step};
 use super::theme::{self, Tokens};
 use glyphs::Glyph;
 use timeline::Rows;
+
+/// The space between the card and the room's edge, and between the card and
+/// the view (they were the kit pill's, #5230; #5953 moved them here).
+pub(crate) const PILL_INSET: f32 = 8.0;
+pub(crate) const PILL_GAP: f32 = 6.0;
 
 /// The button words, which are also their AccessKit names.
 pub(crate) const PLAY: &str = "Play";

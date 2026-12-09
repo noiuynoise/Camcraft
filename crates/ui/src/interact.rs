@@ -136,19 +136,19 @@ pub(crate) fn pick_at(state: &mut State, p: [f32; 2], mods: Mods) {
 /// Does a viewport click (and the hover) go through the feature pick
 /// rule rather than the whole-model pick? In a Face, Edge or Vertex mode,
 /// and (#1562) while the Setups page's WCS role draft collects: that row
-/// keeps the toolbar's mode on purpose (it takes faces, edges and points
-/// alike), so in the default Model mode its clicks must still reach
-/// `feature_click`, or the draft never receives a pick. Disarmed or
-/// paused, the mode's own click behaviour is back. #3335: an armed
-/// Boundary row ("Do not touch" included) is the same: it takes faces and
-/// edges whatever the toolbar's mode (`feature_click::ask`), so with
-/// "Click selects" on Models its clicks must still reach the row, not
-/// select the whole model. The page clears the row when the group closes.
+/// keeps the toolbar's mode on purpose, so in the default Model mode its
+/// clicks must still reach `feature_click`, or the draft never receives a
+/// pick. Disarmed or paused, the mode's own click behaviour is back.
+/// #3335 / #6098: an armed Boundary row ("Do not touch" included) or Pick
+/// holes is the same: it takes faces and edges whatever the toolbar's mode
+/// (`feature_click::ask`), so with "Click selects" on Models its clicks
+/// must reach the row or the hole list, not select the whole model.
 pub(crate) fn feature_routed(state: &State) -> bool {
     state.geo_pick != GeoPick::Model
         || state.boundary_pick.is_some()
         || crate::wcs_pick::collecting(state)
         || crate::start_exit_pick::collecting(state)
+        || crate::hole_pick::collecting(state)
         || state.text_pick_collecting()
 }
 

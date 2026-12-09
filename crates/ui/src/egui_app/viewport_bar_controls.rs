@@ -42,6 +42,8 @@ pub struct HandleBarState {
     pub move_snap_mm: f64,
     /// Angle snap step used when holding Shift during a Rotate drag, deg.
     pub rotate_snap_deg: f64,
+    /// The Measure tool's picks and readings (#5176): view state.
+    pub measure: crate::measure_pick::MeasureDraft,
 }
 
 impl Default for HandleBarState {
@@ -53,6 +55,7 @@ impl Default for HandleBarState {
             rotate_draft: String::new(),
             move_snap_mm: DEFAULT_MOVE_SNAP_MM,
             rotate_snap_deg: DEFAULT_ROTATE_SNAP_DEG,
+            measure: crate::measure_pick::MeasureDraft::default(),
         }
     }
 }

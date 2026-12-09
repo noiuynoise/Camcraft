@@ -75,7 +75,8 @@ fn tool_context_delete_preserves_existing_missing_tool_block_and_undo() {
     let row = rows.iter().find(|row| row.label == "Contour1").expect("operation row remains");
     let st = row.state.as_ref().expect("state column");
     assert_eq!(st.word, "blocked");
-    assert!(st.hover.contains("EM-0600-4FL"), "{}", st.hover);
+    // #5952: the reason is told in the Issues card only, not on the row.
+    assert!(!st.hover.contains("EM-0600-4FL"), "{}", st.hover);
 
     harness.state_mut().state.pending.push_back(CommandKind::Undo);
     harness.run_steps(2);

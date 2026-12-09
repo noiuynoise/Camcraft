@@ -296,6 +296,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         super::wire_comp::apply(op, &comp_cond, &mut path)?;
         return Ok((path, warnings));
     }
+    // #5680: the thickest skin the program ahead may have left on a wall.
+    let prior_leave = verify_prior.as_ref().map_or(0.0, crate::rest::PriorPlan::leave);
+    // The skin law of a 3D Pocket that keeps less (its arm sets it).
+    let mut skin_law: Option<verify::LeaveLaw> = None;
     // The program ahead, cut only when a law asks (#89, #96 review).
     let mut verify_prior = super::drill_prior::PriorCell::new(verify_prior);
     // #339: the mesh law reads the tool as an upright rotating stack -
@@ -413,6 +417,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     let (region, path, relief_zones, turn_note, thread_round, mut broke, lk) = match (|| -> Result<_, GenError> {
     let stock_region = &stock_region_gen;
     let m_gen = material_local.as_ref().unwrap_or(&material);
+    // #6125: a thread under a counterbore starts at its step floor - the
+    // kernel, the crest rims and the solid law's grant all read it there.
+    super::thread_op::resolve_steps(&m_gen.facets, &tool, &mut params, &hl)?;
 
     // The area controls (M11.5): the region every arm takes is the
     // controlled one, resolved here once into the slot `region_for_job`
@@ -663,18 +670,12 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         .into(),
                 ));
             }
-            // Control-side compensation (M13.11) rides the closed-ring
-            // contour only: an open boundary, an open run and a 3+2
-            // tilt are refused by name, never posted as a centre path
-            // under a Control op.
-            // Wear (#38) rides the same doors under its own name.
+            // Control-side and wear compensation (M13.11, #38, #5433) ride
+            // closed rings and sided open contours (sided open sketch chains,
+            // offset open boundaries, and sided open edge runs); un-sided
+            // centerlines and 3+2 tilts are refused by name.
             let control_comp = lk.approach.compensation.in_control();
             let comp_name = lk.approach.compensation.label();
-            if control_comp && contour_open {
-                return Err(GenError::Invalid(format!(
-                    "{comp_name} compensation does not ride an open contour - choose In computer"
-                )));
-            }
             if control_comp && matches!(params, OpParams::Contour { tilt: Some(_), .. }) {
                 return Err(GenError::Invalid(format!(
                     "{comp_name} compensation does not ride a 3+2 tilt - choose In computer"
@@ -883,11 +884,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         }
                         Err(e) => return Err(e),
                     };
-                    if control_comp && !runs.is_empty() {
-                        return Err(GenError::Invalid(format!(
-                            "{comp_name} compensation does not ride open runs - pick closed rings, or choose In computer"
-                        )));
-                    }
                     // #1777: a run on a part is cut on its air side, read
                     // from the part's sections; Side applies to rings only.
                     let cut = |f: &[Triangle], b: &[std::ops::Range<usize>], z: f64| match super::material::section(f, b, z) {
@@ -1529,11 +1525,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // on rings started Outside takes the same band: each level's
             // start ring runs in the air past the stock edge and the level
             // is entered there, never by a plunge or ramp into the stock.
-            let rings_air = matches!(strategy, PocketStrategy::OffsetRings | PocketStrategy::Waterline)
+            let rings_out = matches!(strategy, PocketStrategy::OffsetRings | PocketStrategy::Waterline)
                 && *pass_start == machining2d::PassStart::Outside
-                && !tool.center_cutting
                 && !*shell
                 && !*rest_rough;
+            let rings_air = rings_out && !tool.center_cutting;
             let air = (matches!(strategy, PocketStrategy::Adaptive) && !*shell && !*rest_rough && !troch) || rings_air;
             let region = super::open_side::open_footprint(region, source_built, frame.is_some(), &src, &neighbour_parts, stock_region.as_ref(), d * 0.5, air, *stock_to_leave)?;
             let air_stock = if air && source_built && matches!(src, SrcRef::Entity(_)) { stock_region.as_ref() } else { None };
@@ -1575,6 +1571,24 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 let named: Vec<_> = fixture_names.iter().map(String::as_str).zip(fixtures.iter()).collect();
                 super::open_side::air_band_refusal(&region, st, &named, pp.bottom_z, *stock_to_leave, rings_air)?;
             }
+            // #5445: rings started Outside are told the stock's convex hull
+            // (in the op's own frame, as the pass start reads it): it is
+            // never smaller than the stock at any height, so a ring start
+            // the air reaches is entered from the side, down in the air
+            // beside it. With the air band too (a tool that is not
+            // centre-cutting): the band's outline is the sliced footprint,
+            // which misses what stands between two slices, so each plunge
+            // that skips the plunge law is proved against the hull and the
+            // band only plans. The lead stands inside the level's own
+            // cutter-centre area (`lead_in`), so every wall and keep-out
+            // stands off it as off any pass the plan could make there.
+            let side_stock = (rings_out && matches!(src, SrcRef::Entity(_)))
+                .then(|| super::pass_start_stock::hull(frame.as_ref(), stock_facets.as_deref(), &src, &params, &material))
+                .flatten();
+            let air_stock = match (air_stock, side_stock.as_ref()) {
+                (Some(band), clear) => Some(machining3d::OpenStock { band, clear }),
+                (None, clear) => clear.map(machining3d::OpenStock::prism),
+            };
             // Re-machining (M3.1 D): what the program ahead of this
             // pocket left standing bounds the coarse run, so it cuts
             // the shelves its predecessors already cleared only if the
@@ -1697,6 +1711,23 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 path
             };
             let mut path = path;
+            // #5680: a wall the program ahead left a thicker skin on, above
+            // what this path's own flutes cleared there - each vertical
+            // rapid at it feeds through the skin at the plunge feed (the
+            // 3D Pocket carries no retract feed), and verify's skin law
+            // (below) judges what is left.
+            // The edge cuts the full radius from the corner up: a bull
+            // nose's corner, a ball's whole radius, a flat end mill's none.
+            let corner = match tool.kind {
+                crate::tools::ToolKind::BallNose => d * 0.5,
+                crate::tools::ToolKind::BullNose => tool.corner_r,
+                _ => 0.0,
+            };
+            skin_law = verify::LeaveLaw::of(d * 0.5, prior_leave, *stock_to_leave, tool.flute_len, corner).filter(|_| frame.is_none());
+            if let Some(law) = &skin_law {
+                let feeds = machining3d::SkinFeeds { up: pp.plunge_feed, down: pp.plunge_feed };
+                machining3d::feed_through_skin(&mut path, &material.facets, law, mask, stock_top_z, feeds);
+            }
             path.notes.extend(picked_faces.note);
             super::predrilled_entry::say(&mut path, hole_notes);
             (region, path)
@@ -2814,6 +2845,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             plunge_feed,
             climb,
             link_style,
+            lateral_shift,
             lead_deg,
             lag_deg,
             max_tilt_deg,
@@ -2857,6 +2889,17 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             )
             .transpose()
             .map_err(|e| GenError::Invalid(format!("Rotary Flow: {e}")))?;
+            // #6037: the shift's side (`axis x radial`) follows the
+            // axis direction, and only a stated axis states one - a
+            // fitted axis has no front, so a shift on it is refused.
+            if *lateral_shift != 0.0 && lines.is_none() {
+                return Err(GenError::Invalid(
+                    "Rotary Flow: a lateral shift needs a stated rotation axis (the operation's \
+                     own, or the machine's rotary) - a fitted axis states no front or back; state \
+                     the axis, or set the lateral shift to 0"
+                        .into(),
+                ));
+            }
             let ax = match &lines {
                 Some(ls) => crate::multiaxis::axis_stated::judged_any_scoped(&material.facets, ls)?,
                 None => crate::multiaxis::axis::fit(&material.facets)?,
@@ -2876,6 +2919,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 plunge_feed: *plunge_feed,
                 climb: *climb,
                 link_style: *link_style,
+                lateral_shift: *lateral_shift,
             };
             // M13.5 B: the letter is the machine's. The line the
             // kernel will turn the part about - stated (#2772) or
@@ -2887,8 +2931,12 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // clear retract links (cl::unwind_c) - a limited C travel
             // cannot hold the continuous wind. Refused by name before
             // a move is planned; the Lift link style is the way back.
-            if *link_style == crate::multiaxis::RotaryLinkStyle::Spiral
-                && spindle_c.is_some()
+            // #5584: the lap+link spiral held the same law.
+            if matches!(
+                *link_style,
+                crate::multiaxis::RotaryLinkStyle::Spiral
+                    | crate::multiaxis::RotaryLinkStyle::SpiralLap
+            ) && spindle_c.is_some()
                 && let Some((c_lo, c_hi)) = super::rotary_gate::c_travel(machine_rotaries.as_ref())
             {
                 let model = machine_rotaries.as_ref().map_or("this machine", |m| m.0.as_str());
@@ -3388,9 +3436,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 // mill's; these holes are plunged by live tooling from
                 // a turret station, so three refusals come first - a
                 // document that mixes the two lists (one program, two
-                // stories about where the tool stands), a plain mill
-                // with nothing to plunge them with, and a bottom
-                // plane, which is a Z coordinate no radial hole owns.
+                // stories about where the tool stands), a machine with
+                // no turret to plunge them (a mill, a cutting table or
+                // an EDM), and a bottom plane, which is a Z coordinate
+                // no radial hole owns.
                 // The heights ride as STANDOFFS: the bar's face is
                 // curved, so no world plane says "clear of it" - the
                 // kernel adds `stock_r` itself.
@@ -3399,10 +3448,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         "this op lists Z holes AND cross holes - drill either the mill's holes or the turret's, not both (M5.2 v1)".into(),
                     ));
                 }
-                if is_mill {
-                    return Err(GenError::Invalid(
-                        "cross holes are live-tooling work - the mounted machine is a mill with no turret".into(),
-                    ));
+                if let Some(why) = super::cross_turret::cross_holes_need_a_turret(machine_kind) {
+                    return Err(GenError::Invalid(why));
                 }
                 if hl.bottom.is_some() {
                     return Err(GenError::Invalid(
@@ -4618,6 +4665,12 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let reread = super::clearance_stock::Reread { stock: judged_stock, part: &material.facets, fidelity_known: stock_fidelity_known, tool: &geom, clearance: hl.clearance, excess: material.excess, under_plane: super::clearance_stock::reread_under_plane(&params) };
             super::clearance_stock::acquit(&path, mode, &reread, Some(&mut verify_prior), &mut warns);
             let clearance_note = super::clearance_stock::note(&path, hl.clearance, stock_top_z, false, &warns);
+            // #5680: a vertical rapid through the skin the program ahead
+            // left on a wall is a rapid in stock; no prior grid acquits it
+            // (the skin is thinner than its cell), so it is judged last.
+            if let Some(law) = &skin_law {
+                verify::convict_rapids_through_leave(&path, &material.facets, law, &mut warns);
+            }
             // #2901: the first traverse comes from an unknown X/Y.
             let over = super::first_traverse::Over { stock_top: stock_top_z, fixtures: &fixture_boxes, names: &fixture_names, rotaries: super::first_traverse::rotaries_of(machine_rotaries.as_ref()), turned, clearance: hl.clearance, z_stroke };
             // #3077: a mill-turn's cross drill also answers to the upright
@@ -5249,7 +5302,7 @@ pub(super) fn contain_into(
 /// The stock to leave every solid law reads for `params` (#1628: one
 /// table, so the post's live re-judge of the kept parts reads the very
 /// number generation did).
-pub(super) fn stock_to_leave_of(params: &OpParams) -> f64 {
+pub(crate) fn stock_to_leave_of(params: &OpParams) -> f64 {
     match params {
         OpParams::Face { .. }
         | OpParams::Probe { .. }

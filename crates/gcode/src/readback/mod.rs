@@ -4,10 +4,15 @@
 mod check;
 mod coverage;
 mod flatten;
+mod known;
 mod matcher;
 mod matcher_holes;
 mod plan;
+mod rapid_path;
 mod report;
+mod rules_motion;
+mod rules_tolerance;
+mod rules_travel;
 mod space;
 mod trace;
 
@@ -16,5 +21,6 @@ pub use flatten::{match_tol, unit_word, Unit, CHORD_TOL_MM, MATCH_TOL_MM_INCH, M
 pub use plan::{
     plan_op, Envelope, ExpectedPlan, OpFacts, OpPlan, PlanCycle, PlanError, PlanFrame, PlanKind, PlanMove,
 };
+pub use rules_travel::{half_step, HALF_STEP_MM_INCH, HALF_STEP_MM_METRIC};
 pub use report::{Check, Finding, Report, RuleId, Status, REPORT_CAP};
 pub use trace::machine_frame_words;

@@ -81,6 +81,8 @@ mod order_tools;
 mod pattern_tools;
 // #3195: Drill, Bore and Thread holes from numbers (line, grid, bolt circle).
 mod hole_pattern_tools;
+// #6098: one picked hole in or out of a hole list.
+mod hole_pick_tools;
 mod pick;
 // #979: the box pick, the viewport's Ctrl+drag box select headless.
 mod box_pick;
@@ -105,6 +107,7 @@ mod tool_rename;
 mod tool_edit;
 mod tools;
 mod wcs_circle;
+mod measure_tools;
 mod vise_tools;
 mod accessory_tools;
 mod plate_tools;

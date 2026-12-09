@@ -29,6 +29,9 @@ mod wire;
 // #4674: the Face and hole viewport picks.
 #[path = "start_exit_hole_pick_tests.rs"]
 mod hole_pick;
+// #6098: Pick holes - one hole in or out of the list.
+#[path = "hole_list_pick_tests.rs"]
+mod hole_list_pick;
 
 fn kind(label: &str) -> usize {
     KindInfo::ALL.iter().position(|k| k.label == label).expect("the kind")

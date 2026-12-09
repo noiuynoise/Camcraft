@@ -38,7 +38,7 @@ pub(crate) use groups::GROUPS;
 #[cfg(test)]
 pub(crate) use menu::MENU_NAME;
 #[cfg(test)]
-pub(crate) use plan_b::GONE;
+pub(crate) use plan_b::{GONE, feeds_warn};
 #[cfg(test)]
 pub(crate) use summary::summary as group_summary;
 use super::layout::{button, group, list_row, small_button, status_banner_located};
@@ -237,15 +237,14 @@ pub(super) fn status_text(state: &State, target: &str) -> (String, super::layout
     // #339 slice 4: who the fixture warnings strike, or that no single
     // fixture reproduces them - said, never guessed.
     details.extend(state.struck_lines(target));
-    // Last, so that the lines before it stay aligned with `warning_focus`.
-    details.extend(os.as_ref().and_then(OperationState::refusal_line));
     let tail = os
         .as_ref()
         .map(OperationState::warning_count_text)
         .filter(|t| !t.is_empty())
         .map_or_else(String::new, |t| format!(" \u{b7} {t}"));
     let (line, tone) = match os.as_ref().map(|o| (o.word, o.blocked.clone())) {
-        Some((Word::Blocked, why)) => (format!("Blocked \u{b7} {} \u{b7} {moves} moves cached", why.unwrap_or_default()), Tone::Error),
+        // #6006: the reason is in the Issues card, once.
+        Some((Word::Blocked, _)) => (format!("Blocked \u{b7} see Issues \u{b7} {moves} moves cached"), Tone::Error),
         None | Some((Word::Never, _)) => ("Status: never generated".to_owned(), Tone::Quiet),
         // #4480: the reason, and that an old path is kept but not current.
         Some((Word::Failed, _)) => {

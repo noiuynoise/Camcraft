@@ -6,6 +6,9 @@ use super::flatten::{match_tol, unit_word, Unit};
 use super::matcher::{plan_match, MatchOut};
 use super::plan::ExpectedPlan;
 use super::report::{Check, Finding, Report, RuleId, Status};
+use super::rules_motion::{rules_motion, MotionOut};
+use super::rules_tolerance::rules_tolerance;
+use super::rules_travel::{half_step, rules_travel, travel_unjudged};
 use super::space::quote;
 use super::space::{Ctx, Space};
 use super::trace::trace;
@@ -48,11 +51,11 @@ pub struct CheckInput<'a> {
     pub unit: Unit,
     pub plan: &'a ExpectedPlan,
     pub ops: &'a [OpContext],
-    /// Program-frame stroke of X, Y, Z; None = unstated. (Read by a later rule.)
+    /// Program-frame stroke of X, Y, Z, mm; None = unstated. Read by `travel-limits`.
     pub travel: [Option<(f64, f64)>; 3],
-    /// The machine's required path tolerance, mm. (Read by a later rule.)
+    /// The machine's required path tolerance, mm. None: the report has no `path-tolerance` rule.
     pub path_tolerance: Option<f64>,
-    /// The control blends corners and its tolerance word is read. (Read by a later rule.)
+    /// The control blends corners and its tolerance word is read. Read by `path-tolerance`.
     pub blends: bool,
     pub limits: Limits,
 }
@@ -69,6 +72,16 @@ pub struct Cancelled {
 /// # Errors
 /// [`Cancelled`] when `cancel` answers true; it is asked once for each 4,096 moves of every loop.
 pub fn check(input: &CheckInput<'_>, cancel: &dyn Fn() -> bool) -> Result<Report, Cancelled> {
+    let mut report = check_all(input, cancel)?;
+    if input.path_tolerance.is_none() {
+        report.checks.retain(|c| c.rule != RuleId::PathTolerance);
+    }
+    Ok(report)
+}
+
+const ROTARY: &str = "the program turns an indexed rotary axis; read-back covers three linear axes";
+
+fn check_all(input: &CheckInput<'_>, cancel: &dyn Fn() -> bool) -> Result<Report, Cancelled> {
     if input.plan.ops.len() != input.ops.len() {
         return Ok(Report::not_checked("the plan and its operation data do not agree"));
     }
@@ -105,6 +118,46 @@ pub fn check(input: &CheckInput<'_>, cancel: &dyn Fn() -> bool) -> Result<Report
         Some(line) => co.stopped = Some(line),
         None => coverage(&mut ctx, &space, &mo.holes, &mo.hole_moves, &mut co)?,
     }
+    let rotary = !prog.index_turns.is_empty() || prog.sections.iter().any(|s| s.index_a.is_some());
+    let slack = half_step(tr.unit.map_or(input.unit, |u| u.0));
+    let mut mot = MotionOut::default();
+    if rotary {
+        mot.rapid_unjudged = Some(ROTARY.to_string());
+        mot.clearance_unjudged = Some(ROTARY.to_string());
+    } else if let Some(line) = mo.stopped {
+        mot.rapid_unjudged = Some(ctx.stop_reason(line));
+        mot.clearance_unjudged = Some(ctx.stop_reason(line));
+    } else {
+        rules_motion(&mut ctx, &space, input.ops, &mo, slack, &mut mot)?;
+        if let Some(line) = mot.stopped {
+            mot.rapid_unjudged.get_or_insert_with(|| ctx.stop_reason(line));
+            mot.clearance_unjudged.get_or_insert_with(|| ctx.stop_reason(line));
+        }
+    }
+    let mut travel = Vec::new();
+    let tl = match (rotary, travel_unjudged(&input.travel)) {
+        (true, _) => Status::NotChecked(ROTARY.to_string()),
+        (false, Some(why)) => Status::NotChecked(why),
+        (false, None) => {
+            let unjudged = rules_travel(&ctx, &input.travel, slack, &mut travel)?;
+            status(travel.is_empty(), unjudged)
+        }
+    };
+    let mut tolerance = Vec::new();
+    let pt = match input.path_tolerance {
+        None => Status::NotChecked("the machine states no path tolerance".to_string()),
+        Some(r) if !(r.is_finite() && r > 0.0) => {
+            Status::NotChecked("the machine's path tolerance is not a length above 0".to_string())
+        }
+        Some(_) if !input.blends => Status::NotChecked("the tolerance words of this control are not read".to_string()),
+        Some(r) => {
+            rules_tolerance(&ctx, r, &mut tolerance)?;
+            status(tolerance.is_empty(), None)
+        }
+    };
+    let rule_clean = |rule| !mot.findings.iter().any(|f: &Finding| f.rule == rule);
+    let ris = status(rule_clean(RuleId::RapidInStock), mot.rapid_unjudged.clone());
+    let cl = status(rule_clean(RuleId::Clearance), mot.clearance_unjudged.clone());
     let pm = status(mo.findings.is_empty(), mo.stopped.map(|l| ctx.stop_reason(l)).or(mo.unjudged));
     let cv = status(co.findings.is_empty(), co.stopped.map(|l| ctx.stop_reason(l)));
     let mut report = Report { checks: Vec::with_capacity(RuleId::ALL.len()), findings: Vec::new(), more: 0 };
@@ -113,14 +166,18 @@ pub fn check(input: &CheckInput<'_>, cancel: &dyn Fn() -> bool) -> Result<Report
             RuleId::Readable => Status::Pass,
             RuleId::PlanMatch => pm.clone(),
             RuleId::Coverage => cv.clone(),
-            RuleId::RapidInStock | RuleId::Clearance | RuleId::TravelLimits | RuleId::PathTolerance => {
-                Status::NotChecked("rule not built".to_string())
-            }
+            RuleId::RapidInStock => ris.clone(),
+            RuleId::Clearance => cl.clone(),
+            RuleId::TravelLimits => tl.clone(),
+            RuleId::PathTolerance => pt.clone(),
         };
         report.checks.push(Check { rule, status: st });
     }
     report.findings.extend(mo.findings);
     report.findings.extend(co.findings);
+    report.findings.extend(mot.findings);
+    report.findings.extend(travel);
+    report.findings.extend(tolerance);
     report.cap();
     Ok(report)
 }

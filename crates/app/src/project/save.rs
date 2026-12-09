@@ -13,6 +13,7 @@ pub fn save_text(world: &World) -> Result<String, ProjectError> {
         super::validate::validate_kind(dto, dto.kind.unwrap_or(EntityKind::Model))?;
     }
     super::model_group_dto::validate_members(&file.entities)?;
+    super::shared_geometry_dto::validate_all(&file.entities)?; // #5985
     serde_json::to_string_pretty(&file).map_err(|error| {
         tracing::warn!("project not saved: {error}");
         corrupt(error.to_string())

@@ -54,8 +54,11 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         // #3849: clean-up pass above the engagement limit.
         | Warning::EngagementExceeded { at, .. } => [Some(*at), None],
         // #3035: the fallback names areas in the notes, not one move;
-        // #3884: so do the stand-in entries.
-        Warning::RestUnjudged { .. } | Warning::StrategyFallback { .. } | Warning::EntryStandIn { .. } => [None, None],
+        // #3884: so do the stand-in entries; #5730: and the stand-in dives.
+        Warning::RestUnjudged { .. }
+        | Warning::StrategyFallback { .. }
+        | Warning::EntryStandIn { .. }
+        | Warning::StandInDive { .. } => [None, None],
     }
 }
 

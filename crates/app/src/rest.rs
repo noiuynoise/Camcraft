@@ -83,6 +83,22 @@ pub struct PriorState {
     pub digest: Option<u64>,
 }
 
+/// #5680, for the stamp: a 3D Pocket that keeps less stock than an
+/// operation that cut ahead of it in the program (any setup, the cheap
+/// superset of the generator's chain) - the case whose links the skin law
+/// can feed and whose rapids it judges. Reads names and parameters only.
+#[must_use]
+pub fn thicker_leave_ahead(world: &World, name: &str, params: &crate::operation::OpParams) -> bool {
+    let crate::operation::OpParams::Pocket3D { stock_to_leave, .. } = params else {
+        return false;
+    };
+    let own = if stock_to_leave.is_finite() { stock_to_leave.max(0.0) } else { 0.0 };
+    ahead::all_ahead(world, name, false)
+        .iter()
+        .filter(|a| a.cut)
+        .any(|a| a.leave > own + crate::verify::LEAVE_TOL)
+}
+
 
 /// The cheap half of the story, for the stamp: `Some(digest)` exactly
 /// when this operation has predecessors whose work it may consume.
@@ -181,6 +197,18 @@ pub struct PriorPlan {
 }
 
 impl PriorPlan {
+    /// #5680: the largest stock to leave of the operations ahead that cut
+    /// - the skin they may have left on a wall, too thin for the grid.
+    #[must_use]
+    pub fn leave(&self) -> f64 {
+        self.ahead
+            .iter()
+            .chain(self.carried.iter().flat_map(|(_, ops)| ops.iter()))
+            .filter(|a| a.cut)
+            .map(|a| a.leave)
+            .fold(0.0, f64::max)
+    }
+
     /// The grid the plan's operations leave standing; a refusal (a
     /// posed predecessor the column grid cannot cut) is the caller's
     /// "prior unknown" - the raw stock, never an acquittal.

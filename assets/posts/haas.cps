@@ -49,6 +49,9 @@ declaredOptions = {
   writeMachine: { type: "boolean", title: "Write machine header", group: "Header & comments", description: "Emit a comment naming the machine in the header", default: false },
   writeToolList: { type: "boolean", title: "Write tool list", group: "Header & comments", description: "Emit a summary comment per tool at program start", default: false },
   writeVersion: { type: "boolean", title: "Write post version", group: "Header & comments", description: "Emit post version metadata comment in the header", default: false },
+  sourceProject: { type: "string", title: "Source project", group: "Header & comments", description: "The project this program was posted from, as the poster names it (a path): written in the header as SOURCE PROJECT lines, so a check can post that project again and require the same bytes. Empty: not written", default: "" },
+  sourceSha256: { type: "string", title: "Source project sha256", group: "Header & comments", description: "The source project file's sha256 when it was posted (64 hex digits): written as two SOURCE SHA256 lines. Required with a source project", default: "" },
+  sourcePost: { type: "string", title: "Source post", group: "Header & comments", description: "The post this program was posted with, as the poster names it (the --cps word): written as SOURCE POST lines. Needs a source project", default: "" },
   optionalStop: { type: "boolean", title: "Optional stop (M1)", group: "Behavior", description: "Write M1 before tool changes after the first operation", default: false },
   safeRetract: {
     type: "enum",
@@ -297,7 +300,34 @@ function block(words) {  // join the non-empty words onto one line
     writeln(line);
   }
 }
+// The program's source, for a check that posts it again and compares every byte: the project (as the poster names it),
+// its sha256 and the post. Written whole, in comments of at most 52 characters (clean() would cut them at 40), never
+// changed: a name with a parenthesis or a sha that is not 64 hex digits is refused rather than written altered.
+function writeSource() {
+  var p = optStr("sourceProject", ""), h = optStr("sourceSha256", "").toLowerCase(), c = optStr("sourcePost", "");
+  if (p && !p.trim()) {
+    throw new Error("post option sourceProject is blank: give the project's name, or leave it empty");
+  }
+  if (!p) {
+    if (h || c) {
+      throw new Error("post options sourceSha256 and sourcePost need sourceProject: the header names the source only with its project");
+    }
+    return;
+  }
+  if (/[()%;]/.test(p) || /[^\x20-\x7E]/.test(p) || /[()%;]/.test(c) || /[^\x20-\x7E]/.test(c)) {
+    throw new Error("post options sourceProject and sourcePost must be plain text with no ( ) % ; - the header writes them as they are");
+  }
+  if (!/^[0-9a-f]{64}$/.test(h)) {
+    throw new Error("post option sourceSha256 must be the source project's sha256, 64 hex digits");
+  }
+  for (var i = 0; i < p.length; i += 35) note("SOURCE PROJECT " + p.substring(i, i + 35));
+  note("SOURCE SHA256 " + h.substring(0, 32));
+  note("SOURCE SHA256 " + h.substring(32));
+  // 12 + 38 + the two parentheses = 52, the bound of the project lines.
+  for (var j = 0; j < c.length; j += 38) note("SOURCE POST " + c.substring(j, j + 38));
+}
 function writeHeaderExtras() {
+  writeSource();
   var nm = (typeof machine !== "undefined" && machine.name) || "";
   if (optBool("writeMachine", false) && nm) note("MACHINE: " + clean(nm));
   if (optBool("writeVersion", false)) note("POST: " + clean(description));

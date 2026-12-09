@@ -92,6 +92,15 @@ impl PriorRead<'_> {
         let cols = Columns::of_grid(self.dex);
         if self.revolved { revolved_surface(&cols, q, r) } else { crate::verify::prior_surface(&cols, q, r) }
     }
+
+    /// Like [`Self::surface`], but reads carried continuous spans when
+    /// retained so an undercut air gap or cut-through overhang is seen as
+    /// air (#5622).
+    pub(super) fn material_top(&self, q: Point2, r: f64, z_slack: f64) -> Option<f64> {
+        let r = r + self.dex.cell.abs() * std::f64::consts::FRAC_1_SQRT_2;
+        let cols = Columns::of_grid(self.dex);
+        if self.revolved { revolved_surface(&cols, q, r) } else { crate::verify::prior_material_top(&cols, q, r, z_slack) }
+    }
 }
 
 /// The highest material the prior grid holds over the disk (`c`, `r`)
