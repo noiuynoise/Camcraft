@@ -207,16 +207,25 @@ struct Planner<'a> {
 /// Plan the area `reach` (the material the cutter can reach) from the
 /// legal center area `center`.
 pub(crate) fn plan(reach: &Region, center: &Region, s: &AdaptiveSpec) -> Result<AdaptivePlan, GenError> {
-    plan_within(reach, center, s, budget::Work::default())
+    plan_within(reach, center, s, budget::Work::default(), None)
+}
+
+/// [`plan`] with the cells of `air` read open, not wall (#5568: a growth
+/// from a seed in the air outside the stock; `reach` is clipped to it).
+pub(crate) fn plan_open_air(reach: &Region, center: &Region, s: &AdaptiveSpec, air: &Region) -> Result<AdaptivePlan, GenError> {
+    plan_within(reach, center, s, budget::Work::default(), Some(air))
 }
 
 /// [`plan`], its growth held to the `work` budget's limits.
-fn plan_within(reach: &Region, center: &Region, s: &AdaptiveSpec, work: budget::Work) -> Result<AdaptivePlan, GenError> {
+fn plan_within(reach: &Region, center: &Region, s: &AdaptiveSpec, work: budget::Work, air: Option<&Region>) -> Result<AdaptivePlan, GenError> {
     if !(s.r > 0.0 && s.load > 0.0 && s.bore >= 0.0 && s.smooth >= 0.0 && s.tol > -0.5) {
         return Err(GenError::Invalid("adaptive plan needs positive radius and load".into()));
     }
     let h = 2.0 * s.r / GRID_PER_D;
-    let ras = Raster::from_region(reach, h, s.r)?;
+    let mut ras = Raster::from_region(reach, h, if air.is_some() { 3.0 * s.r } else { s.r })?;
+    if let Some(air) = air {
+        ras.open_air(air);
+    }
     // The reading law the measuring stock uses (`quality::rim_for`): the
     // rim a cell and a half outside the cutter, on the half facing the
     // motion, and the bound is the angle the optimal load's straight

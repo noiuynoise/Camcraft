@@ -126,6 +126,7 @@ mod pocket_emit;
 mod pocket_zigzag;
 mod pocket_hsm;
 mod pocket_hsm_start;
+mod pocket_air_seat;
 mod pocket_strategy;
 mod pocket_troch;
 mod predrilled;

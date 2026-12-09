@@ -123,7 +123,7 @@ pub(crate) type Planned = (Walks, Vec<String>, PocketStrategy, Option<EntryRoom>
 
 /// The HSM plan's passes, notes, share of stock left, entry, joins,
 /// travel and - refused past its planning budget - why.
-type HsmPlanned = (Walks, Vec<String>, f64, Option<EntryRoom>, Joins, Travel, Option<String>);
+pub(super) type HsmPlanned = (Walks, Vec<String>, f64, Option<EntryRoom>, Joins, Travel, Option<String>);
 
 /// The HSM plan's budget (round 4): it may travel at most this many times
 /// its cutting length out of cut (floor air and lifted returns) ...
@@ -243,7 +243,7 @@ pub(crate) fn choose_entry(center: &Region, p: &PocketParams, notes: &mut Vec<St
 /// `air_only` (#3355, Pass starts at Outside) a piece that the air plan
 /// cannot start refuses the plan by name: the growth spiral would start
 /// it inside, not at its outer edge.
-fn hsm_passes(center: &Region, p: &PocketParams, stock: Option<&Region>, air_only: bool, seat: Option<EntryRoom>) -> Result<HsmPlanned, GenError> {
+pub(super) fn hsm_passes(center: &Region, p: &PocketParams, stock: Option<&Region>, air_only: bool, seat: Option<EntryRoom>) -> Result<HsmPlanned, GenError> {
     let r = p.tool_diameter * 0.5;
     let mut notes = Vec::new();
     let mut passes = Vec::new();
@@ -308,10 +308,13 @@ fn hsm_passes(center: &Region, p: &PocketParams, stock: Option<&Region>, air_onl
             // Over the load bound: no pass of it is posted, the level is
             // refused by name (the Offset rings cut it, said).
             Some(Err(why)) => return Ok((Vec::new(), notes, 1.0, room, Vec::new(), travel, Some(why))),
-            None if air_only => {
-                let why = "cannot start a piece of the area in the air past the stock edge".to_owned();
-                return Ok((Vec::new(), notes, 1.0, room, Vec::new(), travel, Some(why)));
-            }
+            None if air_only => match super::pocket_air_seat::grow_from_air(&reach, comp, &spec, stock)? {
+                Some(grown) => grown,
+                None => {
+                    let why = "cannot start a piece of the area in the air past the stock edge".to_owned();
+                    return Ok((Vec::new(), notes, 1.0, room, Vec::new(), travel, Some(why)));
+                }
+            },
             None => (plan(&reach, comp, &spec)?, reach.area()),
         };
         if let Some(why) = pl.refused {
