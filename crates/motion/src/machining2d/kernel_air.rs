@@ -8,25 +8,28 @@
 //! Provenance: our own design (`docs/decisions/6102-open-edge-air-entry.md`).
 
 use crate::geo2d::Region;
-use camcraft_pathkernel::region_air::{AIR_GAP, AirSide, air_side};
+use camcraft_pathkernel::region_air::{AIR_GAP, AirAsk, AirSide, air_side};
 
 use super::face::GenError;
 use super::pass_start::{PassStart, StartSide};
 
-/// The air side of `center` for a tool of radius `r`, when `side` asks
-/// for the Outside start and knows the stock. `Ok(None)`: Auto or Inside,
-/// no stock, or no air side (a closed pocket keeps its entry).
+/// The air side of the pocket area `area` for a tool of radius `r` that
+/// leaves `leave` on the walls and may travel `reach` past the stock
+/// outline, when `side` asks for the Outside start and knows the stock.
+/// `Ok(None)`: Auto or Inside, no stock, an Outside band round a part (the
+/// air rings of #1950 plan it), or no air side (a closed pocket keeps its
+/// entry).
 // The spiral and trochoidal call sites of #5568 / #6102 use it; until
 // they land only the pin below does.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn air_side_of(center: &Region, side: &StartSide, r: f64) -> Result<Option<AirSide>, GenError> {
+pub(crate) fn air_side_of(area: &Region, side: &StartSide, keep_out: &Region, r: f64, leave: f64, reach: f64) -> Result<Option<AirSide>, GenError> {
     if side.start != PassStart::Outside || side.around_part {
         return Ok(None);
     }
     let Some(stock) = side.stock.as_ref() else {
         return Ok(None);
     };
-    air_side(center, stock, r, AIR_GAP).map_err(|e| GenError::Invalid(format!("open-edge entry: {e}")))
+    air_side(area, stock, keep_out, AirAsk { r, leave, gap: AIR_GAP, reach }).map_err(|e| GenError::Invalid(format!("open-edge entry: {e}")))
 }
 
 #[cfg(test)]
@@ -41,13 +44,14 @@ mod tests {
 
     #[test]
     fn only_outside_with_stock_reads_the_air_side() {
-        let center = rect(5.0, -15.0, 43.0, 15.0);
+        let area = rect(0.0, -20.0, 35.0, 20.0);
+        let none = Region::empty();
         let stock = rect(-35.0, -35.0, 35.0, 35.0);
         let side = |start, stock: Option<Region>, around_part| StartSide { start, stock, around_part };
-        assert!(air_side_of(&center, &side(PassStart::Outside, Some(stock.clone()), false), 5.0).expect("ok").is_some());
-        assert!(air_side_of(&center, &side(PassStart::Auto, Some(stock.clone()), false), 5.0).expect("ok").is_none());
-        assert!(air_side_of(&center, &side(PassStart::Inside, Some(stock.clone()), false), 5.0).expect("ok").is_none());
-        assert!(air_side_of(&center, &side(PassStart::Outside, None, false), 5.0).expect("ok").is_none());
-        assert!(air_side_of(&center, &side(PassStart::Outside, Some(stock), true), 5.0).expect("ok").is_none());
+        assert!(air_side_of(&area, &side(PassStart::Outside, Some(stock.clone()), false), &none, 5.0, 0.0, 11.0).expect("ok").is_some());
+        assert!(air_side_of(&area, &side(PassStart::Auto, Some(stock.clone()), false), &none, 5.0, 0.0, 11.0).expect("ok").is_none());
+        assert!(air_side_of(&area, &side(PassStart::Inside, Some(stock.clone()), false), &none, 5.0, 0.0, 11.0).expect("ok").is_none());
+        assert!(air_side_of(&area, &side(PassStart::Outside, None, false), &none, 5.0, 0.0, 11.0).expect("ok").is_none());
+        assert!(air_side_of(&area, &side(PassStart::Outside, Some(stock), true), &none, 5.0, 0.0, 11.0).expect("ok").is_none());
     }
 }

@@ -1,6 +1,7 @@
 //! The air side of a closed region (#6102, #5568): a pocket area whose
 //! cutter-centre area reaches past the stock outline is open to the air
-//! there. This module finds that air side - where the tool disc is fully
+//! there, and so is an area that ends on the stock outline (a slot open
+//! at the side of the stock). This module finds that air side - where the tool disc is fully
 //! clear of the stock, so it can go down from the clearance plane without
 //! touching material - and whether the open edge is wide enough for the
 //! tool to walk from the air into the stock. It adds to stage 1 and
@@ -29,6 +30,10 @@ pub const NARROW_MOUTH: &str = "the open edge is narrower than the entry needs: 
 /// Reason (for a caller's note or fallback): no place in the air has the
 /// room that the entry asks for.
 pub const NO_AIR_ROOM: &str = "no place in the air outside the stock has the room that the entry needs";
+
+/// The inset (mm) of the stock that counts as "inside the stock" for the
+/// test that a piece holds stock to cut.
+const STOCK_TOL: f64 = 1e-4;
 
 fn geo<T>(r: Result<T, GeoError>) -> Result<T, Refusal> {
     r.map_err(|_| Refusal::new(Stage::Region, AIR_GEOMETRY))
@@ -70,7 +75,20 @@ fn nearest_on(r: &Region, p: Point2) -> Option<Point2> {
     best.map(|(_, q)| q)
 }
 
-/// The air side of one cutter-centre area against one stock outline.
+/// What the air side is asked for: the tool radius, the stock to leave on
+/// the part walls, the descent gap ([`AIR_GAP`] by default) and the reach -
+/// how far past the stock outline the tool may travel in the air. A descent
+/// with `room` about it, or a path that keeps `half` off the edge, needs a
+/// reach of at least `2 r + gap + 2 room` (or `+ 2 half`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AirAsk {
+    pub r: f64,
+    pub leave: f64,
+    pub gap: f64,
+    pub reach: f64,
+}
+
+/// The air side of one pocket area against one stock outline.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AirSide {
     stock: Region,
@@ -81,32 +99,62 @@ pub struct AirSide {
     gap: f64,
 }
 
-/// The air side of the cutter-centre area `center` (the area the tool
-/// centre may reach, already kept `r` plus the stock to leave off the part)
-/// against the stock outline `stock`, for a tool of radius `r` and a
-/// descent gap `gap` ([`AIR_GAP`] by default).
+/// The pieces of `area`: each outer loop with the holes of `area` in it.
+fn pieces(area: &Region) -> Result<Vec<Region>, Refusal> {
+    let mut out = Vec::new();
+    for l in area.loops().iter().filter(|l| l.is_ccw()) {
+        let piece = geo(geo(Region::new(vec![l.clone()]))?.intersect(area))?;
+        if has_area(&piece) {
+            out.push(piece);
+        }
+    }
+    Ok(out)
+}
+
+/// The air side of the pocket area `area` (the picked area, the walls of
+/// the part round it) against the stock outline `stock`.
 ///
-/// `Ok(None)`: the area has no air side - the stock is empty, no centre
-/// place keeps the disc clear of the stock, the area holds no stock to cut,
-/// or no piece of the centre area joins the air to the stock (a closed
-/// pocket). The caller then keeps its closed-region entry.
-pub fn air_side(center: &Region, stock: &Region, r: f64, gap: f64) -> Result<Option<AirSide>, Refusal> {
-    if !finite(&[r, gap]) || r <= KERNEL_TOL || gap < 0.0 {
+/// An area that meets or crosses the stock outline is open there: past the
+/// outline is air, no part and no stock. The area is joined with the air
+/// within `ask.reach` of it (`area.offset(reach) - stock`), less the
+/// `keep_out` area (grown by `r`), and kept `r + leave` off the part walls:
+/// that is the cutter-centre area of the open entry ([`AirSide::center`]).
+/// A part wall inside the stock stays a wall: the join only adds what lies
+/// outside the stock outline. Only the pieces of that centre area that
+/// join a descent place to the stock are kept.
+///
+/// `Ok(None)`: the area has no air side - the stock is empty, the area does
+/// not reach the stock outline through a mouth that the tool fits, or it
+/// holds no stock to cut. The caller then keeps its closed-region entry.
+pub fn air_side(area: &Region, stock: &Region, keep_out: &Region, ask: AirAsk) -> Result<Option<AirSide>, Refusal> {
+    let AirAsk { r, leave, gap, reach } = ask;
+    if !finite(&[r, leave, gap, reach]) || r <= KERNEL_TOL || leave < 0.0 || gap < 0.0 || reach < 0.0 {
         return Err(Refusal::new(Stage::Region, BAD_AIR_INPUT));
     }
-    if !has_area(stock) || !has_area(center) {
+    if !has_area(stock) || !has_area(area) {
         return Ok(None);
     }
-    let descend = geo(center.difference(&geo(stock.offset(r + gap))?))?;
-    if !has_area(&descend) || !has_area(&geo(center.intersect(stock))?) {
+    let air = geo(geo(area.offset(reach))?.difference(stock))?;
+    let mut open = geo(area.union(&air))?;
+    if has_area(keep_out) {
+        open = geo(open.difference(&geo(keep_out.offset(r))?))?;
+    }
+    let all = geo(open.offset(-(r + leave)))?;
+    let off = geo(stock.offset(r + gap))?;
+    let inside = geo(stock.offset(-STOCK_TOL))?;
+    let mut keep = Region::empty();
+    for piece in pieces(&all)? {
+        let down = geo(piece.difference(&off))?;
+        if has_area(&down) && has_area(&geo(piece.intersect(&inside))?) {
+            keep = geo(keep.union(&piece))?;
+        }
+    }
+    if !has_area(&keep) {
         return Ok(None);
     }
-    let zone = geo(geo(center.offset(r))?.difference(stock))?;
-    let side = AirSide { stock: stock.clone(), center: center.clone(), zone, descend, r, gap };
-    if !side.joins(&side.center)? {
-        return Ok(None);
-    }
-    Ok(Some(side))
+    let descend = geo(keep.difference(&off))?;
+    let zone = geo(geo(keep.offset(r))?.difference(stock))?;
+    Ok(Some(AirSide { stock: stock.clone(), center: keep, zone, descend, r, gap }))
 }
 
 impl AirSide {
@@ -115,7 +163,10 @@ impl AirSide {
         &self.stock
     }
 
-    /// The cutter-centre area.
+    /// The cutter-centre area of the open entry: the area joined with the
+    /// air past the stock, kept `r + leave` off the part walls - only its
+    /// pieces that join the air to the stock. Each move below the retract
+    /// plane of an open entry stays in it.
     pub fn center(&self) -> &Region {
         &self.center
     }
@@ -127,7 +178,9 @@ impl AirSide {
     }
 
     /// The descent area: the centre places whose disc is clear of the stock
-    /// by the gap. A descent anywhere in it touches no stock at any height.
+    /// by the gap. It comes from polygon offsets, whose chord error can
+    /// exceed the gap: a descent is proved with [`AirSide::clear`] or
+    /// [`AirSide::clear_by`], never with `descend().contains`.
     pub fn descend(&self) -> &Region {
         &self.descend
     }
@@ -178,25 +231,18 @@ impl AirSide {
         Ok(at.filter(|p| self.clear_by(*p, room)))
     }
 
-    /// Can a tool path of half-width `half` beyond the tool radius (0 for
-    /// the tool alone; the loop radius less `r` for a trochoid) pass from
-    /// the descent area into the stock? True when one piece of the centre
-    /// area eroded by `half` meets both. `false` names [`NARROW_MOUTH`].
+    /// Can a path whose tool-centre stays `half` off the centre area's
+    /// edge (0 for the tool alone; for a trochoid, the radius of its
+    /// tool-centre loop) pass from the descent area into the stock? True
+    /// when one piece of the centre area eroded by `half` meets both.
+    /// `false` names [`NARROW_MOUTH`].
     pub fn passes(&self, half: f64) -> Result<bool, Refusal> {
         if !half.is_finite() || half < 0.0 {
             return Err(Refusal::new(Stage::Region, BAD_AIR_INPUT));
         }
         let eroded = if half <= KERNEL_TOL { self.center.clone() } else { geo(self.center.offset(-half))? };
-        self.joins(&eroded)
-    }
-
-    /// True when one piece of `area` meets both the descent area and the
-    /// inside of the stock. A piece is one outer loop with the holes of
-    /// `area` inside it.
-    fn joins(&self, area: &Region) -> Result<bool, Refusal> {
-        let inside = geo(self.stock.offset(-KERNEL_TOL.max(1e-4)))?;
-        for l in area.loops().iter().filter(|l| l.is_ccw()) {
-            let piece = geo(geo(Region::new(vec![l.clone()]))?.intersect(area))?;
+        let inside = geo(self.stock.offset(-STOCK_TOL))?;
+        for piece in pieces(&eroded)? {
             if has_area(&geo(piece.intersect(&self.descend))?) && has_area(&geo(piece.intersect(&inside))?) {
                 return Ok(true);
             }
