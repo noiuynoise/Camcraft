@@ -1342,11 +1342,18 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 (None, machining2d::AdaptiveMethod::Trochoidal, _) if *blend_turns => Err(GenError::Invalid(
                     "arc turns at corners are not available with the Trochoidal method".into(),
                 )),
+                // #6102: Outside enters an open edge from the air; the
+                // keep-out planner keeps its bores and says so.
                 (None, machining2d::AdaptiveMethod::Trochoidal, Some(spec)) => {
-                    machining2d::adaptive_trochoidal_avoid(&region, pp, troch, spec)
+                    machining2d::adaptive_trochoidal_avoid(&region, pp, troch, spec).map(|mut t| {
+                        if *pass_start == machining2d::PassStart::Outside {
+                            t.notes.push(machining2d::TROCHOIDAL_AVOID_OUTSIDE_NOTE.to_owned());
+                        }
+                        t
+                    })
                 }
                 (None, machining2d::AdaptiveMethod::Trochoidal, None) => {
-                    machining2d::adaptive_trochoidal_with(&region, pp, troch)
+                    machining2d::adaptive_trochoidal_on(&region, pp, troch, &side)
                 }
             };
             let mut path = adaptive(&pp)?;

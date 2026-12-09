@@ -31,25 +31,26 @@ use crate::cl::{MoveKind, PathBuilder, Toolpath, lattice};
 use crate::geo2d::{Point2, Region};
 use crate::geometry::Point3;
 
-use super::adaptive::{Spine, medial_spine, widest_point};
 use super::adaptive_troch_check::{cleanup_engagement_note, plan_cleanup_checked};
 use super::adaptive_troch_clean::emit_cleanup;
-use super::adaptive_troch_lanes::{clearance, narrow_err, plan_all_lanes, rest_share, straightened, trochoid_params};
+use super::adaptive_troch_air::OpenEdge;
+use super::adaptive_troch_lanes::{PlannedLanes, plan_all_lanes, rest_share};
 use super::face::GenError;
+use super::pass_start::StartSide;
 use super::pocket::{PocketParams, PocketStrategy};
-use super::trochoid_slot::{DEFAULT_MAX_ENGAGEMENT, MIN_BAND_PER_D, TrochoidReturn, emit_level, plan_lane};
+use super::trochoid_slot::{DEFAULT_MAX_ENGAGEMENT, TrochoidReturn, emit_level};
 
 /// The name every refusal and note of the method starts with.
-const WHO: &str = "2D Adaptive (Trochoidal)";
+pub(super) const WHO: &str = "2D Adaptive (Trochoidal)";
 
 /// The medial line is straightened within this share of the area's
 /// half-width: the sampled line of a straight channel becomes its two
 /// ends (its trimmed ends curl toward the corners by less). What the
 /// straightening costs in clearance is read on the straightened line.
-const SPINE_TOL: f64 = 0.05;
+pub(super) const SPINE_TOL: f64 = 0.05;
 
 /// The loops stay this far (mm) inside the cutter-centre area's walls.
-const WALL_MARGIN: f64 = 0.01;
+pub(super) const WALL_MARGIN: f64 = 0.01;
 
 /// A cutter-centre point this far (mm) outside the area is outside it
 /// (the path's own lattice and the area's offset quantisation).
@@ -60,7 +61,7 @@ const CONFINE_TOL: f64 = 2e-3;
 pub const REST_MAX: f64 = 0.25;
 
 /// ... when it is more than this share.
-const REST_NOTE: f64 = 0.005;
+pub(super) const REST_NOTE: f64 = 0.005;
 
 /// Clear `region` with trochoidal loops (see the module law). `p` is the
 /// Trochoidal parameters exposed under 2D Adaptive when `Method = Trochoidal`
@@ -133,6 +134,16 @@ pub fn adaptive_trochoidal_with(region: &Region, p: &PocketParams, t: &AdaptiveT
     trochoidal_inside(region, p, t, None)
 }
 
+/// [`adaptive_trochoidal_with`] under "Pass starts at" `side` (#6102):
+/// under Outside a lane whose start the open edge of the area reaches is
+/// entered from the air past the stock, with no bore
+/// ([`super::adaptive_troch_air`]); every other lane, and every other
+/// start, keeps its bore helix, and the notes say why. Auto plans what
+/// [`adaptive_trochoidal_with`] plans.
+pub fn adaptive_trochoidal_on(region: &Region, p: &PocketParams, t: &AdaptiveTrochParams, side: &StartSide) -> Result<Toolpath, GenError> {
+    trochoidal_planned(region, p, t, None, side)
+}
+
 /// [`adaptive_trochoidal_with`] whose cutter-centre area is cut back by
 /// `keepout` before the lanes are planned ("Do not touch", #3346). The
 /// final move check reads the reduced area, so no loop, clean-up chain or
@@ -142,6 +153,17 @@ pub(super) fn trochoidal_inside(
     p: &PocketParams,
     t: &AdaptiveTrochParams,
     keepout: Option<&Region>,
+) -> Result<Toolpath, GenError> {
+    trochoidal_planned(region, p, t, keepout, &StartSide::default())
+}
+
+/// [`trochoidal_inside`] under "Pass starts at" `side`.
+fn trochoidal_planned(
+    region: &Region,
+    p: &PocketParams,
+    t: &AdaptiveTrochParams,
+    keepout: Option<&Region>,
+    side: &StartSide,
 ) -> Result<Toolpath, GenError> {
     // The Adaptive doors (finite numbers, the load in (0, 50] % of D).
     let p = &PocketParams { strategy: PocketStrategy::Adaptive, ..*p };
@@ -170,16 +192,36 @@ pub(super) fn trochoidal_inside(
     if center.is_empty() {
         return Err(GenError::Invalid(format!("{WHO}: no cutter position stays clear of the protected items")));
     }
-    let planned = plan_all_lanes(region, &center, p, t)?;
+    let open = OpenEdge::side(region, side, p)?;
+    let toward = plan_all_lanes(region, &center, p, t, open.air())?;
+    let open = open.plan(region, &toward.layouts, p, t)?;
+    // Where no lane enters from the air, the lanes are today's, each with
+    // its own bore (planned as Auto plans them), and the notes say why.
+    let bores = || plan_all_lanes(region, &center, p, t, None);
+    if !open.any() {
+        let planned = if open.air().is_some() { bores()? } else { toward };
+        return posted(region, &center, &planned, p, t, &open);
+    }
+    match posted(region, &center, &toward, p, t, &open) {
+        // A path with an air entry that fails a law of the method falls
+        // back to the bores, said by name (never cut, never silent).
+        Err(e) => posted(region, &center, &bores()?, p, t, &open.dropped(&e)),
+        done => done,
+    }
+}
+
+/// The lanes `planned` of `center` posted on every level with the
+/// entries of `open`, the clean-up after them, and the method's checks.
+fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketParams, t: &AdaptiveTrochParams, open: &OpenEdge) -> Result<Toolpath, GenError> {
     let reach = if p.stock_to_leave > 0.0 { region.offset(-p.stock_to_leave)? } else { region.clone() };
-    let clean =
-        plan_cleanup_checked(region, &center, &reach, &planned.layouts, &planned.used_center, &planned.cleared, p, t)?;
+    let (used, cleared) = open.grown(&planned.used_center, &planned.cleared, 0.5 * p.tool_diameter)?;
+    let clean = plan_cleanup_checked(region, center, &reach, &planned.layouts, &used, &cleared, p, t)?;
     let final_cleared = clean.cleared;
 
     let zs = super::equal_steps::cut_levels_for(p.top_z, &p.links.approach,p.bottom_z, p.stepdown)?;
     let hop = p.retract_z.unwrap_or(p.clearance_z);
     let p3 = |q: Point2, z: f64| Point3::new(lattice(q.x), lattice(q.y), lattice(z));
-    let first_entry = planned.layouts[0].entry;
+    let first_entry = planned.layouts.first().map_or(Point2::new(0.0, 0.0), |l| open.start(0, l));
     let mut bld = PathBuilder::approached(p3(first_entry, p.clearance_z));
     bld.push(MoveKind::Rapid, p3(first_entry, p.clearance_z), None);
     // #1559: over stock carried above the top of the cut, the first
@@ -187,16 +229,19 @@ pub(super) fn trochoidal_inside(
     let mut above = p.links.approach.entry_top(p.top_z);
     for (zi, &z) in zs.iter().enumerate() {
         for (li, lay) in planned.layouts.iter().enumerate() {
+            let start = open.start(li, lay);
             if zi > 0 || li > 0 {
                 let at = bld.at();
                 if (at.z - hop).abs() > 1e-6 {
                     bld.push(MoveKind::Rapid, Point3::new(at.x, at.y, hop), None);
                 }
-                bld.push(MoveKind::Rapid, p3(lay.entry, hop), None);
+                bld.push(MoveKind::Rapid, p3(start, hop), None);
             }
             let from = (above + crate::approach::DEFAULT_PLUNGE_HEIGHT).min(hop).max(above);
-            bld.push(MoveKind::Rapid, p3(lay.entry, from), None);
-            emit_level(&mut bld, &lay.lay, &lay.tp, z, from, true, lay.open).map_err(|e| renamed(e).with_ghost_moves(bld.moves()))?;
+            bld.push(MoveKind::Rapid, p3(start, from), None);
+            if !open.emit(&mut bld, li, lay, z) {
+                emit_level(&mut bld, &lay.lay, &lay.tp, z, from, true, lay.open).map_err(|e| renamed(e).with_ghost_moves(bld.moves()))?;
+            }
         }
         emit_cleanup(&mut bld, &clean.chains, p, z, above, hop);
         above = z;
@@ -245,12 +290,15 @@ pub(super) fn trochoidal_inside(
             rest * 100.0
         ));
     }
+    for n in open.notes(&zs) {
+        bld.note(n);
+    }
     if p.entry != crate::entry::Entry3D::Helix {
-        bld.note(format!("{WHO}: the loops enter by their own bore helix at the lane's start - the Entry setting is not read"));
+        bld.note(format!("{WHO}: the loops enter {} - the Entry setting is not read", open.entry_words()));
     }
 
     let path = bld.finish();
-    check_path(&path, &center)?;
+    check_path(&path, &open.check_area(center)?)?;
     // A custom limit is held by the WHOLE path - lanes, links, clean-up,
     // every level - or the path is refused (#3849 keeps this refusal; the
     // clean-up check above only steps the peel down first).
@@ -293,73 +341,6 @@ fn check_path(path: &Toolpath, center: &Region) -> Result<(), GenError> {
     Ok(())
 }
 
-/// The lane of `center`: its straightened medial line and the loop
-/// band's half-width, kept for targeted tests of `cut_lane`.
-#[cfg_attr(not(test), allow(dead_code))]
-fn lane(region: &Region, center: &Region, p: &PocketParams) -> Result<(Vec<Point2>, f64), GenError> {
-    let (d, r) = (p.tool_diameter, 0.5 * p.tool_diameter);
-    let other = |why: &str| {
-        GenError::Invalid(format!("{WHO}: {why} - the trochoidal method loops along one channel; use the Spiral method for this region"))
-    };
-    let Some((_, widest)) = widest_point(center) else {
-        return Err(narrow_err(0.0, p));
-    };
-    if widest - WALL_MARGIN <= MIN_BAND_PER_D * d {
-        return Err(narrow_err(widest, p));
-    }
-    let (pts, half) = match medial_spine(center)? {
-        Ok((Spine::Open(pts), half)) => (pts, half),
-        Ok((Spine::Closed(_), _)) => return Err(other("the region closes round an island")),
-        Err(why) => return Err(other(&why)),
-    };
-    let chain = straightened(&pts, SPINE_TOL * half);
-    let b = clearance(center, &chain) - WALL_MARGIN;
-    let reach = if p.stock_to_leave > 0.0 { region.offset(-p.stock_to_leave)? } else { region.clone() };
-    let swept = Region::sweep(std::slice::from_ref(&chain), r + b)?;
-    let rest = rest_share(&reach, &swept);
-    if rest > REST_MAX {
-        return Err(other(&format!(
-            "loops along its medial line would leave {:.0} % of the region standing (at most {:.0} %)",
-            rest * 100.0,
-            REST_MAX * 100.0
-        )));
-    }
-    Ok((chain, b))
-}
-
-/// The lane cut: loops of band half-width `b` along `chain`, planned by
-/// the measured-engagement ladder, then held to `center` move by move.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(super) fn cut_lane(center: &Region, chain: &[Point2], b: f64, p: &PocketParams, t: &AdaptiveTrochParams) -> Result<Toolpath, GenError> {
-    let r = 0.5 * p.tool_diameter;
-    let tp = trochoid_params(b, p, t);
-    let mut path = plan_lane(chain, &tp, true).map_err(renamed)?.path;
-    if let Some(at) = confined(&path, center)? {
-        return Err(GenError::invalid_at(
-            format!("{WHO}: a loop at ({:.3}, {:.3}) would leave the region - nothing is cut", at.x, at.y),
-            at,
-        )
-        .with_ghost(&path));
-    }
-    for n in &mut path.notes {
-        *n = rename(n);
-    }
-    let reach = center.offset(r)?;
-    let b_used = t.loop_width.map_or(b, |w| (0.5 * w).min(b));
-    let rest = rest_share(&reach, &Region::sweep(&[chain.to_vec()], r + b_used)?);
-    if rest > REST_NOTE {
-        path.notes.push(format!(
-            "{WHO}: about {:.1} mm2 ({:.0} %) of the region is outside the loops' reach (its corners and wider parts) - a following operation must clear it",
-            rest * reach.area(),
-            rest * 100.0
-        ));
-    }
-    if p.entry != crate::entry::Entry3D::Helix {
-        path.notes.push(format!("{WHO}: the loops enter by their own bore helix at the lane's start - the Entry setting is not read"));
-    }
-    Ok(path)
-}
-
 /// The first cutter-centre point of a cutting move of `path` outside
 /// `center` (grown by [`CONFINE_TOL`]), if any.
 pub(super) fn confined(path: &Toolpath, center: &Region) -> Result<Option<Point3>, GenError> {
@@ -377,7 +358,7 @@ pub(super) fn confined(path: &Toolpath, center: &Region) -> Result<Option<Point3
 }
 
 /// The slot planner's words under the method's name.
-fn rename(msg: &str) -> String {
+pub(super) fn rename(msg: &str) -> String {
     msg.replacen("trochoidal slot:", &format!("{WHO}:"), 1)
 }
 
@@ -389,6 +370,12 @@ pub(super) fn renamed(e: GenError) -> GenError {
         other => other,
     }
 }
+
+#[cfg(test)]
+use super::{
+    adaptive_troch_lane::{cut_lane, lane},
+    trochoid_slot::plan_lane,
+};
 
 #[cfg(test)]
 #[path = "adaptive_troch_tests.rs"]
