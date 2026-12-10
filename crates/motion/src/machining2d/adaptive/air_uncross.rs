@@ -225,4 +225,26 @@ mod tests {
         assert_eq!(k.split(&touch).len(), 1);
         assert!(k.split(&[Point2::new(f64::NAN, 0.0), Point2::new(0.0, 1.0)]).is_empty());
     }
+
+    /// #5568: a walk on a kept walk's line takes the kept vertex a
+    /// rounding off its chord, so the kept walk leaving that vertex
+    /// touches it, never crosses it; a chord that truly crosses is dropped
+    /// and the runs either side of it are kept.
+    #[test]
+    fn a_vertex_a_rounding_off_is_taken_and_a_crossing_chord_is_dropped() {
+        let mut k = Kept::default();
+        // Along the wall y = 0 to a rounding under it, then off the wall.
+        k.add(&[Point2::new(-2.0, 0.0), Point2::new(1.0, -1e-7), Point2::new(2.0, 2.0)]);
+        let wall = [Point2::new(-1.0, 0.0), Point2::new(3.0, 0.0)];
+        assert_eq!(k.runs(&wall), vec![], "the plain chord crosses the leaving one");
+        let snapped = k.snapped(&wall);
+        assert_eq!(snapped, vec![wall[0], Point2::new(1.0, -1e-7), wall[1]]);
+        assert_eq!(k.runs(&snapped), vec![(0, 2)]);
+        // A walk across the kept one: the crossing chord is dropped.
+        let across: Vec<Point2> = (0..=6).map(|i| Point2::new(1.5, -0.75 + 0.5 * f64::from(i))).collect();
+        assert_eq!(k.runs(&across), vec![(0, 3), (4, 6)]);
+        // A walk crossing its own earlier chord is cut there too.
+        let fig = [Point2::new(10.0, 0.0), Point2::new(12.0, 2.0), Point2::new(12.0, 0.0), Point2::new(10.0, 2.0)];
+        assert_eq!(Kept::default().runs(&fig), vec![(0, 2)]);
+    }
 }

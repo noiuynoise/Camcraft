@@ -151,14 +151,19 @@ fn a_slot_ending_on_the_stock_edge_is_planned_from_the_air() {
 
 /// The open bay is planned by zones from the air too: every pass after
 /// the descent is reached by a floor link, its far corners included (the
-/// air-seeded growth before it needed a retract hop there). Auto is as
-/// it was.
+/// air-seeded growth before it needed a retract hop there).
 #[test]
-fn the_open_bay_is_planned_from_the_air_and_auto_is_unchanged() {
+fn the_open_bay_is_planned_from_the_air() {
     let p = params(Entry3D::Helix);
     let t = cut(&bay(), PassStart::Outside, Some(stock()), &p);
     air_entered(&t);
     never_in_the_part(&t, &bay(), &open_of(&bay(), &p));
+}
+
+/// Auto on the open bay is as it was, with a stock or without.
+#[test]
+fn the_open_bay_under_auto_is_unchanged() {
+    let p = params(Entry3D::Helix);
     // Recorded at c22fdf18d.
     assert_eq!(print(&cut(&bay(), PassStart::Auto, None, &p)), 0x83fa_6179_8e60_d1fc);
     assert_eq!(print(&cut(&bay(), PassStart::Auto, Some(stock()), &p)), 0x83fa_6179_8e60_d1fc);
@@ -168,9 +173,9 @@ fn the_open_bay_is_planned_from_the_air_and_auto_is_unchanged() {
 fn a_closed_pocket_is_unchanged() {
     let p = params(Entry3D::Helix);
     let closed = rect(-30.0, -30.0, 30.0, 30.0);
-    // Recorded at 39d64bb29: the pin of c22fdf18d had gone stale before
-    // the zone plan (#5568), which reads the same as 39d64bb29.
-    assert_eq!(print(&cut(&closed, PassStart::Auto, None, &p)), 0xc2c0_2c8d_6fbf_2185);
+    // Recorded at c22fdf18d (a debug build: a release build reads this
+    // one differently, at 39d64bb29 as on this branch).
+    assert_eq!(print(&cut(&closed, PassStart::Auto, None, &p)), 0xcd7b_10e8_15f6_291d);
     // Recorded at c22fdf18d.
     assert_eq!(print(&cut(&closed, PassStart::Outside, Some(stock()), &p)), 0x7cfa_b100_0325_3830);
 }
