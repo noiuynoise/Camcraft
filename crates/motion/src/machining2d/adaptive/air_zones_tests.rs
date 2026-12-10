@@ -63,8 +63,10 @@ fn outside(reg: &Region, pts: &[Point2]) -> f64 {
 /// The zone plan of fixture `tag` (its first letter), held to the
 /// pocket's gates and the keep law: every walk and every link leg in the
 /// legal centres (out of the keep grown by the tool), the descent in the
-/// air clear of the stock.
-fn gated(tag: &str) -> AirZones {
+/// air clear of the stock; `unlinked`: the runs no floor link reached,
+/// left standing for later passes (pinned, so the count cannot grow
+/// unseen).
+fn gated_with(tag: &str, unlinked: usize) -> AirZones {
     let Some((name, area, stock)) = fixtures().into_iter().find(|f| f.0.starts_with(tag)) else { panic!("no fixture {tag}") };
     let a = ask();
     let z = match air_zones(&area, &stock, &a) {
@@ -76,6 +78,8 @@ fn gated(tag: &str) -> AirZones {
     assert_eq!(first_crossing(&z.walks), None, "{name}: a crossing");
     assert_eq!(over_budget(&z.travel, 1), None, "{name}: {:?}", z.travel);
     assert_eq!(z.hops(), 0, "{name}: hops");
+    let left = if unlinked == 0 { None } else { Some(format!("{unlinked} runs no floor link reaches are left standing")) };
+    assert_eq!(z.notes.iter().find(|n| n.contains("left standing")).cloned(), left, "{name}: {:?}", z.notes);
     for w in &z.walks {
         assert!(outside(&z.map.legal, w) <= 1e-6, "{name}: a walk leaves the legal centres");
         for &p in w {
@@ -92,6 +96,11 @@ fn gated(tag: &str) -> AirZones {
     assert!(!stock.contains(s) && boundary_dist(&stock, s) >= R + a.helix_r + a.gap, "{name}: the descent at {s:?} is not in the air");
     assert_eq!(z.walks.first().and_then(|w| w.first()).copied(), Some(Point2::new(s.x - a.helix_r, s.y)), "{name}: the first walk leaves the helix");
     z
+}
+
+/// [`gated_with`], every run reached.
+fn gated(tag: &str) -> AirZones {
+    gated_with(tag, 0)
 }
 
 /// Pin of the share of the walks that cuts nothing (ours, measured).
@@ -124,7 +133,9 @@ fn a_slot_whose_stock_edge_runs_at_30_degrees() {
 
 #[test]
 fn a_narrow_mouth_to_a_bay_clears_the_neck_then_the_bay() {
-    let z = gated("E");
+    // One run at the neck's end has no floor link; the bay's passes take
+    // its material after.
+    let z = gated_with("E", 1);
     air_share_is(&z, 0.264);
     assert!(z.notes.iter().any(|n| n.starts_with("trochoidal zone")), "{:?}", z.notes);
 }
@@ -162,47 +173,6 @@ fn readings() {
                 (z.travel.air + z.travel.lift) / z.travel.cut.max(1e-9), z.air_share(), z.hops(), z.walks.len(), super::guard::crossing_pairs(&z.walks).len(), first_crossing(&z.walks), off_legal(&z), t.elapsed().as_secs_f64(), z.notes
             ),
             Err(e) => println!("{name}: refused: {e} [{:.1}s]", t.elapsed().as_secs_f64()),
-        }
-    }
-}
-
-#[test]
-#[ignore = "scratch crossing classes"]
-fn crossing_classes() {
-    use super::guard::{crossing_pairs, crosses};
-    let only = std::env::var("ZONES_ONLY").unwrap_or_default();
-    let load = std::env::var("ZONES_LOAD").ok().and_then(|v| v.parse().ok()).unwrap_or(LOAD);
-    for (name, area, stock) in fixtures() {
-        if !only.is_empty() && !only.contains(&name[..1]) {
-            continue;
-        }
-        let Ok(z) = air_zones(&area, &stock, &ask_at(load)) else { continue };
-        if let Ok(path) = std::env::var("ZONES_WALKS") {
-            let pts = |v: &[Point2]| v.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>();
-            let loops = |r: &Region| r.loops().iter().map(|l| pts(l.points())).collect::<Vec<_>>();
-            let j = serde_json::json!({"walks": z.walks.iter().map(|w| pts(w)).collect::<Vec<_>>(), "marks": z.marks, "keep": loops(&z.map.keep), "legal": loops(&z.map.legal)});
-            let _ = std::fs::write(format!("{path}{}.json", &name[..1]), j.to_string());
-        }
-        for (a, b) in crossing_pairs(&z.walks).into_iter().take(12) {
-            let (wa, wb) = (&z.walks[a], &z.walks[b]);
-            for i in 0..wa.len().saturating_sub(1) {
-                for j in 0..wb.len().saturating_sub(1) {
-                    if a == b && j <= i + 1 {
-                        continue;
-                    }
-                    let (p, q, r, s) = (wa[i], wa[i + 1], wb[j], wb[j + 1]);
-                    if !crosses(p, q, r, s) {
-                        continue;
-                    }
-                    let ang = ((q.y - p.y).atan2(q.x - p.x) - (s.y - r.y).atan2(s.x - r.x)).to_degrees().rem_euclid(180.0);
-                    let ma = z.marks[a].get(i).copied().unwrap_or(-1.0);
-                    let mb = z.marks[b].get(j).copied().unwrap_or(-1.0);
-                    println!(
-                        "{} walks {a}/{} seg {i}/{} load {ma:.3} x walk {b} seg {j}/{} load {mb:.3} at ({:.3}, {:.3}) wall {:.3} angle {ang:.1}",
-                        &name[..1], z.walks.len(), wa.len() - 1, wb.len() - 1, p.x, p.y, super::boundary_dist(&z.map.legal, p), 
-                    );
-                }
-            }
         }
     }
 }

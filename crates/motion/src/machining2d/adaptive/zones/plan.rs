@@ -74,8 +74,9 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
             if shop.spot.is_none() {
                 return refuse(format!("has no zone open to the air ({label} has {open:.1} mm of open side)"));
             }
-            shop.notes.push(format!("{label}: no side on cleared space - left uncut"));
-            continue;
+            // v1: one descent a level; a zone no floor link reaches from
+            // cleared space is not planned.
+            return refuse(format!("cannot reach {label} from cleared space ({open:.1} mm of its side open)"));
         }
         shop.clear(zones[i].1, &label)?;
     }

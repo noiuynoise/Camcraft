@@ -55,8 +55,10 @@ reading. Making it opt-in under Outside keeps the default output unchanged
   - Spiral keeps the ring fallback.
   - Trochoidal keeps the bore helix.
   - Cases covered: a narrow mouth, entry loops over the engagement limit,
-    a retract hop in stock, Spiral Ramp/Plunge entries, "Do not touch"
-    items, several open pieces (Spiral), and closed lanes (Trochoidal).
+    Spiral Ramp and Arc entries, a Spiral zone plan that fails a gate
+    (load, rest, crossing, non-cut budget, retract hop) or cannot reach a
+    zone from cleared space, "Do not touch" items, several open pieces
+    (Spiral), and closed lanes (Trochoidal).
 - The crossing law, the load bound, HOP_BUDGET and NONCUT_PER_CUT are
   unchanged. The Spiral zone plan is held to the pocket's own gates
   before it is used: the worst load read on a fresh raster at most the
@@ -92,8 +94,10 @@ reading. Making it opt-in under Outside keeps the default output unchanged
     walked vertex that stands a rounding off one of its chords; a chord
     that still crosses a walk is dropped and the walk goes on as a new
     run past it. A morph turn between two rings that leaves the legal
-    centres is not taken. A run no floor link reaches is left, with a
-    note; the rest gate reads it.
+    centres is not taken. A run no floor link reaches is left standing,
+    with a note, for later passes; the rest gate reads what stays (the
+    narrow mouth at load 0.5 leaves one such run; the strict reading,
+    refusing the plan there, is open to the lead).
   - Dropped: the prototype's grid and its Dijkstra links (the planner's
     raster and `route` are used); its trochoidal loops in a neck (v1
     clears a neck with the same load-held passes, or refuses); the
