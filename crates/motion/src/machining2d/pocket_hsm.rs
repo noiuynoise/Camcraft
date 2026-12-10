@@ -59,7 +59,7 @@ pub(crate) fn adaptive_passes(center: &Region, p: &PocketParams, what: &str, tro
 /// the part (an Outside band), which names the start wall.
 #[allow(clippy::too_many_arguments)] // the HSM plan, its stock, and the #3316/#3355 start drawn from both
 pub(super) fn adaptive_ordered(region: Option<&Region>, center: &Region, p: &PocketParams, what: &str, trochoid: bool, stock: Option<&Region>, start: PassStart, around_part: bool, seat: Option<EntryRoom>) -> Result<Planned, GenError> {
-    let (passes, notes, rest, room, joins, travel, refused) = hsm_passes(center, p, stock, start == PassStart::Outside, seat, false)?;
+    let (passes, notes, rest, room, joins, travel, refused) = hsm_passes(center, p, stock, start == PassStart::Outside, seat)?;
     // A plan that would cross itself is never posted (the verifier's
     // crossing law, asked of the plan first); one refused past its
     // planning budget (issue #13) has no passes to judge.
@@ -243,7 +243,7 @@ pub(crate) fn choose_entry(center: &Region, p: &PocketParams, notes: &mut Vec<St
 /// `air_only` (#3355, Pass starts at Outside) a piece that the air plan
 /// cannot start refuses the plan by name: the growth spiral would start
 /// it inside, not at its outer edge.
-pub(super) fn hsm_passes(center: &Region, p: &PocketParams, stock: Option<&Region>, air_only: bool, seat: Option<EntryRoom>, grow_air: bool) -> Result<HsmPlanned, GenError> {
+pub(super) fn hsm_passes(center: &Region, p: &PocketParams, stock: Option<&Region>, air_only: bool, seat: Option<EntryRoom>) -> Result<HsmPlanned, GenError> {
     let r = p.tool_diameter * 0.5;
     let mut notes = Vec::new();
     let mut passes = Vec::new();
@@ -308,13 +308,10 @@ pub(super) fn hsm_passes(center: &Region, p: &PocketParams, stock: Option<&Regio
             // Over the load bound: no pass of it is posted, the level is
             // refused by name (the Offset rings cut it, said).
             Some(Err(why)) => return Ok((Vec::new(), notes, 1.0, room, Vec::new(), travel, Some(why))),
-            None if air_only => match grow_air.then(|| super::pocket_air_seat::grow_from_air(&reach, comp, &spec, stock)).transpose()?.flatten() {
-                Some(grown) => grown,
-                None => {
-                    let why = NO_AIR_START.to_owned();
-                    return Ok((Vec::new(), notes, 1.0, room, Vec::new(), travel, Some(why)));
-                }
-            },
+            None if air_only => {
+                let why = NO_AIR_START.to_owned();
+                return Ok((Vec::new(), notes, 1.0, room, Vec::new(), travel, Some(why)));
+            }
             None => (plan(&reach, comp, &spec)?, reach.area()),
         };
         if let Some(why) = pl.refused {

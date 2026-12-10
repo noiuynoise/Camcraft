@@ -86,7 +86,7 @@ fn the_island_trips_lowered_geometry_limits_by_name() {
         smooth: 2.5,
     };
     let t0 = std::time::Instant::now();
-    let Ok(pl) = plan_within(&reach, &center, &spec, Work::with_limits(20_000, 200.0), None) else { panic!("plan") };
+    let Ok(pl) = plan_within(&reach, &center, &spec, Work::with_limits(20_000, 200.0)) else { panic!("plan") };
     eprintln!("island at lowered limits: {:.1} s, {:?}", t0.elapsed().as_secs_f64(), pl.refused);
     let Some(why) = &pl.refused else { panic!("refused: {:?}", pl.notes) };
     assert!(why.contains("too detailed and its path too long") && why.contains("both limits passed") && why.contains("(limit 20 k)") && why.contains("(limit 0.2 k)"), "{why}");

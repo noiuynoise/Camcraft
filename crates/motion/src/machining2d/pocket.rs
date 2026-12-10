@@ -339,9 +339,9 @@ pub(super) fn pocket_over_with_relief(
                 super::adaptive_predrilled::passes_from(region, center, p, "this pocket", side, holes)?;
             holes = served;
             // #5568: an Outside area open past the stock edge, refused the
-            // air start above, grows from the air; its moves keep to its
-            // open centre area, the emitter's too.
-            let ((passes, notes, s, room, joins), air) = super::pocket_air_seat::instead(region, center, p, side, planned)?;
+            // air start above, is planned by zones from the air; its moves
+            // keep to its open centre area, the emitter's too.
+            let ((passes, notes, s, room, joins), air) = super::pocket_air_seat::instead(region, p, side, planned)?;
             if air.is_some() {
                 (holes, open) = (&[], air);
             }

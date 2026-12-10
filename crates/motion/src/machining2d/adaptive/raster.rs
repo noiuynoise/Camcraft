@@ -96,6 +96,13 @@ impl Raster {
         self.wall = std::rc::Rc::new(self.wall.iter().zip(&a).map(|(&w, &o)| w && !o).collect());
     }
 
+    /// The cells inside `wall` that hold no stock read wall (#5568: a
+    /// route's walls widened by a margin).
+    pub(super) fn close(&mut self, wall: &Region) {
+        let a = self.fill(wall);
+        self.wall = std::rc::Rc::new(self.wall.iter().zip(&a).zip(&self.cells).map(|((&w, &c), &s)| w || (c && !s)).collect());
+    }
+
     /// What the rim sample at `p` stands in (off the grid: wall).
     #[inline]
     fn rim(&self, p: Point2) -> crate::quality::Rim {

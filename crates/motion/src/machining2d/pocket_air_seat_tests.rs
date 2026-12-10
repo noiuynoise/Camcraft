@@ -134,11 +134,7 @@ fn never_in_the_part(t: &Toolpath, area: &Region, open: &Region) {
 }
 
 fn open_of(area: &Region, p: &PocketParams) -> Region {
-    let center = match area.offset(-R) {
-        Ok(c) => c,
-        Err(e) => panic!("{e}"),
-    };
-    match air_seeded(area, &center, p, &side(PassStart::Outside, Some(stock()))) {
+    match air_seeded(area, p, &side(PassStart::Outside, Some(stock()))) {
         Ok(Some(Ok((_, open)))) => open,
         other => panic!("no air-seeded plan: {:?}", other.map(|o| o.map(|r| r.map(|_| ())))),
     }

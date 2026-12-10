@@ -42,6 +42,9 @@ mod air_chain;
 mod air_links;
 mod air_rings;
 mod air_uncross;
+// #5568, #6102: the open-edge plan by zones, and its adapter.
+mod air_zones;
+pub(crate) mod zones;
 mod budget;
 mod conform;
 mod core;
@@ -86,6 +89,8 @@ pub(crate) use troch_plan::{plan as plan_trochoid, seed as trochoid_seed};
 
 pub(crate) use lift::Travel;
 pub(crate) use air_rings::plan_from_air;
+pub(crate) use air_zones::air_zones;
+pub(crate) use zones::Ask as ZoneAsk;
 pub(crate) use lift_link::Return;
 pub(crate) use loops::boundary_dist;
 pub(crate) use medial::{Spine, spine as medial_spine};
@@ -117,7 +122,7 @@ const SPIRAL_STEPS: [f64; 11] = [1.0, 0.85, 0.7, 0.55, 0.45, 0.35, 0.28, 0.22, 0
 pub(crate) const OVERLOAD_CAP: f64 = 2.0;
 
 /// A contact standing for less than this load (ae/D) is a graze.
-const BITE_LOAD: f64 = 0.005;
+pub(crate) const BITE_LOAD: f64 = 0.005;
 
 /// Rounds are capped (the Prime Directive's "never hang").
 const MAX_ROUNDS: usize = 3000;
@@ -207,25 +212,16 @@ struct Planner<'a> {
 /// Plan the area `reach` (the material the cutter can reach) from the
 /// legal center area `center`.
 pub(crate) fn plan(reach: &Region, center: &Region, s: &AdaptiveSpec) -> Result<AdaptivePlan, GenError> {
-    plan_within(reach, center, s, budget::Work::default(), None)
-}
-
-/// [`plan`] with the cells of `air` read open, not wall (#5568: a growth
-/// from a seed in the air outside the stock; `reach` is clipped to it).
-pub(crate) fn plan_open_air(reach: &Region, center: &Region, s: &AdaptiveSpec, air: &Region) -> Result<AdaptivePlan, GenError> {
-    plan_within(reach, center, s, budget::Work::default(), Some(air))
+    plan_within(reach, center, s, budget::Work::default())
 }
 
 /// [`plan`], its growth held to the `work` budget's limits.
-fn plan_within(reach: &Region, center: &Region, s: &AdaptiveSpec, work: budget::Work, air: Option<&Region>) -> Result<AdaptivePlan, GenError> {
+fn plan_within(reach: &Region, center: &Region, s: &AdaptiveSpec, work: budget::Work) -> Result<AdaptivePlan, GenError> {
     if !(s.r > 0.0 && s.load > 0.0 && s.bore >= 0.0 && s.smooth >= 0.0 && s.tol > -0.5) {
         return Err(GenError::Invalid("adaptive plan needs positive radius and load".into()));
     }
     let h = 2.0 * s.r / GRID_PER_D;
-    let mut ras = Raster::from_region(reach, h, if air.is_some() { 3.0 * s.r } else { s.r })?;
-    if let Some(air) = air {
-        ras.open_air(air);
-    }
+    let ras = Raster::from_region(reach, h, s.r)?;
     // The reading law the measuring stock uses (`quality::rim_for`): the
     // rim a cell and a half outside the cutter, on the half facing the
     // motion, and the bound is the angle the optimal load's straight
@@ -364,3 +360,7 @@ mod tests;
 mod lift_tests;
 #[cfg(test)]
 mod troch_tests;
+#[cfg(test)]
+mod air_zones_tests;
+#[cfg(test)]
+mod air_zones_dump;

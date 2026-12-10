@@ -35,7 +35,6 @@ pub mod plan;
 pub mod recipe;
 pub mod region;
 pub mod region_air;
-pub mod region_air_grow;
 mod region_build;
 mod region_chain;
 mod region_check;

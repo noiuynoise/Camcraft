@@ -1,0 +1,158 @@
+//! The zone plan's adapter onto this planner (#5568, #6102): the load
+//! oracle is the planner's own stock (`raster`, read by the measuring
+//! stock's contact law at `quality::rim_for`), the floor router is the
+//! microlift return law (`lift_link`, routed through the cleared area by
+//! `route` where the straight one is not legal). The plan itself is
+//! `zones` (kernel-portable); this module maps it onto walks and joins
+//! and reads it the way the old planner's gates read a plan. Ours.
+
+use crate::geo2d::{Loop, Point2, Region};
+use crate::load::{deg_at_rim, load_at_rim};
+
+use super::lift::{Travel, travel};
+use super::lift_link::{Leg, LinkLaw, Return, free_map, legs};
+use super::lift_split::Piece;
+use super::lift_swept::Swept;
+use super::raster::Raster;
+use super::zones::{self, Ask, FloorRouter, LoadOracle, Map};
+use super::{BITE_LOAD, GRID_PER_D};
+
+/// A routed return's extra clearance off the walls, in grid cells.
+const ROUTE_MARGIN_CELLS: f64 = 2.0;
+
+/// The planner stock as the zone plan's load oracle.
+#[derive(Clone)]
+pub(super) struct Stock {
+    ras: Raster,
+    r: f64,
+    rim: f64,
+    step: f64,
+}
+
+impl LoadOracle for Stock {
+    fn walk(&mut self, pts: &[Point2]) -> Vec<(f64, Point2)> {
+        let d = 2.0 * self.r;
+        pts.windows(2)
+            .map(|w| {
+                let (deg, at) = self.ras.walk(w, self.r, self.rim, self.step);
+                (load_at_rim(deg, d, self.rim), at)
+            })
+            .collect()
+    }
+}
+
+/// The microlift return law as the zone plan's floor router.
+pub(super) struct Links<'a> {
+    center: &'a Region,
+    /// The walls widened by the route margin.
+    band: Region,
+    legs: Vec<Vec<Leg>>,
+    swept: Swept,
+    bite: f64,
+    orbit: (Point2, f64),
+}
+
+impl FloorRouter<Stock> for Links<'_> {
+    type Link = Return;
+
+    fn link(&mut self, s: &Stock, from: Point2, tail: &[Point2], lead: &[Point2], pass: &[Point2]) -> Option<Return> {
+        let law = LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit };
+        let p = Piece { pts: pass.to_vec(), lead: lead.to_vec(), tail: Vec::new(), fine: None };
+        // The routed return's cells keep a margin of grid cells off the
+        // walls (the cells are read off a stock with the walls widened),
+        // so they are legal centres exactly; its legs are proved on the
+        // stock itself.
+        let ret = law.find(from, tail, &p, None).or_else(|| {
+            let mut wide = s.ras.clone();
+            wide.close(&self.band);
+            law.find(from, tail, &p, Some(&free_map(&wide)))
+        })?;
+        self.legs.push(legs(from, &ret));
+        Some(ret)
+    }
+
+    fn entered(&mut self, spot: Point2, helix_r: f64) {
+        self.orbit = (spot, helix_r);
+    }
+}
+
+/// A zone plan with the readings the gates take.
+pub(crate) struct AirZones {
+    pub map: Map,
+    pub walks: Vec<Vec<Point2>>,
+    pub joins: Vec<Option<Return>>,
+    pub notes: Vec<String>,
+    /// The descent's centre, in the air.
+    pub spot: Point2,
+    /// The worst load (ae/D) read walking the plan, and where: the larger
+    /// of the plan's own reading and a fresh stock's.
+    pub worst: (f64, Point2),
+    /// The share of the reachable stock left standing.
+    pub rest: f64,
+    /// Its travel a level, read on a fresh stock (`lift::travel`).
+    pub travel: Travel,
+    /// Per walk, per segment: the load a fresh stock reads (the dump's).
+    #[cfg(test)]
+    pub marks: Vec<Vec<f64>>,
+}
+
+impl AirZones {
+    /// Passes reached by a retract hop (the first, the descent's, aside).
+    pub fn hops(&self) -> usize {
+        self.joins.iter().skip(1).filter(|j| j.is_none()).count()
+    }
+
+    /// The share of the walks' length that cuts nothing.
+    pub fn air_share(&self) -> f64 {
+        let t = &self.travel;
+        if t.cut + t.air > 0.0 { t.air / (t.cut + t.air) } else { 0.0 }
+    }
+}
+
+fn rect(lo: Point2, hi: Point2) -> Result<Region, String> {
+    let pts = vec![lo, Point2::new(hi.x, lo.y), hi, Point2::new(lo.x, hi.y)];
+    Loop::new(pts).and_then(|l| Region::new(vec![l])).map_err(|e| e.to_string())
+}
+
+/// The zone plan of `area` picked on `stock` for `ask`, read by the
+/// old planner's gates' own stock; `Err` names why it is not made.
+pub(crate) fn air_zones(area: &Region, stock: &Region, ask: &Ask) -> Result<AirZones, String> {
+    let map = Map::new(area, stock, ask).map_err(|e| e.to_string())?;
+    let (r, d) = (ask.r, 2.0 * ask.r);
+    let Some((lo, hi)) = map.legal.bounds() else { return Err("has no legal cutter centres".into()) };
+    let Some((rlo, rhi)) = map.reach.bounds() else { return Err("reaches no stock".into()) };
+    // The grid covers every legal disc and its rim, the air read open.
+    let pad = (rlo.x - lo.x).max(rlo.y - lo.y).max(hi.x - rhi.x).max(hi.y - rhi.y).max(0.0) + 2.0 * r;
+    let mut ras = Raster::from_region(&map.reach, d / GRID_PER_D, pad).map_err(|e| e.to_string())?;
+    let m = pad + 2.0 * r;
+    let open = rect(Point2::new(rlo.x - m, rlo.y - m), Point2::new(rhi.x + m, rhi.y + m))?.difference(stock).map_err(|e| e.to_string())?;
+    ras.open_air(&open);
+    let rim = crate::quality::rim_for(d, ras.h);
+    let step = r / 10.0;
+    let bite = deg_at_rim(BITE_LOAD, d, rim);
+    let ras0 = ras.clone();
+    let mut st = Stock { ras, r, rim, step };
+    let band = map.keep.offset(ask.leave + ROUTE_MARGIN_CELLS * ras0.h).map_err(|e| e.to_string())?;
+    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), bite, orbit: (Point2::default(), 0.0) };
+    let plan = zones::plan(&map, ask, &mut st, &mut links).map_err(|e| e.to_string())?;
+    let travel = travel(&ras0, &plan.walks, &plan.joins, (r, rim, step, bite));
+    // The gates' own reading: the walks on a fresh stock.
+    let mut re = Stock { ras: ras0, r, rim, step };
+    let mut worst = plan.worst;
+    #[cfg(test)]
+    let mut marks = Vec::with_capacity(plan.walks.len());
+    for w in &plan.walks {
+        let m = re.walk(w);
+        for &(load, at) in &m {
+            if load > worst.0 {
+                worst = (load, at);
+            }
+        }
+        #[cfg(test)]
+        marks.push(m.into_iter().map(|x| x.0).collect());
+    }
+    let reach = map.reach.area();
+    let rest = if reach > 0.0 { re.ras.standing() as f64 * re.ras.h * re.ras.h / reach } else { 0.0 };
+    Ok(AirZones { walks: plan.walks, joins: plan.joins, notes: plan.notes, spot: plan.spot, worst, rest, travel, #[cfg(test)]
+        marks, map })
+}
