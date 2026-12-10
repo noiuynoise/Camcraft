@@ -23,6 +23,10 @@ pub(super) struct Kept {
     cells: HashMap<(i64, i64), Vec<usize>>,
 }
 
+/// A kept chord end this near (mm) a chord's interior is taken as its
+/// vertex (`snapped`): ten offset roundings, a hundredth of a micron.
+const SNAP: f64 = 1e-5;
+
 /// A chord spanning more cells than this on an axis is not bucketed: it
 /// reads as a crossing (`split` drops it), never as clear.
 const MAX_SPAN: i64 = 4096;
@@ -86,6 +90,91 @@ impl Kept {
     /// Does a chord of `pass` cross a kept chord of any pass?
     pub(super) fn crosses_any(&self, pass: &[Point2]) -> bool {
         pass.windows(2).any(|s| self.hits(s[0], s[1]))
+    }
+
+    /// `pass` with each kept chord end that stands within [`SNAP`] of
+    /// one of its chords' interior made a vertex of it: a walk riding
+    /// the same wall as a kept one, past the point where that one left
+    /// it (an offset junction, a rounding off the wall's chord), shares
+    /// that vertex rather than passing it a rounding to one side.
+    pub(super) fn snapped(&self, pass: &[Point2]) -> Vec<Point2> {
+        // A vertex a rounding off a kept one is that one.
+        let pass: Vec<Point2> = pass.iter().map(|&p| self.vertex_near(p).unwrap_or(p)).collect();
+        let mut out: Vec<Point2> = Vec::with_capacity(pass.len());
+        for s in pass.windows(2) {
+            out.push(s[0]);
+            let (a, b) = (s[0], s[1]);
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let l2 = dx * dx + dy * dy;
+            let Some((x0, y0, x1, y1)) = cell_range(a, b).filter(|_| l2 > 0.0) else { continue };
+            let mut on: Vec<(f64, Point2)> = Vec::new();
+            for cx in x0..=x1 {
+                for cy in y0..=y1 {
+                    let Some(ids) = self.cells.get(&(cx, cy)) else { continue };
+                    for &(c, d, _) in ids.iter().filter_map(|&i| self.segs.get(i)) {
+                        for p in [c, d] {
+                            let t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2;
+                            let off = ((p.x - a.x) * dy - (p.y - a.y) * dx).abs() / l2.sqrt();
+                            let near = |q: Point2| (p.x - q.x).hypot(p.y - q.y) <= SNAP;
+                            if t > 0.0 && t < 1.0 && off <= SNAP && !near(a) && !near(b) {
+                                on.push((t, p));
+                            }
+                        }
+                    }
+                }
+            }
+            on.sort_by(|x, y| x.0.total_cmp(&y.0));
+            on.dedup_by(|x, y| x.1.x == y.1.x && x.1.y == y.1.y);
+            out.extend(on.into_iter().map(|(_, p)| p));
+        }
+        out.extend(pass.last().copied());
+        out.dedup_by(|a, b| a.x == b.x && a.y == b.y);
+        out
+    }
+
+    /// The kept chord end nearest `p` within [`SNAP`], if any.
+    fn vertex_near(&self, p: Point2) -> Option<Point2> {
+        let (x0, y0, x1, y1) = cell_range(Point2::new(p.x - SNAP, p.y - SNAP), Point2::new(p.x + SNAP, p.y + SNAP))?;
+        let mut best: Option<(f64, Point2)> = None;
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                let Some(ids) = self.cells.get(&(cx, cy)) else { continue };
+                for &(c, d, _) in ids.iter().filter_map(|&i| self.segs.get(i)) {
+                    for q in [c, d] {
+                        let e = (p.x - q.x).hypot(p.y - q.y);
+                        if e <= SNAP && best.is_none_or(|b| e < b.0) {
+                            best = Some((e, q));
+                        }
+                    }
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// The runs of `pass` (first and last point index, one chord at
+    /// least) whose chords cross no kept chord nor an earlier chord of
+    /// `pass` itself: each crossing chord is dropped (#5568's zone plan).
+    pub(super) fn runs(&self, pass: &[Point2]) -> Vec<(usize, usize)> {
+        let mut own = Kept::default();
+        let mut out = Vec::new();
+        let mut start: Option<usize> = None;
+        for (i, s) in pass.windows(2).enumerate() {
+            if self.hits(s[0], s[1]) || own.hits(s[0], s[1]) {
+                if let Some(a) = start.take() {
+                    out.push((a, i));
+                }
+                continue;
+            }
+            start.get_or_insert(i);
+            own.add(s);
+        }
+        if let Some(a) = start
+            && pass.len() > a + 1
+        {
+            out.push((a, pass.len() - 1));
+        }
+        out
     }
 
     /// `pass` cut into the pieces whose chords cross no kept chord: each

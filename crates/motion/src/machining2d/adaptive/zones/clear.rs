@@ -11,7 +11,7 @@
 
 use crate::geo2d::{Point2, Region, RingClip};
 
-use super::path::{Ring, densify, dist, length, morph, nearest_on, simplify};
+use super::path::{Ring, densify, dist, length, morph, nearest_on};
 use super::{Ask, FloorRouter, LoadOracle, Map, ZoneError, entry, refuse};
 
 /// The fillet stages, in tool radii: big first (the corners held back),
@@ -20,7 +20,7 @@ const FILLETS: [f64; 5] = [1.5, 1.0, 0.5, 0.15, 0.0];
 /// A depth over the load is tried again this much smaller ...
 const SHRINK: f64 = 0.7;
 /// ... down to this share of the tool radius.
-const MIN_DEPTH_PER_R: f64 = 0.08;
+const MIN_DEPTH_PER_R: f64 = 0.04;
 /// A pass's ends stand this far (mm) past the tool radius off the
 /// standing material: its rim reads none there.
 const NEAR: f64 = 0.3;
@@ -32,6 +32,9 @@ const RIDE_PER_R: f64 = 1.0;
 const LEAD: f64 = 3.0;
 /// Air (mm) a trimmed pass keeps before and after its biting run.
 const PAD: f64 = 0.5;
+/// The opening is grown this much (mm, past the offsets' arc
+/// tolerance) before it is cut back to the free centres.
+const SNAP: f64 = 0.02;
 /// The longest segment of a pass (mm).
 const SEG: f64 = 1.0;
 /// Caps: passes a zone, spots held off a zone (never hang).
@@ -48,37 +51,31 @@ const PROGRESS: f64 = 0.01;
 const APPROACH_STARTS: usize = 16;
 const APPROACH_STEP: f64 = 0.25;
 const APPROACH_STEPS: usize = 40;
-/// Material thinner than this (mm) along a pass is a sliver, not standing.
-const SLIVER: f64 = 0.01;
-/// Dust (mm^2) dropped from the standing material.
-const DUST: f64 = 1e-3;
-/// The standing material's boundary is thinned to this (mm).
-const THIN: f64 = 0.005;
 
 /// One stretch of a pass: its walk, the air before and after it, and
 /// its ring when it is a whole closed ring.
-struct Stretch {
+pub(super) struct Stretch {
     pts: Vec<Point2>,
     lead: Vec<Point2>,
     tail: Vec<Point2>,
-    ring: Option<Ring>,
+    pub ring: Option<Ring>,
 }
 
 /// One walk of a pass on trial: its points, whether it runs on from the
 /// last ring, its stretch, and the air before and after it.
-struct Walk {
-    pts: Vec<Point2>,
-    on: bool,
-    i: usize,
-    lead: Vec<Point2>,
-    tail: Vec<Point2>,
+pub(super) struct Walk {
+    pub pts: Vec<Point2>,
+    pub on: bool,
+    pub i: usize,
+    pub lead: Vec<Point2>,
+    pub tail: Vec<Point2>,
 }
 
 /// A pass on trial: its walks in cut order, the worst load and where.
-struct Trial {
-    walks: Vec<Walk>,
-    worst: (f64, Point2),
-    entry: Option<Point2>,
+pub(super) struct Trial {
+    pub walks: Vec<Walk>,
+    pub worst: (f64, Point2),
+    pub entry: Option<Point2>,
 }
 
 /// The zone plan's state: the stock, the router, the material standing,
@@ -121,8 +118,12 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         }
         if fil > 0.0 {
             // The opening, kept inside what it opened (the offsets' arcs
-            // may bulge past it by their tolerance).
-            free = free.offset(-fil)?.offset(fil)?.intersect(&free)?;
+            // may bulge past it by their tolerance). Grown a hair first,
+            // so where it rides the edge of the free centres it is that
+            // edge, vertex for vertex: every pass rides a wall on the same
+            // chords, and no two cross by a rounding.
+            let snap = if std::env::var("NOSNAP").is_ok() { 0.0 } else { SNAP };
+            free = free.offset(-fil)?.offset(fil + snap)?.intersect(&free)?;
         }
         let mut out = Vec::new();
         for l in free.loops() {
@@ -132,6 +133,11 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 pts.reverse();
             }
             let Some(ring) = Ring::new(&pts) else { continue };
+            if std::env::var("DBGST").is_ok() {
+                let c = near.clip_ring(&pts, true)?;
+                let k = match &c { RingClip::Whole => "whole".to_string(), RingClip::Pieces(ps) => format!("pieces {} lens {:?}", ps.len(), ps.iter().map(|p| (length(p) * 100.0).round() / 100.0).collect::<Vec<_>>()) };
+                eprintln!("DBGST fil {fil:.2} depth {depth:.2} loop n {} len {:.2} area {:.2} {k} bites {}", pts.len(), ring.len(), l.area(), bites(bite, &pts)?);
+            }
             match near.clip_ring(&pts, true)? {
                 RingClip::Whole => {
                     if bites(bite, &pts)? {
@@ -189,7 +195,14 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         let Some(ring) = &st.ring else { return Ok(Some((st.pts.clone(), false))) };
         let Some(h) = here else { return Ok(Some((densify(&ring.sub(0.0, ring.len()), SEG), false))) };
         if let Some(p) = prev {
-            return Ok(Some((densify(&morph(p, ring, h), SEG), true)));
+            // The turn blends two rings point by point: where both ride a
+            // wall's arc at different places its chords cut the arc, so a
+            // turn that leaves the legal centres is not taken (the ring is
+            // approached and linked instead).
+            let turn = densify(&morph(p, ring, h), SEG);
+            if std::env::var("NOMCHK").is_ok() || entry::within(&self.map.legal, &turn)? {
+                return Ok(Some((turn, true)));
+            }
         }
         let Some(near) = near else { return Ok(None) };
         let s0 = ring.param(h);
@@ -285,9 +298,11 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 break;
             }
             let Some((sts, t)) = self.choose(&m, FILLETS[fi] * r)? else {
+                if std::env::var("DBGPASS").is_ok() { eprintln!("DBGNONE {label} fil {} m {before:.1}", FILLETS[fi]); }
                 fi += 1;
                 continue;
             };
+            if std::env::var("DBGPASS").is_ok() { eprintln!("DBGPASS {label} fil {} depth {:.2} worst {:.3} walks {} m {before:.1}", FILLETS[fi], self.depth, t.worst.0, t.walks.len()); }
             passes += 1;
             links += self.commit(sts, t, label)?;
             if before - z.intersect(&self.standing)?.area() < PROGRESS {
@@ -312,6 +327,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 return Ok(None);
             }
             let t = self.trial(&sts)?;
+            if std::env::var("DBGPASS").is_ok() { eprintln!("DBGTRY depth {depth:.2} worst {:.3} at ({:.2}, {:.2})", t.worst.0, t.worst.1.x, t.worst.1.y); }
             if t.worst.0 <= self.ask.limit {
                 self.depth = depth;
                 return Ok(Some((sts, t)));
@@ -329,53 +345,6 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             self.nholds += 1;
             self.holds = self.holds.union(&Region::sweep(&[vec![at]], HOLD_PER_R * r)?)?;
         }
-    }
-
-    /// Cut the trial's walks for real: each run on, or reached by a floor
-    /// link; returns the links taken.
-    fn commit(&mut self, mut sts: Vec<Stretch>, t: Trial, label: &str) -> Result<usize, ZoneError> {
-        let mut links = 0;
-        let last = t.walks.last().map(|w| w.i);
-        if let Some(spot) = t.entry {
-            self.spot = Some(spot);
-            self.router.entered(spot, self.ask.helix_r);
-            self.notes.push(format!("{label}: one descent in the air at ({:.2}, {:.2}), lead-in from the open side", spot.x, spot.y));
-        }
-        for Walk { pts, on, lead, tail, .. } in t.walks {
-            match self.at() {
-                None => {
-                    self.walks.push(pts.clone());
-                    self.joins.push(None);
-                }
-                Some(at) if on || dist(at, pts[0]) <= 1e-9 => {
-                    if let Some(w) = self.walks.last_mut() {
-                        w.extend(pts.iter().skip(1).copied());
-                    }
-                }
-                Some(at) => {
-                    let Some(link) = self.router.link(self.stock, at, &self.tail, &lead, &pts) else {
-                        return refuse(format!("cannot reach a pass at ({:.2}, {:.2}) by a floor link", pts[0].x, pts[0].y));
-                    };
-                    links += 1;
-                    self.walks.push(pts.clone());
-                    self.joins.push(Some(link));
-                }
-            }
-            for (load, at) in self.stock.walk(&pts) {
-                if load > self.worst.0 {
-                    self.worst = (load, at);
-                }
-            }
-            // Swept a hair wide: the slivers the sweep's tessellation leaves
-            // along a wall it rode are not material a pass must reach (the
-            // stock reads what truly stands).
-            self.standing = simplify(&self.standing.difference(&Region::sweep(&[pts], self.ask.r + SLIVER)?)?.without_slivers(DUST), THIN)?;
-            self.tail = tail;
-            self.prev = None;
-        }
-        // A walk ending on a whole ring: the next ring may morph out of it.
-        self.prev = last.and_then(|i| sts.get_mut(i)).and_then(|st| st.ring.take());
-        Ok(links)
     }
 }
 

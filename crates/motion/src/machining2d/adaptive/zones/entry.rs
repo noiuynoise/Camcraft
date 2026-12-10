@@ -59,6 +59,11 @@ pub(super) fn inside(legal: &Region, a: Point2, b: Point2) -> Result<bool, ZoneE
     if dist(a, b) <= 1e-9 {
         return Ok(legal.contains(a));
     }
-    let out = legal.clip_polyline(&[a, b], false)?;
+    within(legal, &[a, b])
+}
+
+/// Does the polyline `pts` stay inside `legal`?
+pub(super) fn within(legal: &Region, pts: &[Point2]) -> Result<bool, ZoneError> {
+    let out = legal.clip_polyline(pts, false)?;
     Ok(out.iter().all(|s| super::path::length(s) <= 1e-6))
 }

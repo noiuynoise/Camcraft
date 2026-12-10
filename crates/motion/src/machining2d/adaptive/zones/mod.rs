@@ -18,6 +18,7 @@ mod entry;
 mod map;
 mod path;
 mod plan;
+mod post;
 
 pub use map::Map;
 #[cfg(test)]
@@ -104,6 +105,15 @@ pub trait FloorRouter<O> {
 
     /// The descent of the level: links keep off its helix.
     fn entered(&mut self, spot: Point2, helix_r: f64);
+
+    /// The runs of `walk` (first and last point index, at least one chord
+    /// each) whose chords cross no walk kept so far, nor an earlier chord
+    /// of `walk`, by the caller's crossing law; the caller may first
+    /// make a kept vertex a rounding off a chord of `walk` its vertex.
+    fn uncrossed(&self, walk: &mut Vec<Point2>) -> Vec<(usize, usize)>;
+
+    /// Keep the posted `walk`: no later walk may cross it.
+    fn keep(&mut self, walk: &[Point2]);
 }
 
 /// The plan of one level.

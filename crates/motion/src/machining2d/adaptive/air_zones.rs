@@ -13,6 +13,7 @@ use super::lift::{Travel, travel};
 use super::lift_link::{Leg, LinkLaw, Return, free_map, legs};
 use super::lift_split::Piece;
 use super::lift_swept::Swept;
+use super::air_uncross::Kept;
 use super::raster::Raster;
 use super::zones::{self, Ask, FloorRouter, LoadOracle, Map};
 use super::{BITE_LOAD, GRID_PER_D};
@@ -50,6 +51,8 @@ pub(super) struct Links<'a> {
     swept: Swept,
     bite: f64,
     orbit: (Point2, f64),
+    /// The walks posted: the crossing law's.
+    kept: Kept,
 }
 
 impl FloorRouter<Stock> for Links<'_> {
@@ -73,6 +76,16 @@ impl FloorRouter<Stock> for Links<'_> {
 
     fn entered(&mut self, spot: Point2, helix_r: f64) {
         self.orbit = (spot, helix_r);
+    }
+
+    fn uncrossed(&self, walk: &mut Vec<Point2>) -> Vec<(usize, usize)> {
+        *walk = self.kept.snapped(walk);
+        if std::env::var("ZONES_NOSPLIT").is_ok() { return vec![(0, walk.len() - 1)]; }
+        self.kept.runs(walk)
+    }
+
+    fn keep(&mut self, walk: &[Point2]) {
+        self.kept.add(walk);
     }
 }
 
@@ -133,7 +146,7 @@ pub(crate) fn air_zones(area: &Region, stock: &Region, ask: &Ask) -> Result<AirZ
     let ras0 = ras.clone();
     let mut st = Stock { ras, r, rim, step };
     let band = map.keep.offset(ask.leave + ROUTE_MARGIN_CELLS * ras0.h).map_err(|e| e.to_string())?;
-    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), bite, orbit: (Point2::default(), 0.0) };
+    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), bite, orbit: (Point2::default(), 0.0), kept: Kept::default() };
     let plan = zones::plan(&map, ask, &mut st, &mut links).map_err(|e| e.to_string())?;
     let travel = travel(&ras0, &plan.walks, &plan.joins, (r, rim, step, bite));
     // The gates' own reading: the walks on a fresh stock.
