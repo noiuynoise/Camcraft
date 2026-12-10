@@ -53,12 +53,25 @@ pub(super) struct Links<'a> {
     orbit: (Point2, f64),
     /// The walks posted: the crossing law's.
     kept: Kept,
+    /// The link calls refused, by their count (a test's knob: a run no
+    /// link reaches).
+    #[cfg(test)]
+    refuse: std::ops::Range<usize>,
+    #[cfg(test)]
+    calls: usize,
 }
 
 impl FloorRouter<Stock> for Links<'_> {
     type Link = Return;
 
     fn link(&mut self, s: &Stock, from: Point2, tail: &[Point2], lead: &[Point2], pass: &[Point2]) -> Option<Return> {
+        #[cfg(test)]
+        {
+            self.calls += 1;
+            if self.refuse.contains(&(self.calls - 1)) {
+                return None;
+            }
+        }
         let law = LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit };
         let p = Piece { pts: pass.to_vec(), lead: lead.to_vec(), tail: Vec::new(), fine: None };
         // The routed return's cells keep a margin of grid cells off the
@@ -106,6 +119,11 @@ pub(crate) struct AirZones {
     /// Per walk, per segment: the load a fresh stock reads (the dump's).
     #[cfg(test)]
     pub marks: Vec<Vec<f64>>,
+    /// The worst load and the standing cells, as the plan's own stock
+    /// read them and as a fresh stock walking the posted walks reads
+    /// them (a test's: they agree when nothing unposted was walked).
+    #[cfg(test)]
+    pub stocks: [(f64, usize); 2],
 }
 
 impl AirZones {
@@ -129,6 +147,14 @@ fn rect(lo: Point2, hi: Point2) -> Result<Region, String> {
 /// The zone plan of `area` picked on `stock` for `ask`, read by the
 /// old planner's gates' own stock; `Err` names why it is not made.
 pub(crate) fn air_zones(area: &Region, stock: &Region, ask: &Ask) -> Result<AirZones, String> {
+    #[cfg(test)]
+    return air_zones_with(area, stock, ask, 0..0);
+    #[cfg(not(test))]
+    air_zones_with(area, stock, ask)
+}
+
+/// [`air_zones`]; in a test, with the link calls `refuse` refused.
+pub(super) fn air_zones_with(area: &Region, stock: &Region, ask: &Ask, #[cfg(test)] refuse: std::ops::Range<usize>) -> Result<AirZones, String> {
     let map = Map::new(area, stock, ask).map_err(|e| e.to_string())?;
     let (r, d) = (ask.r, 2.0 * ask.r);
     let Some((lo, hi)) = map.legal.bounds() else { return Err("has no legal cutter centres".into()) };
@@ -145,7 +171,7 @@ pub(crate) fn air_zones(area: &Region, stock: &Region, ask: &Ask) -> Result<AirZ
     let ras0 = ras.clone();
     let mut st = Stock { ras, r, rim, step };
     let band = map.keep.offset(ask.leave + ROUTE_MARGIN_CELLS * ras0.h).map_err(|e| e.to_string())?;
-    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), bite, orbit: (Point2::default(), 0.0), kept: Kept::default() };
+    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), bite, orbit: (Point2::default(), 0.0), kept: Kept::default(), #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
     let plan = zones::plan(&map, ask, &mut st, &mut links).map_err(|e| e.to_string())?;
     let travel = travel(&ras0, &plan.walks, &plan.joins, (r, rim, step, bite));
     // The gates' own reading: the walks on a fresh stock.
@@ -153,9 +179,15 @@ pub(crate) fn air_zones(area: &Region, stock: &Region, ask: &Ask) -> Result<AirZ
     let mut worst = plan.worst;
     #[cfg(test)]
     let mut marks = Vec::with_capacity(plan.walks.len());
+    #[cfg(test)]
+    let mut replayed = 0.0f64;
     for w in &plan.walks {
         let m = re.walk(w);
         for &(load, at) in &m {
+            #[cfg(test)]
+            {
+                replayed = replayed.max(load);
+            }
             if load > worst.0 {
                 worst = (load, at);
             }
@@ -165,6 +197,9 @@ pub(crate) fn air_zones(area: &Region, stock: &Region, ask: &Ask) -> Result<AirZ
     }
     let reach = map.reach.area();
     let rest = if reach > 0.0 { re.ras.standing() as f64 * re.ras.h * re.ras.h / reach } else { 0.0 };
+    #[cfg(test)]
+    let stocks = [(plan.worst.0, st.ras.standing()), (replayed, re.ras.standing())];
     Ok(AirZones { walks: plan.walks, joins: plan.joins, notes: plan.notes, spot: plan.spot, worst, rest, travel, #[cfg(test)]
-        marks, map })
+        marks, #[cfg(test)]
+        stocks, map })
 }

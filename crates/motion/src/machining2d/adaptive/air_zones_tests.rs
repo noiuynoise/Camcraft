@@ -145,6 +145,25 @@ fn around_a_boss_open_on_all_sides() {
     air_share_is(&gated("G"), 0.085);
 }
 
+/// A run no floor link reaches is neither walked on the plan's stock nor
+/// taken from its standing material: the passes after it read their load
+/// with its material standing. The plan's own stock and a fresh one
+/// walking only the posted walks agree to the cell, worst and all.
+#[test]
+fn a_run_no_link_reaches_leaves_its_material_for_the_passes_after_it() {
+    let Some((_, area, stock)) = fixtures().into_iter().find(|f| f.0.starts_with('A')) else { panic!("no A") };
+    let a = ask();
+    let z = match super::air_zones::air_zones_with(&area, &stock, &a, 10..16) {
+        Ok(z) => z,
+        Err(e) => panic!("{e}"),
+    };
+    assert!(z.notes.iter().any(|n| n.contains("left standing")), "{:?}", z.notes);
+    let [(planned, standing), (replayed, fresh)] = z.stocks;
+    assert_eq!(standing, fresh, "the plan's stock walked a run it did not post");
+    assert_eq!(planned.to_bits(), replayed.to_bits(), "the plan read {planned}, a fresh stock {replayed}");
+    assert!(z.worst.0 <= a.limit && z.rest <= HSM_REST_MAX, "load {:.3}, rest {:.4}", z.worst.0, z.rest);
+}
+
 /// A closed pocket has no air to descend in: the zone plan refuses it
 /// by name (the pocket keeps its old plan, `pocket_air_seat`'s pin).
 #[test]
