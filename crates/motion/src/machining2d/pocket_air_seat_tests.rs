@@ -1,7 +1,8 @@
-//! Pins of the air-seeded growth (#5568, #6102): a 70 x 70 stock centred on
-//! the origin, R = 5, two levels. The slot that ends on the stock edge is
-//! entered from the air; the open bay of the handoff probe, a closed
-//! pocket, a narrow mouth and a plunge entry keep a named fallback; Auto
+//! Pins of the zone plan from the air (#5568, #6102): a 70 x 70 stock
+//! centred on the origin, R = 5, two levels, the default load. The slot
+//! that ends on the stock edge and the open bay are planned by zones from
+//! one descent in the air a level, with a helix or a plunge; a closed
+//! pocket, a narrow mouth and a ramp entry keep a named fallback; Auto
 //! and the closed pocket are unchanged to the byte. Ours.
 
 use super::*;
@@ -141,22 +142,23 @@ fn open_of(area: &Region, p: &PocketParams) -> Region {
 }
 
 #[test]
-fn a_slot_ending_on_the_stock_edge_is_grown_from_the_air() {
+fn a_slot_ending_on_the_stock_edge_is_planned_from_the_air() {
     let p = params(Entry3D::Helix);
     let t = cut(&slot(), PassStart::Outside, Some(stock()), &p);
     air_entered(&t);
     never_in_the_part(&t, &slot(), &open_of(&slot(), &p));
 }
 
-/// The bay's growth reaches its far corner only by a retract hop that
-/// descends in the stock: refused by name, the rings cut it as before.
+/// The open bay is planned by zones from the air too: every pass after
+/// the descent is reached by a floor link, its far corners included (the
+/// air-seeded growth before it needed a retract hop there). Auto is as
+/// it was.
 #[test]
-fn the_open_bay_falls_back_by_name_and_auto_is_unchanged() {
+fn the_open_bay_is_planned_from_the_air_and_auto_is_unchanged() {
     let p = params(Entry3D::Helix);
     let t = cut(&bay(), PassStart::Outside, Some(stock()), &p);
-    assert!(t.notes.iter().any(|n| n.starts_with(AIR_NOT_USED) && n.contains("retract hops")), "{:?}", t.notes);
-    assert!(t.notes.iter().any(|n| n.contains(RINGS_FALLBACK)), "{:?}", t.notes);
-    assert!(!t.notes.iter().any(|n| n.starts_with(AIR_SEEDED)), "{:?}", t.notes);
+    air_entered(&t);
+    never_in_the_part(&t, &bay(), &open_of(&bay(), &p));
     // Recorded at c22fdf18d.
     assert_eq!(print(&cut(&bay(), PassStart::Auto, None, &p)), 0x83fa_6179_8e60_d1fc);
     assert_eq!(print(&cut(&bay(), PassStart::Auto, Some(stock()), &p)), 0x83fa_6179_8e60_d1fc);
@@ -166,8 +168,10 @@ fn the_open_bay_falls_back_by_name_and_auto_is_unchanged() {
 fn a_closed_pocket_is_unchanged() {
     let p = params(Entry3D::Helix);
     let closed = rect(-30.0, -30.0, 30.0, 30.0);
+    // Recorded at 39d64bb29: the pin of c22fdf18d had gone stale before
+    // the zone plan (#5568), which reads the same as 39d64bb29.
+    assert_eq!(print(&cut(&closed, PassStart::Auto, None, &p)), 0xc2c0_2c8d_6fbf_2185);
     // Recorded at c22fdf18d.
-    assert_eq!(print(&cut(&closed, PassStart::Auto, None, &p)), 0xcd7b_10e8_15f6_291d);
     assert_eq!(print(&cut(&closed, PassStart::Outside, Some(stock()), &p)), 0x7cfa_b100_0325_3830);
 }
 
@@ -181,13 +185,16 @@ fn a_narrow_mouth_keeps_the_named_fallback() {
     assert!(!t.notes.iter().any(|n| n.starts_with(AIR_SEEDED)), "{:?}", t.notes);
 }
 
-/// A plunge's tool-size bore cannot hold the load on the first turn out:
-/// the growth is not taken from the air, and the note says why.
+/// A plunge descends in the air as a helix does (the zone plan leads in
+/// from the open side, no bore to grow out of); a ramp cannot be proved
+/// in the air, so it falls back, and the note says why.
 #[test]
-fn a_plunge_or_ramp_entry_falls_back_by_name() {
-    let t = cut(&slot(), PassStart::Outside, Some(stock()), &params(Entry3D::Plunge));
-    assert!(t.notes.iter().any(|n| n.starts_with(AIR_NOT_USED) && n.contains("load")), "{:?}", t.notes);
-    assert!(t.notes.iter().any(|n| n.contains(RINGS_FALLBACK)), "{:?}", t.notes);
+fn a_plunge_descends_in_the_air_and_a_ramp_falls_back_by_name() {
+    let p = params(Entry3D::Plunge);
+    let t = cut(&slot(), PassStart::Outside, Some(stock()), &p);
+    air_entered(&t);
+    never_in_the_part(&t, &slot(), &open_of(&slot(), &p));
     let t = cut(&slot(), PassStart::Outside, Some(stock()), &params(Entry3D::Ramp));
     assert!(t.notes.iter().any(|n| n.starts_with(AIR_NOT_USED) && n.contains("ramp")), "{:?}", t.notes);
 }
+

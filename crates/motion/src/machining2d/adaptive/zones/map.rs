@@ -15,6 +15,9 @@ use super::{Ask, ZoneError, refuse};
 /// descent in the air and the links round the zones.
 const WINDOW_PER_R: f64 = 5.0;
 
+/// The keep is grown this much (mm) past the tool for the legal centres:
+/// past the offsets' arc tolerance (5 um).
+const ARC_MARGIN: f64 = 0.006;
 /// A piece of the remove smaller than this (mm^2) is no zone.
 const MIN_ZONE: f64 = 1.0;
 
@@ -72,7 +75,9 @@ impl Map {
         let m = WINDOW_PER_R * r;
         let window = rect(Point2::new(lo.x - m, lo.y - m), Point2::new(hi.x + m, hi.y + m))?;
         let air = window.difference(stock)?;
-        let legal = window.difference(&keep.offset(r + ask.leave)?)?;
+        // Grown past the offset's arc tolerance: its chords cut inside
+        // the true arcs, so the legal centres keep the tool radius.
+        let legal = window.difference(&keep.offset(r + ask.leave + ARC_MARGIN)?)?;
         let reach = remove.intersect(&legal.offset(r)?)?;
         // Spiral zones: where a disc of the min-cut width fits the legal
         // centres grown by the tool; the rest is necks and slivers.

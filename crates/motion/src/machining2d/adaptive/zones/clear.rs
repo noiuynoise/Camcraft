@@ -92,6 +92,8 @@ pub(super) struct Shop<'a, O, F: FloorRouter<O>> {
     pub inner: Region,
     pub holds: Region,
     pub nholds: usize,
+    /// Runs no floor link reached: left standing (the rest reads them).
+    pub unlinked: usize,
     /// The depth the last pass held (mm).
     pub depth: f64,
     pub walks: Vec<Vec<Point2>>,
@@ -122,8 +124,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             // so where it rides the edge of the free centres it is that
             // edge, vertex for vertex: every pass rides a wall on the same
             // chords, and no two cross by a rounding.
-            let snap = if std::env::var("NOSNAP").is_ok() { 0.0 } else { SNAP };
-            free = free.offset(-fil)?.offset(fil + snap)?.intersect(&free)?;
+            free = free.offset(-fil)?.offset(fil + SNAP)?.intersect(&free)?;
         }
         let mut out = Vec::new();
         for l in free.loops() {
@@ -133,11 +134,6 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 pts.reverse();
             }
             let Some(ring) = Ring::new(&pts) else { continue };
-            if std::env::var("DBGST").is_ok() {
-                let c = near.clip_ring(&pts, true)?;
-                let k = match &c { RingClip::Whole => "whole".to_string(), RingClip::Pieces(ps) => format!("pieces {} lens {:?}", ps.len(), ps.iter().map(|p| (length(p) * 100.0).round() / 100.0).collect::<Vec<_>>()) };
-                eprintln!("DBGST fil {fil:.2} depth {depth:.2} loop n {} len {:.2} area {:.2} {k} bites {}", pts.len(), ring.len(), l.area(), bites(bite, &pts)?);
-            }
             match near.clip_ring(&pts, true)? {
                 RingClip::Whole => {
                     if bites(bite, &pts)? {
@@ -200,7 +196,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             // turn that leaves the legal centres is not taken (the ring is
             // approached and linked instead).
             let turn = densify(&morph(p, ring, h), SEG);
-            if std::env::var("NOMCHK").is_ok() || entry::within(&self.map.legal, &turn)? {
+            if entry::within(&self.map.legal, &turn)? {
                 return Ok(Some((turn, true)));
             }
         }
@@ -229,6 +225,18 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                     return Ok(Some((densify(&pts, SEG), false)));
                 }
             }
+        }
+        // Else from anywhere in the free centres clear of the material:
+        // the shortest straight approach (a ring in a narrow lane, whose
+        // normals meet its far side first).
+        let mut clear = self.inner.difference(&near.offset(APPROACH_STEP)?)?;
+        if !self.holds.is_empty() {
+            clear = clear.difference(&self.holds)?;
+        }
+        if let Some((q, s)) = entry::approach(ring, &clear, &self.map.legal)? {
+            let mut pts = vec![q];
+            pts.extend(ring.sub(s, s + ring.len()));
+            return Ok(Some((densify(&pts, SEG), false)));
         }
         // Enclosed by material: not reached yet.
         Ok(None)
@@ -291,6 +299,9 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     pub(super) fn clear(&mut self, z: &Region, label: &str) -> Result<(), ZoneError> {
         let (r, mut fi, mut passes, mut links) = (self.ask.r, 0usize, 0usize, 0usize);
         self.depth = self.ask.step;
+        // Spots held are the zone's own: its crumbs, left to the zones
+        // after it (a spot held at a neck's end would close the neck).
+        self.holds = Region::empty();
         for _ in 0..MAX_PASSES {
             let m = z.intersect(&self.standing)?;
             let before = m.area();
@@ -298,11 +309,9 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 break;
             }
             let Some((sts, t)) = self.choose(&m, FILLETS[fi] * r)? else {
-                if std::env::var("DBGPASS").is_ok() { eprintln!("DBGNONE {label} fil {} m {before:.1}", FILLETS[fi]); }
                 fi += 1;
                 continue;
             };
-            if std::env::var("DBGPASS").is_ok() { eprintln!("DBGPASS {label} fil {} depth {:.2} worst {:.3} walks {} m {before:.1}", FILLETS[fi], self.depth, t.worst.0, t.walks.len()); }
             passes += 1;
             links += self.commit(sts, t, label)?;
             if before - z.intersect(&self.standing)?.area() < PROGRESS {
@@ -327,7 +336,6 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 return Ok(None);
             }
             let t = self.trial(&sts)?;
-            if std::env::var("DBGPASS").is_ok() { eprintln!("DBGTRY depth {depth:.2} worst {:.3} at ({:.2}, {:.2})", t.worst.0, t.worst.1.x, t.worst.1.y); }
             if t.worst.0 <= self.ask.limit {
                 self.depth = depth;
                 return Ok(Some((sts, t)));

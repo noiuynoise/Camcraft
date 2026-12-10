@@ -80,7 +80,6 @@ impl FloorRouter<Stock> for Links<'_> {
 
     fn uncrossed(&self, walk: &mut Vec<Point2>) -> Vec<(usize, usize)> {
         *walk = self.kept.snapped(walk);
-        if std::env::var("ZONES_NOSPLIT").is_ok() { return vec![(0, walk.len() - 1)]; }
         self.kept.runs(walk)
     }
 

@@ -41,6 +41,7 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
         inner: map.legal.offset(-INNER)?,
         holds: Region::empty(),
         nholds: 0,
+        unlinked: 0,
         depth: ask.step,
         walks: Vec::new(),
         joins: Vec::new(),
@@ -79,6 +80,9 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
         shop.clear(zones[i].1, &label)?;
     }
     let Some(spot) = shop.spot else { return refuse("cut no pass") };
+    if shop.unlinked > 0 {
+        shop.notes.push(format!("{} runs no floor link reaches are left standing", shop.unlinked));
+    }
     let worst = shop.worst;
     Ok(Plan { walks: shop.walks, joins: shop.joins, spot, worst, notes: shop.notes })
 }

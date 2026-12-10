@@ -9,7 +9,7 @@ use crate::geo2d::{Point2, Region};
 
 use super::clear::{Shop, Stretch, Trial, Walk};
 use super::path::{dist, simplify};
-use super::{FloorRouter, LoadOracle, ZoneError, refuse};
+use super::{FloorRouter, LoadOracle, ZoneError};
 
 /// Material thinner than this (mm) along a pass is a sliver, not standing.
 const SLIVER: f64 = 0.01;
@@ -17,6 +17,9 @@ const SLIVER: f64 = 0.01;
 const DUST: f64 = 1e-3;
 /// The standing material's boundary is thinned to this (mm).
 const THIN: f64 = 0.005;
+
+/// The chords along a run its link may land past, at most.
+const LAND_TRIES: usize = 6;
 
 /// `a` then `b` from its second point (`b` starts where `a` ends).
 fn chain(a: &[Point2], b: &[Point2]) -> Vec<Point2> {
@@ -45,7 +48,13 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 let run = &pts[a..=b];
                 let lead = if k == 0 { chain(&lead, &pts[..=a]) } else { pts[runs[k - 1].1..=a].to_vec() };
                 let tail = if k + 1 == n { chain(&pts[b..], &tail) } else { pts[b..=runs[k + 1].0].to_vec() };
-                links += self.post(run, on && k == 0 && a == 0, &lead)?;
+                // A run no link reaches is left standing: the next pass
+                // meets its material again, the rest reads what stays.
+                let Some(l) = self.post(run, on && k == 0 && a == 0, &lead)? else {
+                    self.unlinked += 1;
+                    continue;
+                };
+                links += l;
                 self.tail = tail;
             }
             self.prev = None;
@@ -56,8 +65,9 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     }
 
     /// Post the run `pts` (`on`: it runs on from the last walk; `lead`:
-    /// its air before it); returns the links taken (0 or 1).
-    fn post(&mut self, pts: &[Point2], on: bool, lead: &[Point2]) -> Result<usize, ZoneError> {
+    /// its air before it); returns the links taken (0 or 1), `None` where
+    /// no floor link reaches it (nothing posted).
+    fn post(&mut self, mut pts: &[Point2], on: bool, lead: &[Point2]) -> Result<Option<usize>, ZoneError> {
         let mut links = 0;
         match self.walks.last().and_then(|w| w.last()).copied() {
             None => {
@@ -70,9 +80,18 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 }
             }
             Some(at) => {
-                let Some(link) = self.router.link(self.stock, at, &self.tail, lead, pts) else {
-                    return refuse(format!("cannot reach a pass at ({:.2}, {:.2}) by a floor link", pts[0].x, pts[0].y));
-                };
+                // Landed on its start, else a chord or a few on (their air
+                // joins the lead: a run past a dropped chord may start
+                // where no link lands).
+                let mut landed = None;
+                for j in 0..pts.len().saturating_sub(1).min(LAND_TRIES) {
+                    if let Some(link) = self.router.link(self.stock, at, &self.tail, &chain(lead, &pts[..=j]), &pts[j..]) {
+                        landed = Some((j, link));
+                        break;
+                    }
+                }
+                let Some((j, link)) = landed else { return Ok(None) };
+                pts = &pts[j..];
                 links += 1;
                 self.walks.push(pts.to_vec());
                 self.joins.push(Some(link));
@@ -89,6 +108,6 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         // stock reads what truly stands).
         let swept = Region::sweep(&[pts.to_vec()], self.ask.r + SLIVER)?;
         self.standing = simplify(&self.standing.difference(&swept)?.without_slivers(DUST), THIN)?;
-        Ok(links)
+        Ok(Some(links))
     }
 }

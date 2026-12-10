@@ -6,12 +6,15 @@
 
 use crate::geo2d::{Point2, Region};
 
-use super::path::{dist, nearest_on};
+use super::path::{Ring, densify, dist, nearest_on};
 use super::{Ask, Map, ZoneError};
 
 /// Margin (mm) kept inside the descent room past the gap, for the
 /// offsets' arc tolerance.
 const ROOM_MARGIN: f64 = 0.01;
+
+/// Approach points tried, nearest the ring first (`approach`).
+const APPROACH_TRIES: usize = 64;
 
 /// The descent stands this many tool radii deeper in the air than it
 /// needs, where there is room.
@@ -66,4 +69,27 @@ pub(super) fn inside(legal: &Region, a: Point2, b: Point2) -> Result<bool, ZoneE
 pub(super) fn within(legal: &Region, pts: &[Point2]) -> Result<bool, ZoneError> {
     let out = legal.clip_polyline(pts, false)?;
     Ok(out.iter().all(|s| super::path::length(s) <= 1e-6))
+}
+
+/// The approach onto `ring` from the region `clear` (the free centres
+/// clear of the material): a point of its edge, densified, and the ring
+/// parameter it meets, the straight between them in `legal`; the
+/// shortest such, `None` where no point reaches.
+pub(super) fn approach(ring: &Ring, clear: &Region, legal: &Region) -> Result<Option<(Point2, f64)>, ZoneError> {
+    let mut cands: Vec<(f64, Point2, f64)> = Vec::new();
+    for l in clear.loops() {
+        let mut pts = l.points().to_vec();
+        pts.extend(pts.first().copied());
+        for q in densify(&pts, 1.0) {
+            let s = ring.param(q);
+            cands.push((dist(q, ring.at(s)), q, s));
+        }
+    }
+    cands.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for &(_, q, s) in cands.iter().take(APPROACH_TRIES) {
+        if inside(legal, q, ring.at(s))? {
+            return Ok(Some((q, s)));
+        }
+    }
+    Ok(None)
 }
