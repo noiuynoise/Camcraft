@@ -1,5 +1,6 @@
 //! The zone plan on the prototype's fixtures (#5568): a 70 x 70 stock,
-//! a 10 mm tool at a load of 0.5. Ours.
+//! a 10 mm tool at a load of 0.5 (and the default load where named).
+//! Ours.
 
 use super::air_zones::AirZones;
 use super::lift_link::legs;
@@ -8,9 +9,10 @@ use super::{air_zones, boundary_dist, first_crossing};
 use crate::machining2d::pocket_hsm::{HSM_REST_MAX, over_budget};
 use crate::machining2d::pocket_hsm::PLAN_TOL as PLAN_TOL_ZONES;
 use crate::geo2d::{Loop, Point2, Region};
+use crate::load::DEFAULT_OPTIMAL_LOAD;
 
 const R: f64 = 5.0;
-const LOAD: f64 = 0.5;
+pub(super) const LOAD: f64 = 0.5;
 
 fn poly(p: &[(f64, f64)]) -> Region {
     let Ok(l) = Loop::new(p.iter().map(|&(x, y)| Point2::new(x, y)).collect()) else { panic!("loop") };
@@ -67,9 +69,21 @@ fn outside(reg: &Region, pts: &[Point2]) -> f64 {
 /// left standing for later passes (pinned, so the count cannot grow
 /// unseen).
 fn gated_with(tag: &str, unlinked: usize) -> AirZones {
+    gated_at(tag, LOAD, unlinked)
+}
+
+/// The plan of fixture `tag` at `load`.
+fn planned(tag: &str, load: f64) -> (&'static str, Region, Result<AirZones, String>) {
     let Some((name, area, stock)) = fixtures().into_iter().find(|f| f.0.starts_with(tag)) else { panic!("no fixture {tag}") };
-    let a = ask();
-    let z = match air_zones(&area, &stock, &a) {
+    let z = air_zones(&area, &stock, &ask_at(load));
+    (name, stock, z)
+}
+
+/// [`gated_with`] at `load`.
+fn gated_at(tag: &str, load: f64, unlinked: usize) -> AirZones {
+    let (name, stock, z) = planned(tag, load);
+    let a = ask_at(load);
+    let z = match z {
         Ok(z) => z,
         Err(e) => panic!("{name}: {e}"),
     };
@@ -126,6 +140,14 @@ fn a_corner_notch_open_on_two_edges() {
     air_share_is(&gated("C"), 0.164);
 }
 
+/// At the default load the corner notch's one-way passes run an L each
+/// and return round it; the returns climb and land along the chord where
+/// that is shorter than along the pass's air (the non-cut gate holds).
+#[test]
+fn a_corner_notch_at_the_default_load() {
+    air_share_is(&gated_at("C", DEFAULT_OPTIMAL_LOAD, 1), 0.198);
+}
+
 #[test]
 fn a_slot_whose_stock_edge_runs_at_30_degrees() {
     air_share_is(&gated("D"), 0.200);
@@ -162,6 +184,32 @@ fn a_run_no_link_reaches_leaves_its_material_for_the_passes_after_it() {
     assert_eq!(standing, fresh, "the plan's stock walked a run it did not post");
     assert_eq!(planned.to_bits(), replayed.to_bits(), "the plan read {planned}, a fresh stock {replayed}");
     assert!(z.worst.0 <= a.limit && z.rest <= HSM_REST_MAX, "load {:.3}, rest {:.4}", z.worst.0, z.rest);
+}
+
+/// At the default load the 16 wide slot's end corners stand: the last
+/// pass into a square corner engages near 90 deg, over the load, so its
+/// spots are held and the crumbs are over the rest gate (the pocket keeps
+/// its old plan by name). Pinned so a change that clears them is seen.
+#[test]
+fn the_30_degree_slot_at_the_default_load_leaves_its_end_corners() {
+    let (name, _, z) = planned("D", DEFAULT_OPTIMAL_LOAD);
+    let z = match z {
+        Ok(z) => z,
+        Err(e) => panic!("{name}: {e}"),
+    };
+    assert!(z.rest > HSM_REST_MAX, "{name}: rest {:.4}", z.rest);
+    assert!(z.left.iter().all(|p| p.x < 7.5 && p.y.abs() > 1.0), "{name}: material left off the slot's end corners");
+}
+
+/// At the default load the 12 wide neck stalls: a pass into its concave
+/// front reads over the load at the depth floor, the spots held close its
+/// 2 mm band of centres, and the bay behind it is refused by name.
+#[test]
+fn the_narrow_mouth_at_the_default_load_is_refused_by_name() {
+    match planned("E", DEFAULT_OPTIMAL_LOAD).2 {
+        Err(e) => assert!(e.contains("cannot reach spiral zone 3 from cleared space"), "{e}"),
+        Ok(_) => panic!("the narrow mouth planned at the default load"),
+    }
 }
 
 /// A closed pocket has no air to descend in: the zone plan refuses it

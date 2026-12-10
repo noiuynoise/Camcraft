@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use super::air_zones;
-use super::air_zones_tests::{ask, fixtures};
+use super::air_zones_tests::{LOAD, ask_at, fixtures};
 use super::lift_link::legs;
 use super::zones::pieces;
 use crate::geo2d::{Point2, Region};
@@ -45,11 +45,13 @@ fn mv(k: &str, a: (Point2, f64), b: (Point2, f64), cut: bool, tag: &str) -> Valu
 }
 
 /// Dump every fixture's plan to `CAMCRAFT_ZONES_JSON` (default
-/// `/tmp/air-algo/zones.json`).
+/// `/tmp/air-algo/zones.json`), at the load `ZONES_LOAD` (default the
+/// fixtures' 0.5).
 #[test]
 #[ignore = "writes the zone plans as JSON for the prototype's renderer"]
 fn dump_zone_plans() {
-    let a = ask();
+    let load = std::env::var("ZONES_LOAD").ok().and_then(|v| v.parse().ok()).unwrap_or(LOAD);
+    let a = ask_at(load);
     let mut cases = Vec::new();
     let only = std::env::var("ZONES_ONLY").unwrap_or_default();
     for (name, area, stock) in fixtures() {
@@ -87,9 +89,13 @@ fn dump_zone_plans() {
             moves.push(mv("plunge", (on(t0), z0), (on(t1), z1), false, "entry"));
         }
         let (mut cut_len, mut air_len) = (0.0, 0.0);
+        // Per walk: [cut, air, link] (mm).
+        let mut per = Vec::with_capacity(z.walks.len());
         for (k, w) in z.walks.iter().enumerate() {
+            let mut row = [0.0f64; 3];
             if let (Some(Some(ret)), Some(from)) = (z.joins.get(k), k.checked_sub(1).and_then(|j| z.walks[j].last())) {
                 for l in legs(*from, ret) {
+                    row[2] += (l.1.x - l.0.x).hypot(l.1.y - l.0.y);
                     moves.push(mv("feed", (l.0, l.2), (l.1, l.3), false, "link"));
                 }
             }
@@ -97,9 +103,18 @@ fn dump_zone_plans() {
                 let cut = z.marks.get(k).and_then(|mk| mk.get(i)).is_some_and(|&x| x > CUT);
                 let len = (seg[1].x - seg[0].x).hypot(seg[1].y - seg[0].y);
                 if cut { cut_len += len } else { air_len += len }
+                row[usize::from(!cut)] += len;
                 moves.push(mv("feed", (seg[0], 0.0), (seg[1], 0.0), cut, "pass"));
             }
+            per.push(row);
         }
+        case["walk_stats"] = json!(per);
+        case["walks"] = json!(z.walks.iter().map(|w| w.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>()).collect::<Vec<_>>());
+        case["links"] = json!(z.walks.iter().enumerate().map(|(k, _)| match (z.joins.get(k), k.checked_sub(1).and_then(|j| z.walks[j].last())) {
+            (Some(Some(ret)), Some(from)) => legs(*from, ret).iter().flat_map(|l| [[l.0.x, l.0.y], [l.1.x, l.1.y]]).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        }).collect::<Vec<_>>());
+        case["left"] = json!(z.left.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>());
         if let Some(&e) = z.walks.last().and_then(|w| w.last()) {
             moves.push(mv("rapid", (e, 0.0), (e, CLEAR), false, "exit"));
         }
@@ -129,7 +144,7 @@ fn dump_zone_plans() {
         cases.push(case);
     }
     let out = std::env::var("CAMCRAFT_ZONES_JSON").unwrap_or_else(|_| "/tmp/air-algo/zones.json".into());
-    let doc = json!({"cases": cases, "tool_r": a.r, "top_z": TOP, "subtitle": "CamCraft zone plan (adaptive::zones), read on the planner stock"});
+    let doc = json!({"cases": cases, "tool_r": a.r, "top_z": TOP, "load": load, "subtitle": format!("CamCraft zone plan (adaptive::zones), load {load:.3}, read on the planner stock")});
     if let Err(e) = std::fs::write(&out, doc.to_string()) {
         panic!("write {out}: {e}");
     }

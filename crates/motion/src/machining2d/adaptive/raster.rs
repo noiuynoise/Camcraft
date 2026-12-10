@@ -226,6 +226,12 @@ impl Raster {
         self.cells.len() != other.cells.len() || self.cells.iter().zip(&other.cells).any(|(&a, &b)| a && !b)
     }
 
+    /// The centres of the material cells standing (a test's picture).
+    #[cfg(test)]
+    pub(super) fn standing_at(&self) -> Vec<Point2> {
+        self.cells.iter().enumerate().filter(|c| *c.1).map(|c| self.center(c.0)).collect()
+    }
+
     /// Material cells standing (the progress yardstick of a round).
     pub(super) fn standing(&self) -> usize {
         self.cells.iter().filter(|&&c| c).count()

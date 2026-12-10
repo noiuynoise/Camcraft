@@ -90,14 +90,24 @@ reading. Making it opt-in under Outside keeps the default output unchanged
     straight lead-in from the open side. Every other pass is reached by a
     floor link (a microlift return), so there are no retract hops. Links
     ride in the joins, not in the walks.
+  - A link is the old return law twice: climbing along the last pass's
+    air tail and landing down the next pass's lead, and climbing straight
+    up and landing down the chord. The shorter of the two legal returns
+    is taken. A one-way climb pass on an L-shaped front (the corner
+    notch) otherwise runs on past both ends and back; at the default load
+    that alone put the notch over the non-cut gate (1.62 against 1.46).
+    Dropped: changing the order inside `LinkLaw::find` (the old planner's
+    output would change).
   - A walk rides a wall on the free centres' own chords; it takes a
     walked vertex that stands a rounding off one of its chords; a chord
     that still crosses a walk is dropped and the walk goes on as a new
     run past it. A morph turn between two rings that leaves the legal
     centres is not taken. A run no floor link reaches is left standing,
     with a note, for later passes; the rest gate reads what stays (the
-    narrow mouth at load 0.5 leaves one such run; the strict reading,
-    refusing the plan there, is open to the lead).
+    narrow mouth at load 0.5 and the corner notch at the default load
+    each leave one such run). The lead chose this lenient reading;
+    dropped: refusing the plan there (it refuses the narrow mouth at 0.5
+    and the default-load slot, bay and plunge).
   - Dropped: the prototype's grid and its Dijkstra links (the planner's
     raster and `route` are used); its trochoidal loops in a neck (v1
     clears a neck with the same load-held passes, or refuses); the
@@ -130,10 +140,8 @@ reading. Making it opt-in under Outside keeps the default output unchanged
 - "Do not touch" together with Outside (notes only);
 - the Trochoidal retry fallback;
 - the heavy and light lanes on the merged head;
-- Spiral at the default load (0.146) on the corner notch (non-cut 1.62
-  of the cut), the 30 deg edge (2.4 % left, non-cut 1.59) and the narrow
-  mouth (the neck stalls): these keep the ring fallback by name. The
-  slot, the bay and the boss plan from the air at that load.
+- Spiral at the default load (0.146) on the 30 deg edge and on the
+  narrow mouth: these keep the ring fallback by name (see below).
 
 **Pinned** (`adaptive/air_zones_tests.rs`: a 70 x 70 stock, tool Ø 10, a
 load of 0.5): the slot that ends on the stock edge, the open bay, the
@@ -143,12 +151,36 @@ is refused. Measured:
 
 | Fixture | Worst load | Left | Non-cut / cut | Air share |
 |---|---|---|---|---|
-| Slot (A), bay (B) | 0.491 | 0.00 % | 1.32 | 0.094 |
-| Corner notch (C) | 0.522 | 0.00 % | 1.49 | 0.164 |
-| 30° edge (D) | 0.522 | 0.00 % | 1.38 | 0.200 |
-| Narrow mouth (E) | 0.522 | 0.23 % | 1.43 | 0.264 |
+| Slot (A), bay (B) | 0.491 | 0.00 % | 1.16 | 0.094 |
+| Corner notch (C) | 0.522 | 0.00 % | 1.24 | 0.164 |
+| 30° edge (D) | 0.522 | 0.00 % | 0.97 | 0.200 |
+| Narrow mouth (E) | 0.522 | 0.23 % | 1.18 | 0.264 |
 | Boss (G) | 0.509 | 0.00 % | 0.12 | 0.085 |
 
+At the default load (0.146; the load gate is 0.154):
+
+| Fixture | Worst load | Left | Non-cut / cut | Air share |
+|---|---|---|---|---|
+| Slot (A), bay (B) | 0.151 | 0.94 % | 1.00 | 0.058 |
+| Corner notch (C), pinned | 0.151 | 1.06 % | 1.46 | 0.198 |
+| 30° edge (D) | 0.154 | 2.38 % | 0.97 | 0.178 |
+| Narrow mouth (E) | refused | | | |
+| Boss (G) | 0.154 | 0.00 % | 0.24 | 0.151 |
+
+Two keep the ring fallback at that load, each pinned by name:
+- The 30° edge (D) leaves its slot's two square end corners: 2.38 % of
+  the stock against the 2 % rest gate. The last pass into a square
+  corner engages near 90° (a load near 0.5) at every fillet and every
+  depth. The planner holds those spots, so it never overloads them. A
+  clean-up pass held on the oracle meets the same corner. Clearing it
+  needs a load over the user's, or a finishing pass.
+- The narrow mouth (E) cuts nothing in its neck. It is not a refused
+  link. A 10 mm tool in the 12 wide neck has a 2 mm band of centres and
+  rides a concave front about 6 mm in radius. The oracle reads 0.26 to
+  0.28 there at the depth floor (0.04 r), and still 0.17 to 0.20 at a
+  floor of 0.01 r (tried and dropped). The rim read 1.5 cells past the
+  tool keeps it over 0.154. The spots held (0.3 r) close the band, so
+  the bay has 1.3 mm of open side and is refused by name.
 `air_zones_dump` (ignored) writes each plan as JSON for the prototype's
 renderer.
 
@@ -164,5 +196,5 @@ the open edge, so it keeps its bores and a note.
   keeps the kernel modules and their tests. The Spiral zone plan moves
   into `crates/pathkernel` as it is; its two traits are then implemented
   by the kernel's stock and link law.
-- Trochoidal loops in a Spiral neck, and the default-load fallbacks
+- Trochoidal loops in a Spiral neck, and the two default-load fallbacks
   above, are each about one worker session.

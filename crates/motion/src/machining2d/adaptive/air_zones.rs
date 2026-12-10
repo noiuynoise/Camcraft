@@ -74,15 +74,29 @@ impl FloorRouter<Stock> for Links<'_> {
         }
         let law = LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit };
         let p = Piece { pts: pass.to_vec(), lead: lead.to_vec(), tail: Vec::new(), fine: None };
+        let wide = std::cell::OnceCell::new();
         // The routed return's cells keep a margin of grid cells off the
         // walls (the cells are read off a stock with the walls widened),
         // so they are legal centres exactly; its legs are proved on the
         // stock itself.
-        let ret = law.find(from, tail, &p, None).or_else(|| {
-            let mut wide = s.ras.clone();
-            wide.close(&self.band);
-            law.find(from, tail, &p, Some(&free_map(&wide)))
-        })?;
+        let find = |tail: &[Point2], p: &Piece| {
+            law.find(from, tail, p, None).or_else(|| {
+                let map = wide.get_or_init(|| {
+                    let mut w = s.ras.clone();
+                    w.close(&self.band);
+                    free_map(&w)
+                });
+                law.find(from, tail, p, Some(map))
+            })
+        };
+        let along = find(tail, &p);
+        // Straight up and down the chord, when the lead and tail turn
+        // away from the way back: the shorter of the two is taken.
+        let straight = Piece { lead: Vec::new(), ..p.clone() };
+        let ret = match (along, find(&[], &straight)) {
+            (Some(a), Some(b)) => if span(from, &b) < span(from, &a) { b } else { a },
+            (a, b) => a.or(b)?,
+        };
         self.legs.push(legs(from, &ret));
         Some(ret)
     }
@@ -99,6 +113,11 @@ impl FloorRouter<Stock> for Links<'_> {
     fn keep(&mut self, walk: &[Point2]) {
         self.kept.add(walk);
     }
+}
+
+/// The XY length of the return from `a`.
+fn span(a: Point2, ret: &Return) -> f64 {
+    legs(a, ret).iter().map(|l| (l.1.x - l.0.x).hypot(l.1.y - l.0.y)).sum()
 }
 
 /// A zone plan with the readings the gates take.
@@ -124,6 +143,9 @@ pub(crate) struct AirZones {
     /// them (a test's: they agree when nothing unposted was walked).
     #[cfg(test)]
     pub stocks: [(f64, usize); 2],
+    /// The cells a fresh stock leaves standing (the dump's).
+    #[cfg(test)]
+    pub left: Vec<Point2>,
 }
 
 impl AirZones {
@@ -201,5 +223,6 @@ pub(super) fn air_zones_with(area: &Region, stock: &Region, ask: &Ask, #[cfg(tes
     let stocks = [(plan.worst.0, st.ras.standing()), (replayed, re.ras.standing())];
     Ok(AirZones { walks: plan.walks, joins: plan.joins, notes: plan.notes, spot: plan.spot, worst, rest, travel, #[cfg(test)]
         marks, #[cfg(test)]
-        stocks, map })
+        stocks, #[cfg(test)]
+        left: re.ras.standing_at(), map })
 }
