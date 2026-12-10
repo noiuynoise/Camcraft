@@ -65,11 +65,10 @@ fn outside(reg: &Region, pts: &[Point2]) -> f64 {
 /// The zone plan of fixture `tag` (its first letter), held to the
 /// pocket's gates and the keep law: every walk and every link leg in the
 /// legal centres (out of the keep grown by the tool), the descent in the
-/// air clear of the stock; `unlinked`: the runs no floor link reached,
-/// left standing for later passes (pinned, so the count cannot grow
-/// unseen).
-fn gated_with(tag: &str, unlinked: usize) -> AirZones {
-    gated_at(tag, LOAD, unlinked)
+/// air clear of the stock; every run reached by a floor link (none left
+/// standing for later passes).
+fn gated(tag: &str) -> AirZones {
+    gated_at(tag, LOAD)
 }
 
 /// The plan of fixture `tag` at `load`.
@@ -79,8 +78,8 @@ fn planned(tag: &str, load: f64) -> (&'static str, Region, Result<AirZones, Stri
     (name, stock, z)
 }
 
-/// [`gated_with`] at `load`.
-fn gated_at(tag: &str, load: f64, unlinked: usize) -> AirZones {
+/// [`gated`] at `load`.
+fn gated_at(tag: &str, load: f64) -> AirZones {
     let (name, stock, z) = planned(tag, load);
     let a = ask_at(load);
     let z = match z {
@@ -92,8 +91,7 @@ fn gated_at(tag: &str, load: f64, unlinked: usize) -> AirZones {
     assert_eq!(first_crossing(&z.walks), None, "{name}: a crossing");
     assert_eq!(over_budget(&z.travel, 1), None, "{name}: {:?}", z.travel);
     assert_eq!(z.hops(), 0, "{name}: hops");
-    let left = if unlinked == 0 { None } else { Some(format!("{unlinked} runs no floor link reaches are left standing")) };
-    assert_eq!(z.notes.iter().find(|n| n.contains("left standing")).cloned(), left, "{name}: {:?}", z.notes);
+    assert!(!z.notes.iter().any(|n| n.contains("left standing")), "{name}: {:?}", z.notes);
     for w in &z.walks {
         assert!(outside(&z.map.legal, w) <= 1e-6, "{name}: a walk leaves the legal centres");
         for &p in w {
@@ -110,11 +108,6 @@ fn gated_at(tag: &str, load: f64, unlinked: usize) -> AirZones {
     assert!(!stock.contains(s) && boundary_dist(&stock, s) >= R + a.helix_r + a.gap, "{name}: the descent at {s:?} is not in the air");
     assert_eq!(z.walks.first().and_then(|w| w.first()).copied(), Some(Point2::new(s.x - a.helix_r, s.y)), "{name}: the first walk leaves the helix");
     z
-}
-
-/// [`gated_with`], every run reached.
-fn gated(tag: &str) -> AirZones {
-    gated_with(tag, 0)
 }
 
 /// Pin of the share of the walks that cuts nothing (ours, measured).
@@ -145,7 +138,15 @@ fn a_corner_notch_open_on_two_edges() {
 /// that is shorter than along the pass's air (the non-cut gate holds).
 #[test]
 fn a_corner_notch_at_the_default_load() {
-    air_share_is(&gated_at("C", DEFAULT_OPTIMAL_LOAD, 1), 0.198);
+    air_share_is(&gated_at("C", DEFAULT_OPTIMAL_LOAD), 0.199);
+}
+
+/// At the default load the 16 wide slot's end corners are cleared by
+/// passes a few hundredths of a millimetre deep into the concave front
+/// the bigger fillets leave (the rest gate holds).
+#[test]
+fn the_30_degree_slot_at_the_default_load() {
+    air_share_is(&gated_at("D", DEFAULT_OPTIMAL_LOAD), 0.179);
 }
 
 #[test]
@@ -155,10 +156,8 @@ fn a_slot_whose_stock_edge_runs_at_30_degrees() {
 
 #[test]
 fn a_narrow_mouth_to_a_bay_clears_the_neck_then_the_bay() {
-    // One run at the neck's end has no floor link; the bay's passes take
-    // its material after.
-    let z = gated_with("E", 1);
-    air_share_is(&z, 0.264);
+    let z = gated("E");
+    air_share_is(&z, 0.258);
     assert!(z.notes.iter().any(|n| n.starts_with("trochoidal zone")), "{:?}", z.notes);
 }
 
@@ -184,21 +183,6 @@ fn a_run_no_link_reaches_leaves_its_material_for_the_passes_after_it() {
     assert_eq!(standing, fresh, "the plan's stock walked a run it did not post");
     assert_eq!(planned.to_bits(), replayed.to_bits(), "the plan read {planned}, a fresh stock {replayed}");
     assert!(z.worst.0 <= a.limit && z.rest <= HSM_REST_MAX, "load {:.3}, rest {:.4}", z.worst.0, z.rest);
-}
-
-/// At the default load the 16 wide slot's end corners stand: the last
-/// pass into a square corner engages near 90 deg, over the load, so its
-/// spots are held and the crumbs are over the rest gate (the pocket keeps
-/// its old plan by name). Pinned so a change that clears them is seen.
-#[test]
-fn the_30_degree_slot_at_the_default_load_leaves_its_end_corners() {
-    let (name, _, z) = planned("D", DEFAULT_OPTIMAL_LOAD);
-    let z = match z {
-        Ok(z) => z,
-        Err(e) => panic!("{name}: {e}"),
-    };
-    assert!(z.rest > HSM_REST_MAX, "{name}: rest {:.4}", z.rest);
-    assert!(z.left.iter().all(|p| p.x < 7.5 && p.y.abs() > 1.0), "{name}: material left off the slot's end corners");
 }
 
 /// At the default load the 12 wide neck stalls: a pass into its concave

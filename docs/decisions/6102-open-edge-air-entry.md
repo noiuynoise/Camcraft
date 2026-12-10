@@ -83,7 +83,7 @@ reading. Making it opt-in under Outside keeps the default output unchanged
     the standing material grown by r less the pass depth), opened by a
     staged fillet (1.5 r down to none). It is walked on a copy of the
     planner's raster first; over the load its depth shrinks (x 0.7, down
-    to 0.04 r) and it is tried again. Where no depth holds, the tool is
+    to 0.01 r) and it is tried again. Where no depth holds, the tool is
     held off the spot (a corner crumb is left, never overloaded); a
     held spot belongs to its zone.
   - One descent a level, in the air nearest the first pass, with a
@@ -103,9 +103,8 @@ reading. Making it opt-in under Outside keeps the default output unchanged
     that still crosses a walk is dropped and the walk goes on as a new
     run past it. A morph turn between two rings that leaves the legal
     centres is not taken. A run no floor link reaches is left standing,
-    with a note, for later passes; the rest gate reads what stays (the
-    narrow mouth at load 0.5 and the corner notch at the default load
-    each leave one such run). The lead chose this lenient reading;
+    with a note, for later passes; the rest gate reads what stays (no
+    fixture leaves one now). The lead chose this lenient reading;
     dropped: refusing the plan there (it refuses the narrow mouth at 0.5
     and the default-load slot, bay and plunge).
   - Dropped: the prototype's grid and its Dijkstra links (the planner's
@@ -140,8 +139,8 @@ reading. Making it opt-in under Outside keeps the default output unchanged
 - "Do not touch" together with Outside (notes only);
 - the Trochoidal retry fallback;
 - the heavy and light lanes on the merged head;
-- Spiral at the default load (0.146) on the 30 deg edge and on the
-  narrow mouth: these keep the ring fallback by name (see below).
+- Spiral at the default load (0.146) on the narrow mouth: it keeps the
+  ring fallback by name (see below).
 
 **Pinned** (`adaptive/air_zones_tests.rs`: a 70 x 70 stock, tool Ø 10, a
 load of 0.5): the slot that ends on the stock edge, the open bay, the
@@ -154,33 +153,35 @@ is refused. Measured:
 | Slot (A), bay (B) | 0.491 | 0.00 % | 1.16 | 0.094 |
 | Corner notch (C) | 0.522 | 0.00 % | 1.24 | 0.164 |
 | 30° edge (D) | 0.522 | 0.00 % | 0.97 | 0.200 |
-| Narrow mouth (E) | 0.522 | 0.23 % | 1.18 | 0.264 |
+| Narrow mouth (E) | 0.522 | 0.23 % | 1.17 | 0.258 |
 | Boss (G) | 0.509 | 0.00 % | 0.12 | 0.085 |
 
 At the default load (0.146; the load gate is 0.154):
 
 | Fixture | Worst load | Left | Non-cut / cut | Air share |
 |---|---|---|---|---|
-| Slot (A), bay (B) | 0.151 | 0.94 % | 1.00 | 0.058 |
-| Corner notch (C), pinned | 0.151 | 1.06 % | 1.46 | 0.198 |
-| 30° edge (D) | 0.154 | 2.38 % | 0.97 | 0.178 |
-| Narrow mouth (E) | refused | | | |
+| Slot (A), bay (B) | 0.151 | 0.73 % | 1.02 | 0.060 |
+| Corner notch (C), pinned | 0.151 | 0.82 % | 1.45 | 0.199 |
+| 30° edge (D), pinned | 0.154 | 1.84 % | 0.97 | 0.179 |
+| Narrow mouth (E) | refused, pinned | | | |
 | Boss (G) | 0.154 | 0.00 % | 0.24 | 0.151 |
 
-Two keep the ring fallback at that load, each pinned by name:
-- The 30° edge (D) leaves its slot's two square end corners: 2.38 % of
-  the stock against the 2 % rest gate. The last pass into a square
-  corner engages near 90° (a load near 0.5) at every fillet and every
-  depth. The planner holds those spots, so it never overloads them. A
-  clean-up pass held on the oracle meets the same corner. Clearing it
-  needs a load over the user's, or a finishing pass.
-- The narrow mouth (E) cuts nothing in its neck. It is not a refused
-  link. A 10 mm tool in the 12 wide neck has a 2 mm band of centres and
-  rides a concave front about 6 mm in radius. The oracle reads 0.26 to
-  0.28 there at the depth floor (0.04 r), and still 0.17 to 0.20 at a
-  floor of 0.01 r (tried and dropped). The rim read 1.5 cells past the
-  tool keeps it over 0.154. The spots held (0.3 r) close the band, so
-  the bay has 1.3 mm of open side and is refused by name.
+- The 30° edge (D) left its slot's square end corners (2.38 %) with a
+  depth floor of 0.04 r: at 0.35 r and under, a pass into the concave
+  front that the 0.5 r fillet leaves reads 0.19 at 0.2 mm deep. A floor
+  of 0.01 r (0.05 mm) clears them to 1.84 %, and it leaves every
+  load-0.5 plan but the narrow mouth's as it was. Dropped: two more
+  fillet rungs (0.35 r, 0.25 r). They give 1.27 %, but they change every
+  load-0.5 plan and raise its non-cut (the slot's 1.16 -> 1.30).
+- The narrow mouth (E) keeps the ring fallback by name, because its
+  neck cuts nothing. It is not a refused link. A 10 mm tool in the
+  12 wide neck has a 2 mm band of centres and rides a concave front
+  about 6 mm round. At the mouth the oracle reads 0.26 to 0.28 at a
+  0.2 mm depth, and still 0.17 to 0.20 at the 0.05 mm floor. The rim,
+  read 1.5 cells past the tool, keeps it over 0.154. The spots held
+  (0.3 r) close the band, so the bay has 1.3 mm of open side and is
+  refused by name. Trochoidal loops in the neck are the fix (stage 3).
+
 `air_zones_dump` (ignored) writes each plan as JSON for the prototype's
 renderer.
 

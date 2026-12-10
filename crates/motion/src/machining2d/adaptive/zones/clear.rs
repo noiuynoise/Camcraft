@@ -19,8 +19,10 @@ use super::{Ask, FloorRouter, LoadOracle, Map, ZoneError, entry, refuse};
 const FILLETS: [f64; 5] = [1.5, 1.0, 0.5, 0.15, 0.0];
 /// A depth over the load is tried again this much smaller ...
 const SHRINK: f64 = 0.7;
-/// ... down to this share of the tool radius.
-const MIN_DEPTH_PER_R: f64 = 0.04;
+/// ... down to this share of the tool radius (at a low load a pass into
+/// the concave front a bigger fillet left holds only a few hundredths of
+/// a millimetre deep).
+const MIN_DEPTH_PER_R: f64 = 0.01;
 /// A pass's ends stand this far (mm) past the tool radius off the
 /// standing material: its rim reads none there.
 const NEAR: f64 = 0.3;

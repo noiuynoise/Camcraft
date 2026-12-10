@@ -1,7 +1,8 @@
 //! Pins of the zone plan from the air (#5568, #6102): a 70 x 70 stock
 //! centred on the origin, R = 5, two levels, the default load. The slot
-//! that ends on the stock edge and the open bay are planned by zones from
-//! one descent in the air a level, with a helix or a plunge; a closed
+//! that ends on the stock edge, the open bay, the corner notch and a slot
+//! out of an oblique edge are planned by zones from one descent in the
+//! air a level, with a helix or a plunge; a closed
 //! pocket, a narrow mouth and a ramp entry keep a named fallback; Auto
 //! and the closed pocket are unchanged to the byte. Ours.
 
@@ -158,6 +159,29 @@ fn the_open_bay_is_planned_from_the_air() {
     let t = cut(&bay(), PassStart::Outside, Some(stock()), &p);
     air_entered(&t);
     never_in_the_part(&t, &bay(), &open_of(&bay(), &p));
+}
+
+/// The corner notch open on two edges is planned from the air at the
+/// default load (its returns take the chord where that is shorter).
+#[test]
+fn a_corner_notch_is_planned_from_the_air() {
+    let p = params(Entry3D::Helix);
+    let notch = rect(10.0, 10.0, 35.0, 35.0);
+    let t = cut(&notch, PassStart::Outside, Some(stock()), &p);
+    air_entered(&t);
+    never_in_the_part(&t, &notch, &open_of(&notch, &p));
+}
+
+/// A 16 wide slot out of a stock edge at 30 deg is planned from the air
+/// at the default load, its square end corners cleared.
+#[test]
+fn a_slot_out_of_an_oblique_edge_is_planned_from_the_air() {
+    let k = 30f64.to_radians().tan();
+    let Ok(l) = Loop::new(vec![Point2::new(-35.0, -35.0), Point2::new(35.0 - 35.0 * k, -35.0), Point2::new(35.0 + 35.0 * k, 35.0), Point2::new(-35.0, 35.0)]) else { panic!("loop") };
+    let Ok(oblique) = Region::new(vec![l]) else { panic!("region") };
+    let t = cut(&rect(0.0, -8.0, 42.0, 8.0), PassStart::Outside, Some(oblique), &params(Entry3D::Helix));
+    assert!(t.notes.iter().any(|n| n.starts_with(AIR_SEEDED)), "{:?}", t.notes);
+    assert!(!t.notes.iter().any(|n| n.contains(RINGS_FALLBACK) || n.contains("bore helix")), "{:?}", t.notes);
 }
 
 /// Auto on the open bay is as it was, with a stock or without.
