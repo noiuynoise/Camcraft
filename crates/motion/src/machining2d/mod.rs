@@ -75,6 +75,7 @@ mod contour_entry;
 mod contour_link;
 mod contour_params;
 mod contour_peck;
+mod contour_ring_link;
 mod contour_run_pick;
 mod contour_run_side;
 mod contour_run_stock;
@@ -124,6 +125,8 @@ mod pocket;
 mod pocket_over;
 mod pocket_plan;
 mod pocket_emit;
+mod offset_picks;
+mod pocket_seat;
 mod pocket_zigzag;
 mod pocket_hsm;
 mod pocket_hsm_start;
@@ -161,6 +164,8 @@ mod trace_avoid;
 mod trace_picks;
 mod slot_ends;
 mod slot_lap;
+mod slot_along;
+mod slot_path;
 mod slot_picks;
 mod slot_room;
 mod slot_predrilled;
@@ -208,7 +213,7 @@ pub use chamfer_open::{chamfer_open_runs, chamfer_open_runs_on_edges, chamfer_op
 pub use chamfer_ride::{ride_loops as chamfer_ride_loops, wall_lean as chamfer_wall_lean};
 pub use circular::{circular, CircularParams};
 pub use contour::{contour, contour_on_bodies, contour_on_part, contour_on_picked, ContourParams, Lead, Side};
-pub use contour_params::tab_depth_refusal;
+pub use contour_params::{stock_to_leave_refusal, tab_depth_refusal, MAX_STOCK_TO_LEAVE_MM};
 pub use contour_avoid::{contour_avoid, contour_on_bodies_avoid, contour_on_part_avoid, contour_on_picked_avoid};
 pub use contour_avoid_open::{
     contour_along_chain_avoid, contour_along_sided_chain_avoid, contour_open_run_avoid, contour_open_run_sided_avoid,
@@ -264,6 +269,7 @@ pub use pocket_avoid::{
     pocket_avoid, pocket_avoid_entered_started, pocket_avoid_entered_with_relief, pocket_avoid_started,
     pocket_avoid_started_on, pocket_avoid_with_relief,
 };
+pub use offset_picks::{OFFSET_PICK_Z_UNREAD, offset_picked_on};
 pub use predrilled::PreHole;
 pub(crate) use predrilled::reseat as reseat_on_hole;
 pub use rest2d::{
@@ -287,7 +293,10 @@ pub use slot_ends::extended_ends as slot_extended_ends;
 pub use slot_picks::picked_ends as slot_picked_ends;
 pub use slot_picks::trochoidal_slot_starts_at_a;
 pub use slot_room::{SlotBound, SlotFit, FIT_TOL as SLOT_FIT_TOL};
+pub use slot_along::slot_along;
+pub use slot_path::{CenterPath, CenterPiece, JOIN_TOL as SLOT_PATH_JOIN_TOL, PATH_SAG as SLOT_PATH_SAG};
 pub use slot_round::{round_floor_refusal, slot_round, FLOOR_TOL as SLOT_FLOOR_TOL};
+pub use tab_bridge::TABS_HELD_NOTE;
 pub use undercut::{undercut, undercut_band, undercut_station, undercut_with_entry_neck, UndercutParams, MAX_BULGE as UNDERCUT_MAX_BULGE};
 pub use vcarve::{v_carve, VCarveParams};
 pub use unreached::{unreached_corner_note, unreached_corners, unreached_note, unreached_pieces};

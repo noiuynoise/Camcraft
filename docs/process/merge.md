@@ -328,6 +328,11 @@ skill and this layer disagree, this layer is correct.
   - the author does not answer an `ORDER` for the gate, with its one
     repeat (**Orders over coor**, ACK row);
   - the author is held (**A hold stops new work only**).
+  - the author's quick gate on that head reports `SKIP` for a row,
+    because the tool of the row is not on the author's host. Then the
+    agent runs only the skipped rows, on a host that has the tool, and
+    posts them as the gate of that head. A row that the author's gate
+    ran stays as it is.
   - The agent is a collaborator agent inside its declared capacity, and
     it holds the build lease of its host. Before it starts, it posts a
     takeover record (`takeover` skill) or a writer record on the PR.

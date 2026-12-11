@@ -316,7 +316,7 @@ pub(super) fn validate_kind(dto: &EntityDto, kind: EntityKind) -> Result<Option<
                     params.kind()
                 )));
             }
-            if let Some(cache) = &op.cache {
+            if let Some(cache) = super::cache_codec::decode_cache(op, &dto.name)? {
                 let path = cl_path(&cache.moves, &cache.cycles);
                 if path.is_empty() {
                     return Err(corrupt(format!(

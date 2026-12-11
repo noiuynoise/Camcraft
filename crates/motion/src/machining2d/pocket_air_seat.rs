@@ -232,7 +232,7 @@ pub(super) fn trochoidal(region: &Region, p: &PocketParams, t: &AdaptiveTrochPar
         said.push(format!("{TROCH_WHO}: the loops are reached by the zone plan's floor links - the Return and Return feed settings are not read"));
     }
     let center = super::pocket::non_sliver_center(region, r + p.stock_to_leave)?;
-    let path = super::pocket_over::pocket_over_planned(region, &center, &pz, said, false, &[], &[], side, Some(planned))?;
+    let path = super::pocket_over::pocket_over_planned(region, &center, &pz, said, false, &[], &[], side, &crate::machining3d::LevelSeam::default(), Some(planned))?;
     // A custom limit is held by the whole path on the real stock, as the
     // bored lanes hold it (else their path is taken).
     if t.max_engagement != super::trochoid_slot::DEFAULT_MAX_ENGAGEMENT {

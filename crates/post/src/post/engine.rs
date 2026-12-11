@@ -155,7 +155,8 @@ pub fn run_program_with(
     // #374: an inverted machine axis - the one place the stream is
     // mirrored into the controller's frame, or refused by name.
     let records = super::invert::apply(records, mch, &s)?;
-    let (records, trunnion) = super::trunnion_ik::apply(records, mch, &mut s)?; // #3590 non-RTCP AC
+    let (records, trunnion, came) = super::trunnion_ik::apply(records, mch, &mut s)?; // #3590 non-RTCP AC
+    let stream_record = |i: usize| came.get(i).copied().unwrap_or(i); // the pass drops, splits, adds: name the STREAM record
     // #3477: a section that opens upright after a tilted section, on a
     // script that does not declare the return - refused by name below.
     let upright = super::upright_after_tilt::refusal(&mut s, &records)?;
@@ -665,7 +666,7 @@ pub fn run_program_with(
         }
         let after = s.out_len()?;
         for line in before..after {
-            line_map.push(LineInfo { line, record: Some(i) });
+            line_map.push(LineInfo { line, record: Some(stream_record(i)) });
         }
         // A swallowed motion record writes nothing, and the trace
         // still shows it - the loss is the story.
@@ -674,7 +675,7 @@ pub fn run_program_with(
             if after == before {
                 label.push_str(" (no output)");
             }
-            blocks.push(TraceBlock { record: Some(i), label, first: before, last: after });
+            blocks.push(TraceBlock { record: Some(stream_record(i)), label, first: before, last: after });
         }
     }
 

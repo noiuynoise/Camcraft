@@ -107,7 +107,7 @@ fn spiral_from_air(region: &Region, p: &PocketParams, holes: &[PreHole], relief:
         said.push(AUTO_AIR_HOLES.to_owned());
     }
     let plan = plan_corner_reliefs(region, &center, off, relief)?;
-    let path = super::pocket_over::pocket_over_planned(region, &center, p, said, false, &[], &plan.reliefs, outside, Some(planned))?;
+    let path = super::pocket_over::pocket_over_planned(region, &center, p, said, false, &[], &plan.reliefs, outside, &crate::machining3d::LevelSeam::default(), Some(planned))?;
     Ok(Ok(path))
 }
 

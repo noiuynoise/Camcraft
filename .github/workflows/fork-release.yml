@@ -1,0 +1,116 @@
+# Fork-only release (noiuynoise/Camcraft): builds Ubuntu 22.04 x86_64 only
+# (tar.gz, deb, rpm, AppImage) and publishes a GitHub release.
+#
+# Lives in its own file so merges from upstream never conflict with it.
+# Upstream's release.yml stays byte-for-byte as upstream has it; disable the
+# "Release" workflow in this repo's Actions tab so a tag does not run both.
+#
+# Two ways to run it:
+# - Push a vX.Y.Z tag: a normal release. The tag must match the version in
+#   Cargo.toml and RELEASE_NOTES.md's first section must name it, exactly as
+#   upstream's publish step checks.
+# - "Run workflow" on any branch: a test build, published as pre-release
+#   build-<run number> with one asset, camcraft-<version>.<run number>-linux-x86_64.AppImage,
+#   so ~/tools/camcraft-fork picks it up as the newest build. Only the newest
+#   KEEP_TEST_BUILDS test builds are kept.
+name: Fork Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+env:
+  KEEP_TEST_BUILDS: 10
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    uses: ./.github/workflows/build-linux.yml
+
+  publish:
+    needs: [linux]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Version check and release page body
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULT_LINUX: ${{ needs.linux.result }}
+        run: '& ./.github/scripts/release-publish-prep.ps1'
+      - name: Drop notices for platforms this fork does not build
+        # Upstream's prep script names every platform that did not succeed;
+        # only Linux runs here, so keep just its notice.
+        run: |
+          sed -i -E '/^> Not in this release: (Windows|macOS|Arch|Snap|Flatpak)/d' dist/release-body.md
+      - name: Check assets and generate SHA256SUMS.txt
+        shell: bash
+        run: bash .github/scripts/release-checksums.sh
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+            dist/SHA256SUMS.txt
+          body_path: dist/release-body.md
+          fail_on_unmatched_files: false
+
+  test-build:
+    needs: [linux]
+    if: ${{ !cancelled() && needs.linux.result == 'success' && !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.run_number }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: dist
+      - name: Name the AppImage after this run
+        id: name
+        run: |
+          set -euo pipefail
+          src=$(ls dist/camcraft-*-linux-x86_64.AppImage)
+          ver=$(basename "$src" | sed -E 's/^camcraft-(.*)-linux-x86_64\.AppImage$/\1/')
+          build="$ver.$RUN"
+          mkdir out
+          cp "$src" "out/camcraft-$build-linux-x86_64.AppImage"
+          (cd out && sha256sum -- * > SHA256SUMS.txt)
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+      - name: Publish test pre-release
+        env:
+          BUILD: ${{ steps.name.outputs.build }}
+        run: |
+          set -euo pipefail
+          short=${GITHUB_SHA::7}
+          gh release create "build-$RUN" out/* --prerelease --target "$GITHUB_SHA" \
+            --title "Test build $BUILD ($BRANCH @ $short)" \
+            --notes "Test build from branch \`$BRANCH\` at $GITHUB_SHA ([run]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)). Not a release."
+      - name: Delete old test builds
+        run: |
+          set -euo pipefail
+          gh release list --limit 200 --json tagName --jq '.[].tagName' \
+            | { grep -E '^build-[0-9]+$' || true; } | sort -t- -k2 -n -r \
+            | tail -n +$((KEEP_TEST_BUILDS + 1)) \
+            | xargs -r -n1 gh release delete --yes --cleanup-tag

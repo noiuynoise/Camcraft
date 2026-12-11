@@ -6,6 +6,7 @@ use crate::cl::{PathBuilder, Toolpath};
 use crate::geo2d::Region;
 use crate::geometry::Point3;
 
+use crate::machining3d::LevelSeam;
 use super::corner_relief::ResolvedRelief;
 use super::face::GenError;
 use super::arcs::ARC_FIT_TOL;
@@ -36,8 +37,9 @@ pub(super) fn pocket_over_with_relief(
     holes: &[PreHole],
     corner_reliefs: &[ResolvedRelief],
     side: &StartSide,
+    seam: &LevelSeam,
 ) -> Result<Toolpath, GenError> {
-    pocket_over_planned(region, center, p, notes, hold_crossings, holes, corner_reliefs, side, None)
+    pocket_over_planned(region, center, p, notes, hold_crossings, holes, corner_reliefs, side, seam, None)
 }
 
 /// [`pocket_over_with_relief`]; `pre`: an Adaptive plan made already,
@@ -53,6 +55,7 @@ pub(super) fn pocket_over_planned(
     holes: &[PreHole],
     corner_reliefs: &[ResolvedRelief],
     side: &StartSide,
+    seam: &LevelSeam,
     pre: Option<(super::pocket_hsm::Planned, Region)>,
 ) -> Result<Toolpath, GenError> {
     // Auto commits to a shape here, from the region's own outline - the
@@ -168,6 +171,7 @@ pub(super) fn pocket_over_planned(
                 _ => super::ring_links::for_side(side, strategy, p.tool_diameter * 0.5, None)?,
             },
             air,
+            seam: *seam,
         },
     )
 }
