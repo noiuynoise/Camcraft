@@ -99,6 +99,35 @@ Pass starts at Inside):
   too); a new `StartSide` field (53 constructors); loosening
   `air_side_of`'s gate for Auto (its pin says Auto reads no air side).
 
+**The verify region of a plan from the air** (found by the example
+catalog's `2d/adaptive-pocket`, a U pocket open on the stock edge):
+- 2D Adaptive is verified in Area mode, where law (b) reads every edge of
+  the operation's region as a wall, the open edge too. A zone plan
+  crosses that edge into the air past the stock, so each of its moves
+  within r of it was held as "cuts past the finish surface" (1796 moves on
+  the catalog case, under Auto and under Outside alike). The moves stood
+  3.502 mm off the part with 3.5 asked (r + leave); with no leave the
+  same moves were held. The stock to leave was not the cause.
+- Decided: a zone plan from the air comes with the air its moves sweep
+  past the stock (`pocket_air_seat::swept_air`: its open centre area
+  grown by r + leave, less the stock; `machining2d::WithAir`), and
+  `generate` hands law (b) the operation's region joined with that air.
+  Outside the stock the joined region opens the edge; inside it the
+  region is unchanged, so every wall in the stock stays a wall. The #1950
+  plan keeps to its centre area and widens nothing.
+- Pinned: the swept air has no area in the stock; the catalog pocket's
+  plan verifies clean with it under Auto and Outside (and the Trochoidal
+  plan, heavy lane), and is held against the bare region; a move pushed
+  into the side wall, the back wall or the wall end at the stock edge is
+  still a gouge with the air read (`app/tests/adaptive_air_verify.rs`).
+  With 0.5 mm to leave, every fixture's moves stay r + leave off the
+  part, less the offsets' 5 um chord tolerance that the old Auto plan
+  reads too; the 30° slot keeps the old Auto plan by name there.
+- Dropped: changing law (b) in `crates/sim` (an Area-mode edge on the
+  stock outline is not a wall), which would loosen it for every pocket
+  kind; holding the zone plan r off the open edge, which is no entry from
+  the air at all.
+
 **Safety rules held:**
 - Every descent disc is clear of the stock by `AIR_GAP` (5 um) at every
   level. The pins check it with the old `pocket_hsm::in_air` as an
@@ -219,7 +248,8 @@ Pass starts at Inside):
 - fixtures and clamps;
 - a part that reaches out of the stock (#4241);
 - the stock simulation of the post;
-- stock to leave above 0;
+- stock to leave above 0 beyond the pins above (the fixtures and the
+  catalog pocket at 0.5 mm);
 - "Do not touch" together with Outside (notes only);
 - the heavy and light lanes on the merged head;
 - Spiral at the default load (0.146) on the narrow mouth: it keeps the

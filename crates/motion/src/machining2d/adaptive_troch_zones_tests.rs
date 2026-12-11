@@ -227,7 +227,7 @@ fn auto_and_a_closed_pocket_under_outside_post_the_base_path_byte_for_byte() {
 fn op_auto(region: &Region, bottom: f64) -> Toolpath {
     let auto = StartSide::from(PassStart::Auto);
     match adaptive_op_trochoidal(region, &params(10.0, bottom), &AdaptiveTrochParams::default(), &auto, Some(&stock())) {
-        Ok(t) => t,
+        Ok((t, _)) => t,
         Err(e) => panic!("Auto: {e}"),
     }
 }

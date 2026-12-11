@@ -13,6 +13,7 @@ use crate::entry::Entry3D;
 use crate::geo2d::{Loop, Point2};
 use crate::load::DEFAULT_OPTIMAL_LOAD;
 use crate::machining2d::pocket_air_seat::AIR_SEEDED;
+use crate::machining2d::pocket_started_on;
 
 fn poly(p: &[(f64, f64)]) -> Region {
     let Ok(l) = Loop::new(p.iter().map(|&(x, y)| Point2::new(x, y)).collect()) else { panic!("loop") };
@@ -80,7 +81,7 @@ fn side(start: PassStart) -> StartSide {
 /// The operation's Spiral plan under Auto, with the stock outline.
 fn auto(region: &Region, stock: &Region) -> Toolpath {
     match adaptive_op_spiral(region, &params(), &[], &CornerRelief::default(), &side(PassStart::Auto), Some(stock)) {
-        Ok(t) => t,
+        Ok((t, _)) => t,
         Err(e) => panic!("Auto: {e}"),
     }
 }
@@ -179,8 +180,9 @@ fn every_other_start_is_the_plain_call() {
     };
     let band = StartSide { start: PassStart::Auto, stock: None, around_part: true };
     for (s, air) in [(side(PassStart::Inside), Some(&stock)), (band, Some(&stock)), (side(PassStart::Auto), None)] {
-        let Ok(t) = adaptive_op_spiral(&region, &p, &[], &CornerRelief::default(), &s, air) else { panic!("{s:?}") };
+        let Ok((t, swept)) = adaptive_op_spiral(&region, &p, &[], &CornerRelief::default(), &s, air) else { panic!("{s:?}") };
         assert_eq!(t, plain(&s), "{s:?}");
+        assert!(swept.is_none(), "{s:?}: no plan from the air, no swept air");
     }
 }
 
@@ -198,4 +200,75 @@ fn auto_readings() {
             println!("  {n}");
         }
     }
+}
+
+/// How far the offsets' chords stand inside a true arc (mm): the old
+/// Auto plan of the boss (G) reads the same 5 um at its corners.
+const OFFSET_CHORD: f64 = 0.005 + 1e-6;
+
+/// The least distance from the centre of a cutting move below `top` to
+/// `part` (negative inside it), and the move.
+fn clearance(t: &Toolpath, part: &Region, top: f64) -> (f64, usize) {
+    let mut worst = (f64::INFINITY, 0);
+    for (i, m) in t.moves.iter().enumerate() {
+        if m.kind == crate::cl::MoveKind::Rapid || m.from.z.max(m.to.z) >= top {
+            continue;
+        }
+        // Chords 0.1 um inside the arcs: no reading error to speak of.
+        for (a, b) in m.chords(1e-4) {
+            for k in 0..=8 {
+                let f = f64::from(k) / 8.0;
+                let q = Point2::new(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f);
+                let d = crate::machining2d::adaptive::boundary_dist(part, q);
+                let d = if part.contains(q) { -d } else { d };
+                if d < worst.0 {
+                    worst = (d, i);
+                }
+            }
+        }
+    }
+    worst
+}
+
+/// With 0.5 mm to leave, the open fixtures are still planned from the
+/// air under Auto, but for the 30 deg slot: its centres narrow to 5 mm
+/// and the plan from the air leaves most of its stock, so it keeps the
+/// old Auto plan by name. No move of any comes nearer the part (the
+/// stock less the area) than the tool radius and the leave, less the
+/// offsets' own chord tolerance ([`OFFSET_CHORD`]).
+#[test]
+fn at_a_leave_the_plan_from_the_air_keeps_off_the_part_grown_by_it() {
+    let p = PocketParams { stock_to_leave: 0.5, ..params() };
+    for tag in ['A', 'B', 'C', 'D', 'G'] {
+        let (region, stock) = fixture(tag);
+        let side = side(PassStart::Auto);
+        let Ok((t, air)) = adaptive_op_spiral(&region, &p, &[], &CornerRelief::default(), &side, Some(&stock)) else { panic!("{tag}") };
+        let kept = t.notes.first().is_some_and(|n| n.starts_with(&format!("adaptive: {AUTO_AIR_NOT_USED}")));
+        let aired = t.notes.iter().any(|n| n.contains(AUTO_FROM_AIR));
+        assert!(if tag == 'D' { kept && !aired } else { aired }, "{tag}: {:?}", t.notes);
+        let Ok(part) = stock.difference(&region) else { panic!("part") };
+        let (d, at) = clearance(&t, &part, p.top_z);
+        assert!(d >= 0.5 * p.tool_diameter + p.stock_to_leave - OFFSET_CHORD, "{tag}: move {at} stands {d:.6} mm off the part");
+        if let Some(air) = air {
+            let Ok(inside) = air.intersect(&stock) else { panic!("intersect") };
+            assert!(inside.area().abs() < 1e-6, "{tag}: swept air inside the stock");
+        }
+    }
+}
+
+/// The catalog's open U pocket (`examples/catalog/2d/adaptive-pocket`):
+/// a 6 mm tool, 0.5 mm to leave, Z12 to Z6.5. Auto plans it by zones from
+/// the air, its moves keep r + leave off the part, and it comes with the
+/// air it sweeps past the stock.
+#[test]
+fn the_catalog_u_pocket_keeps_off_the_part_grown_by_the_leave() {
+    let region = rect(-10.0, -10.0, 30.0, 10.0);
+    let stock = rect(-30.0, -20.0, 30.0, 20.0);
+    let Ok(part) = stock.difference(&region) else { panic!("part") };
+    let p = PocketParams { tool_diameter: 6.0, stock_to_leave: 0.5, top_z: 12.0, bottom_z: 6.5, stepdown: 3.0, clearance_z: 27.0, helix_radius: 1.0, ..params() };
+    let Ok((t, air)) = adaptive_op_spiral(&region, &p, &[], &CornerRelief::default(), &side(PassStart::Auto), Some(&stock)) else { panic!("plan") };
+    assert!(t.notes.iter().any(|n| n.starts_with(AUTO_AIR_SEEDED)), "{:?}", t.notes);
+    let (d, at) = clearance(&t, &part, p.top_z);
+    assert!(d >= 3.5 - OFFSET_CHORD, "move {at} stands {d:.6} mm off the part");
+    assert!(air.is_some(), "a zone plan comes with its swept air");
 }

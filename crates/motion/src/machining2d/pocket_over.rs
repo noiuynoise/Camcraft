@@ -58,6 +58,25 @@ pub(super) fn pocket_over_planned(
     seam: &LevelSeam,
     pre: Option<(super::pocket_hsm::Planned, Region)>,
 ) -> Result<Toolpath, GenError> {
+    pocket_over_opened(region, center, p, notes, hold_crossings, holes, corner_reliefs, side, seam, pre).map(|(path, _)| path)
+}
+
+/// [`pocket_over_planned`] with the open centre area of a zone plan from
+/// the air (`Some`), the area its moves keep to past the region's open
+/// edge; `None` for every other plan.
+#[allow(clippy::too_many_arguments)] // [`pocket_over_planned`]'s
+pub(super) fn pocket_over_opened(
+    region: &Region,
+    center: &Region,
+    p: &PocketParams,
+    notes: Vec<String>,
+    hold_crossings: bool,
+    holes: &[PreHole],
+    corner_reliefs: &[ResolvedRelief],
+    side: &StartSide,
+    seam: &LevelSeam,
+    pre: Option<(super::pocket_hsm::Planned, Region)>,
+) -> Result<(Toolpath, Option<Region>), GenError> {
     // Auto commits to a shape here, from the region's own outline - the
     // outermost loop (largest area; holes and islands never decide the
     // pocket's strategy). The panel quotes the same law on the same
@@ -111,6 +130,7 @@ pub(super) fn pocket_over_planned(
             (passes, s, None, Vec::new())
         }
     };
+    let opened = open.clone();
     let center = open.as_ref().unwrap_or(center);
     // #5671: the helix of an Adaptive entry leaves a ramp ring; its pitch
     // keeps the lap that cuts the ring inside the planner's own load cap.
@@ -174,4 +194,5 @@ pub(super) fn pocket_over_planned(
             seam: *seam,
         },
     )
+    .map(|path| (path, opened))
 }

@@ -9,7 +9,7 @@ use crate::machining3d::LevelSeam;
 use super::corner_relief::{CornerRelief, plan_corner_reliefs};
 use super::face::GenError;
 use super::pass_start::StartSide;
-use super::pocket::{PocketParams, non_sliver_center, pocket_over_with_relief};
+use super::pocket::{PocketParams, non_sliver_center};
 use super::predrilled::PreHole;
 
 /// [`super::pocket_started`] with the stock known: Inside and Outside walk
@@ -36,6 +36,30 @@ pub(super) fn pocket_seated_on(
     side: &StartSide,
     seam: &LevelSeam,
 ) -> Result<Toolpath, GenError> {
+    seated_opened(region, p, holes, relief, side, seam).map(|(path, _)| path)
+}
+
+/// [`pocket_started_on`] with the open centre area of a zone plan from
+/// the air (`pocket_over_opened`): `Some` only where the plan leaves the
+/// region past its open edge.
+pub(super) fn pocket_started_opened(
+    region: &Region,
+    p: &PocketParams,
+    holes: &[PreHole],
+    relief: &CornerRelief,
+    side: &StartSide,
+) -> Result<(Toolpath, Option<Region>), GenError> {
+    seated_opened(region, p, holes, relief, side, &LevelSeam::default())
+}
+
+fn seated_opened(
+    region: &Region,
+    p: &PocketParams,
+    holes: &[PreHole],
+    relief: &CornerRelief,
+    side: &StartSide,
+    seam: &LevelSeam,
+) -> Result<(Toolpath, Option<Region>), GenError> {
     p.validate()?;
     relief.validate()?;
     if region.is_empty() {
@@ -48,5 +72,5 @@ pub(super) fn pocket_seated_on(
         return Err(GenError::Invalid("pocket is narrower than the tool".into()));
     }
     let plan = plan_corner_reliefs(region, &center, off, relief)?;
-    pocket_over_with_relief(region, &center, p, Vec::new(), false, holes, &plan.reliefs, side, seam)
+    super::pocket_over::pocket_over_opened(region, &center, p, Vec::new(), false, holes, &plan.reliefs, side, seam, None)
 }

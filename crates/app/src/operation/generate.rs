@@ -1367,38 +1367,43 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             } else {
                 (Vec::new(), Vec::new())
             };
-            let adaptive = |pp: &PocketParams| match (rest, method, avoid_spec.as_ref()) {
-                (Some(r), _, _) => machining2d::rest_adaptive_previous(&region, pp, r, ahead_cols.as_ref()),
-                (None, machining2d::AdaptiveMethod::Spiral, Some(spec)) => {
-                    machining2d::adaptive_spiral_avoid_on(&region, pp, spec, corner_relief, &side)
-                }
-                (None, machining2d::AdaptiveMethod::Spiral, None) => {
-                    machining2d::adaptive_op_spiral(&region, pp, &holes, corner_relief, &side, air_stock.as_ref())
-                }
-                // #1733: the loops are arcs already; the option is
-                // refused by name, never ignored (`sane` says it first).
-                (None, machining2d::AdaptiveMethod::Trochoidal, _) if *blend_turns => Err(GenError::Invalid(
-                    "arc turns at corners are not available with the Trochoidal method".into(),
-                )),
-                // #6102: Outside enters an open edge from the air; the
-                // keep-out planner keeps its bores and says so.
-                (None, machining2d::AdaptiveMethod::Trochoidal, Some(spec)) => {
-                    machining2d::adaptive_trochoidal_avoid(&region, pp, troch, spec).map(|mut t| {
-                        if *pass_start == machining2d::PassStart::Outside {
-                            t.notes.push(machining2d::TROCHOIDAL_AVOID_OUTSIDE_NOTE.to_owned());
-                        }
-                        t
-                    })
-                }
-                (None, machining2d::AdaptiveMethod::Trochoidal, None) => {
-                    machining2d::adaptive_op_trochoidal(&region, pp, troch, &side, air_stock.as_ref())
+            // #6102: a zone plan from the air comes with the air its moves
+            // sweep past the stock (`WithAir`); every other plan with none.
+            let adaptive = |pp: &PocketParams| -> Result<machining2d::WithAir, GenError> {
+                let plain = |t: Result<crate::cl::Toolpath, GenError>| t.map(|t| (t, None));
+                match (rest, method, avoid_spec.as_ref()) {
+                    (Some(r), _, _) => plain(machining2d::rest_adaptive_previous(&region, pp, r, ahead_cols.as_ref())),
+                    (None, machining2d::AdaptiveMethod::Spiral, Some(spec)) => {
+                        plain(machining2d::adaptive_spiral_avoid_on(&region, pp, spec, corner_relief, &side))
+                    }
+                    (None, machining2d::AdaptiveMethod::Spiral, None) => {
+                        machining2d::adaptive_op_spiral(&region, pp, &holes, corner_relief, &side, air_stock.as_ref())
+                    }
+                    // #1733: the loops are arcs already; the option is
+                    // refused by name, never ignored (`sane` says it first).
+                    (None, machining2d::AdaptiveMethod::Trochoidal, _) if *blend_turns => Err(GenError::Invalid(
+                        "arc turns at corners are not available with the Trochoidal method".into(),
+                    )),
+                    // #6102: Outside enters an open edge from the air; the
+                    // keep-out planner keeps its bores and says so.
+                    (None, machining2d::AdaptiveMethod::Trochoidal, Some(spec)) => {
+                        plain(machining2d::adaptive_trochoidal_avoid(&region, pp, troch, spec).map(|mut t| {
+                            if *pass_start == machining2d::PassStart::Outside {
+                                t.notes.push(machining2d::TROCHOIDAL_AVOID_OUTSIDE_NOTE.to_owned());
+                            }
+                            t
+                        }))
+                    }
+                    (None, machining2d::AdaptiveMethod::Trochoidal, None) => {
+                        machining2d::adaptive_op_trochoidal(&region, pp, troch, &side, air_stock.as_ref())
+                    }
                 }
             };
-            let mut path = adaptive(&pp)?;
+            let (mut path, mut air) = adaptive(&pp)?;
             if let Some(m) = carry_need!(&relieved_region, &path) {
                 pp.links.approach.material_top = Some(m);
                 lk = pp.links;
-                path = adaptive(&pp)?;
+                (path, air) = adaptive(&pp)?;
             }
             // #1446 / #3355: the rest pass keeps its own order; a pass
             // start choice is named as not used, never dropped silently.
@@ -1407,7 +1412,14 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             }
             super::predrilled_entry::say(&mut path, hole_notes);
             relief_zones = zones;
-            (relieved_region, path)
+            // #6102: the verdicts read the air a zone plan sweeps past the
+            // stock as open beside the region; its open edge is no wall.
+            // Inside the stock the region keeps every wall.
+            let verified = match air.take() {
+                Some(air) => relieved_region.union(&air)?,
+                None => relieved_region,
+            };
+            (verified, path)
         }
         OpParams::Offset2D {
             stepover,
