@@ -182,7 +182,7 @@ fn every_other_start_is_the_plain_call() {
     for (s, air) in [(side(PassStart::Inside), Some(&stock)), (band, Some(&stock)), (side(PassStart::Auto), None)] {
         let Ok((t, swept)) = adaptive_op_spiral(&region, &p, &[], &CornerRelief::default(), &s, air) else { panic!("{s:?}") };
         assert_eq!(t, plain(&s), "{s:?}");
-        assert!(swept.is_none(), "{s:?}: no plan from the air, no swept air");
+        assert!(!swept, "{s:?}: no plan from the air, no zone plan flag");
     }
 }
 
@@ -249,10 +249,7 @@ fn at_a_leave_the_plan_from_the_air_keeps_off_the_part_grown_by_it() {
         let Ok(part) = stock.difference(&region) else { panic!("part") };
         let (d, at) = clearance(&t, &part, p.top_z);
         assert!(d >= 0.5 * p.tool_diameter + p.stock_to_leave - OFFSET_CHORD, "{tag}: move {at} stands {d:.6} mm off the part");
-        if let Some(air) = air {
-            let Ok(inside) = air.intersect(&stock) else { panic!("intersect") };
-            assert!(inside.area().abs() < 1e-6, "{tag}: swept air inside the stock");
-        }
+        assert!(!air || aired, "{tag}: a zone plan is a plan from the air");
     }
 }
 
@@ -270,5 +267,5 @@ fn the_catalog_u_pocket_keeps_off_the_part_grown_by_the_leave() {
     assert!(t.notes.iter().any(|n| n.starts_with(AUTO_AIR_SEEDED)), "{:?}", t.notes);
     let (d, at) = clearance(&t, &part, p.top_z);
     assert!(d >= 3.5 - OFFSET_CHORD, "move {at} stands {d:.6} mm off the part");
-    assert!(air.is_some(), "a zone plan comes with its swept air");
+    assert!(air, "a zone plan comes flagged as from the air");
 }
