@@ -1415,9 +1415,16 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // #6102: the verdicts read the air a zone plan sweeps past the
             // stock as open beside the region; its open edge is no wall.
             // Inside the stock the region keeps every wall.
-            let verified = match air.take() {
-                Some(air) => relieved_region.union(&air)?,
-                None => relieved_region,
+            // The air is built from the inputs only (the region and the
+            // stock outline), never from the planner's own areas: the
+            // region grown by the zone plan's reach, outside the stock.
+            let outline = side.stock.as_ref().or(air_stock.as_ref());
+            let verified = match (air, outline) {
+                (true, Some(stock)) => {
+                    let air = relieved_region.offset(machining2d::zone_air_reach(d * 0.5))?.difference(stock)?;
+                    relieved_region.union(&air)?
+                }
+                _ => relieved_region,
             };
             (verified, path)
         }

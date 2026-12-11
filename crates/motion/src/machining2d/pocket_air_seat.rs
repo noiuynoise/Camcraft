@@ -253,6 +253,13 @@ pub(super) fn gate_reach(r: f64) -> f64 {
     2.0 * r + AIR_ENTRY_GAP + 2.0 * SEAT_ROOM_PER_R * r + REACH_MARGIN
 }
 
+/// [`gate_reach`] for the verifier: how far past the stock edge a zone
+/// plan's moves can lie, so the air that the verdicts read as open beside
+/// the region is the region grown by this, outside the stock.
+pub fn zone_air_reach(r: f64) -> f64 {
+    gate_reach(r)
+}
+
 /// The first words of the note that says why an open area is not planned
 /// from the air.
 pub const AIR_NOT_USED: &str = "adaptive: Pass starts at Outside - no zone plan from the air past the open edge: the plan ";
