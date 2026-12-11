@@ -108,14 +108,21 @@ catalog's `2d/adaptive-pocket`, a U pocket open on the stock edge):
   the catalog case, under Auto and under Outside alike). The moves stood
   3.502 mm off the part with 3.5 asked (r + leave); with no leave the
   same moves were held. The stock to leave was not the cause.
-- Decided: a zone plan from the air comes with the air its moves sweep
-  past the stock (`pocket_air_seat::swept_air`: its open centre area
-  grown by r + leave, less the stock; `machining2d::WithAir`), and
-  `generate` hands law (b) the operation's region joined with that air.
-  Outside the stock the joined region opens the edge; inside it the
-  region is unchanged, so every wall in the stock stays a wall. The #1950
-  plan keeps to its centre area and widens nothing.
-- Pinned: the swept air has no area in the stock; the catalog pocket's
+- Decided: a zone plan from the air says so (`machining2d::WithAir`, a
+  flag), and `generate` hands law (b) the operation's region joined with
+  the air the plan may use (`machining2d::zone_verify_region`). That air
+  is built from the inputs only, never from the planner's own areas: the
+  rectangle round the region's part on the stock, grown by the zone
+  plan's window (`ZONE_WINDOW_PER_R` radii) plus r, the stock to leave
+  and a margin, less the stock outline. Outside the stock the joined
+  region opens the edge; inside it the region is unchanged, so every wall
+  in the stock stays a wall. The #1950 plan keeps to its centre area and
+  widens nothing.
+- Dropped: the air swept by the plan's own open centre area (the first
+  try, which read the planner's output), and the region grown by the
+  entry gate's reach (`gate_reach`): an Auto plan put its helix 11 mm
+  past the stock edge, beyond that reach, and was held.
+- Pinned: the air has no area in the stock; the catalog pocket's
   plan verifies clean with it under Auto and Outside (and the Trochoidal
   plan, heavy lane), and is held against the bare region; a move pushed
   into the side wall, the back wall or the wall end at the stock edge is
@@ -243,6 +250,42 @@ catalog's `2d/adaptive-pocket`, a U pocket open on the stock edge):
   stays refused. #6102 says an open region "is entered from the air"
   automatically, and the user asked for it under Auto (above). Dropped: a
   new flag (no new parameter is needed).
+
+**An open area narrower than the tool** (found by the user's test: the
+part's bottom face picked at Z0, so the area was the stock margin round
+the part, 3.175 / 6.35 mm, and three hole throats, under a 10 mm tool):
+- Before, the Spiral plan of an area whose centre area (the area less r +
+  leave) was empty was refused as "pocket is narrower than the tool",
+  under every "Pass starts at", on `main` as well. The open margin can be
+  cut from the air: the cutter stands past the stock edge.
+- Decided: where the centre area is empty, an Adaptive area under Outside
+  or Auto with a stock outline asks the zone plan (`air_seeded`); its
+  legal centres keep r + leave off every edge inside the stock. Where that
+  fails, the refusal names the floor Z, the widest piece and the width
+  the tool needs (`NARROWER_THAN_TOOL`, its first words unchanged for the
+  stock-band refusal of #3791), and why the plan from the air was not
+  made. An area that plans today is untouched (the case was always an
+  error before).
+- A piece the zone plan does not reach (a through hole narrower than the
+  tool, a closed piece) is left uncut. It is never silent: each piece is a
+  note and an advisory `Warning::AreaLeftUncut` (crates/sim), naming its
+  place, Z, width and the tool, saying the operation is incomplete there.
+  It does not hold the post: nothing gouges. Dropped: holding the post
+  (the margin cut is right and safe), and a new operation status (the
+  app has none for "incomplete"; a warning is the existing channel).
+- Pinned: the margin ring under Outside and Auto, at leave 0 and 0.5,
+  measured on the part polygon; the user's case (ring and three throats)
+  plans the ring and carries three warnings; a closed pocket narrower than
+  the tool is refused with Z and width; walls stay walls in
+  `zone_verify_region`, and the real sim verify convicts a 0.1 mm wall
+  move (`adaptive_auto_air_tests.rs`, `app/tests/adaptive_air_verify.rs`).
+- Measured independently (a script that reads only the posted NC and the
+  mesh): the user-like case at Outside, Auto and 0.5 mm leave keeps the
+  tool centre 5.002 mm (5.501 with leave) off the part and the throat
+  walls at every level, against 5.0 (5.5) asked; no cut enters a throat.
+- Found, not fixed (on `main` too): the shelf face with "bottom of
+  selection" and no stock area extra is refused as "loop crosses itself"
+  (the region carries two zero-area loops).
 
 **Not verified:**
 - fixtures and clamps;
