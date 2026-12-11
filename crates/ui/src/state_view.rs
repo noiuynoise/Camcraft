@@ -42,6 +42,7 @@ impl State {
         self.antialias = prefs.antialias;
         self.ui_scale = prefs.ui_scale;
         self.ribbon_view.folded = prefs.ribbon_folded;
+        self.navigation = crate::nav_preset::nav_preset(&prefs.navigation).id.to_owned();
         self.view_store = Some(path.to_path_buf());
         if let Some(why) = note {
             *self.status = why;
@@ -85,6 +86,7 @@ impl State {
             antialias: self.antialias,
             ui_scale: self.ui_scale,
             ribbon_folded: self.ribbon_view.folded,
+            navigation: self.navigation.clone(),
         };
         view::save(path, &prefs)
     }
@@ -109,6 +111,14 @@ impl State {
         self.ui_scale = next;
         self.persist_view();
         *self.status = format!("UI scale: {}", next.word());
+    }
+
+    /// Choose the mouse navigation preset; kept at once. A drag in flight
+    /// keeps the mode it started with.
+    pub(crate) fn select_navigation(&mut self, preset: &crate::nav_preset::NavPreset) {
+        self.navigation = preset.id.to_owned();
+        self.persist_view();
+        *self.status = format!("mouse navigation: {}", preset.label);
     }
 
     /// #5499: fold the ribbon to its tab row, or open it; kept at once.

@@ -57,6 +57,7 @@ mod tips;
 mod settings_about;
 mod settings_drop;
 pub(crate) mod settings_graphics;
+pub(crate) mod settings_navigation;
 pub(crate) mod settings_moved;
 // #5957: a Settings row as the kit's settings search sees it.
 mod settings_rows;
