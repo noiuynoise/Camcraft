@@ -185,25 +185,23 @@ fn assert_same(t: &Toolpath, plain: &Toolpath, what: &str) {
     assert_eq!(t.notes, plain.notes, "{what}: notes");
 }
 
-/// Auto on the open bay plans as the plain pocket, with a stock or
-/// without (both read in one run: no golden of a build profile).
+/// Auto on the open bay with a stock plans as the plain pocket (Auto with
+/// no stock is that call; both read in one run: no golden of a build
+/// profile).
 #[test]
 fn the_open_bay_under_auto_is_unchanged() {
     let p = params(Entry3D::Helix);
     let Ok(plain) = super::super::pocket::pocket(&bay(), &p) else { panic!("plain") };
-    assert_same(&cut(&bay(), PassStart::Auto, None, &p), &plain, "Auto");
     assert_same(&cut(&bay(), PassStart::Auto, Some(stock()), &p), &plain, "Auto with a stock");
 }
 
-/// A closed pocket under Auto is the plain pocket; under Outside the zone
-/// plan has no air side, so the hook hands the plain Outside plan on as
-/// it is (both read in one run: no golden of a build profile).
+/// Under Outside a closed pocket has no air side, so the zone plan's hook
+/// hands the plain Outside plan on as it is (both read in one run: no
+/// golden of a build profile). Under Auto it is not called.
 #[test]
 fn a_closed_pocket_is_unchanged() {
     let p = params(Entry3D::Helix);
     let closed = rect(-30.0, -30.0, 30.0, 30.0);
-    let Ok(plain) = super::super::pocket::pocket(&closed, &p) else { panic!("plain") };
-    assert_same(&cut(&closed, PassStart::Auto, None, &p), &plain, "Auto");
     let r = 0.5 * p.tool_diameter;
     let Ok(center) = super::super::pocket_plan::non_sliver_center(&closed, r + p.stock_to_leave) else { panic!("center") };
     let Ok(out) = super::super::ring_side::resolve(&center, p.strategy, r, &side(PassStart::Outside, Some(stock()))) else { panic!("side") };
