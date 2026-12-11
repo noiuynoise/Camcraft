@@ -16,7 +16,8 @@ use crate::geometry::Point3;
 use crate::links::helix_turns;
 
 use super::axial_entry::rapid_to_feed_start;
-use super::descent::{Cuts, Descent, Lvl, helix_parts, make_helix, no_angle_ramp, plan_arm, push, ramp_fallback};
+use super::descent::{Cuts, Descent, Lvl, helix_link_arc, helix_parts, make_helix, no_angle_ramp, plan_arm, push, ramp_fallback};
+use super::descent_pass_room::{along_pass, links_to};
 use super::levels::{Cert, Motion};
 
 /// The axial feed down onto `(xy, z)` from where the tool stands over
@@ -214,8 +215,13 @@ pub(super) fn moves_clear(b: &PathBuilder, d: &Descent, l: &Lvl, z: f64, plane: 
         .is_some_and(|moves| !super::arc_cross::moves_cross_prior(moves, b.moves()))
 }
 
-fn helix_is_clear(prior: &[Move], l: &Lvl, d: &Descent, z: f64, m: &Motion) -> bool {
+pub(super) fn helix_is_clear(prior: &[Move], l: &Lvl, d: &Descent, z: f64, m: &Motion) -> bool {
     let Some((s, c, from, turns, _)) = helix_parts(d) else { return true };
+    if let Some((arc_c, arc_ccw)) = helix_link_arc(d) {
+        return super::circular::circular_flat::helix_link_clears_prior(
+            prior, s, c, from, turns, l.pass.first().copied(), arc_c, arc_ccw, z, m,
+        );
+    }
     helix_clears_prior(prior, l, s, c, from, z, turns, m)
 }
 
@@ -323,9 +329,8 @@ pub(super) fn entry_restart(b: &PathBuilder, l: &Lvl, leg: Point2, z: f64, from:
 /// could not be honored at this level for `why`, so the ladder
 /// substitutes the axial dive - at the pass start where it stands off
 /// the wall (M11.3), else at the floor's own room - and says so on the
-/// status line with where it dived. A floor with no room either falls
-/// back to the wall dive the pocket used to post, still loud. `tz` is
-/// the traverse plane.
+/// status line with where it dived, marked for a warning (#5730). A floor
+/// with no room either dives at the pass start, still loud. `tz`: traverse.
 pub(super) fn substituted_dive(
     b: &mut PathBuilder,
     l: &Lvl,
@@ -336,6 +341,7 @@ pub(super) fn substituted_dive(
     tz: f64,
 ) -> Option<Point2> {
     let pf = m.links.approach.plunge(m.plunge_feed);
+    super::entry_warn::mark_dive(b, m, why);
     match dive_point(l, e, m) {
         Some(d) => {
             b.note(format!("entry: {why} - axial dive on the floor instead at ({:.3}, {:.3})", d.x, d.y));
@@ -362,50 +368,6 @@ pub(super) fn substituted_dive(
 /// least 10 um.
 pub(super) fn wall_margin(m: &Motion) -> f64 {
     (m.arc_radius * 0.05).max(0.01)
-}
-
-/// Points along the first pass past its start, every half millimetre up
-/// to four tool diameters (or the pass's end): where an entry may land
-/// when the start itself sits on the wall, joined back to it by a feed
-/// along the pass's own line.
-pub(super) fn along_pass(l: &Lvl, m: &Motion) -> Vec<Point2> {
-    const STEP: f64 = 0.5;
-    let reach = (m.arc_radius * 4.0).max(4.0);
-    let mut out = Vec::new();
-    let mut run = 0.0;
-    for w in l.pass.windows(2) {
-        let d = (w[1].x - w[0].x).hypot(w[1].y - w[0].y);
-        if !(d.is_finite() && d > 0.0) {
-            continue;
-        }
-        let mut t = (STEP - run % STEP) % STEP;
-        if t == 0.0 {
-            t = STEP;
-        }
-        // The pass point, then the points a wall margin to either side of
-        // it - a row that runs ON the wall still has room just inside.
-        let off = wall_margin(m) * 1.5;
-        let (nx, ny) = (-(w[1].y - w[0].y) / d * off, (w[1].x - w[0].x) / d * off);
-        while t <= d && run + t <= reach && out.len() < 1200 {
-            let f = t / d;
-            let (px, py) = (w[0].x + (w[1].x - w[0].x) * f, w[0].y + (w[1].y - w[0].y) * f);
-            for (dx, dy) in [(0.0, 0.0), (nx, ny), (-nx, -ny)] {
-                out.push(Point2::new(lattice(px + dx), lattice(py + dy)));
-            }
-            t += STEP;
-        }
-        run += d;
-        if run > reach {
-            break;
-        }
-    }
-    out
-}
-
-/// May a dive at `q` link to the pass start `e` at depth - inside the
-/// certified area, crossing no planned pass (the dive link's own law)?
-pub(super) fn links_to(l: &Lvl, q: Point2, e: Point2) -> bool {
-    l.cen.chord_ok(q, e) && !chord_hits_plan(q, e, l.passes)
 }
 
 /// Where an axial dive lands (M11.3, one entry per level): the pass start

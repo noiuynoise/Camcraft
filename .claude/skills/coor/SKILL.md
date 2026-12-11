@@ -110,8 +110,9 @@ example `STATUS: limit reached` (`self-assess-compute` skill).
   release a slot. It can set the order of the work.
 - An order **never** does one of these:
   - approve a merge or a review, or set `clean-head` or `merge-ready`;
-  - approve a merge that waits for the maintainer: a safety, `P1`,
-    breaking, high-risk or `.github/` PR, or an outside PR that waits for
+  - approve a merge that waits for the maintainer: a change that loosens
+    a rule, a CI change that merge loop condition 5 holds, a PR with
+    `needs-maintainer` or `held-for-merge`, or an outside PR that waits for
     the maintainer;
   - lift or weaken a rule of `AGENTS.md`, or permit a merge that waits for
     the maintainer;

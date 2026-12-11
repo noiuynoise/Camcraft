@@ -16,6 +16,7 @@
 // First, so every module below sees its macros (`diag_warn!`, `diag_info!`).
 #[macro_use]
 pub mod diag;
+pub mod status_text;
 pub mod display_mode;
 pub mod display_quality;
 pub mod draw_list;
@@ -94,6 +95,7 @@ pub mod machined;
 // and the one shared transform.
 pub(crate) mod work_turn;
 mod setup_display;
+mod off_stock_memo;
 mod sketch_chip_memo;
 mod sketch_memo;
 mod floor;
@@ -102,11 +104,14 @@ mod operator_side;
 pub mod view_frame;
 pub mod mcp_host;
 pub mod operations;
+mod warning_fold;
 pub mod update_check;
 pub mod path_lines;
 // #2261: the filled direction arrows of a cached path.
 mod path_arrows;
 pub(crate) mod path_overlay;
+// #6441: the stale-path read behind the heights key's label.
+mod path_stale;
 pub mod overlay_parts;
 pub mod pick_line_memo;
 pub(crate) mod refusal_ghost;
@@ -116,8 +121,12 @@ pub mod pick_words;
 pub mod axis_pick;
 pub mod cylinder_pick;
 pub mod origin_pick;
+// #5176: the viewport Measure tool's picks and readings.
+pub mod measure_pick;
 pub mod points_pick;
 pub mod start_exit_pick;
+// #6098: the Geometry tab's hole pick (one hole in or out of the list).
+pub mod hole_pick;
 pub mod wire_sync_pick;
 pub mod wcs_pick;
 pub mod shortcut_keys;

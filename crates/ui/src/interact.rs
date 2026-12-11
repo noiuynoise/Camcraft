@@ -125,7 +125,7 @@ pub(crate) fn pick_at(state: &mut State, p: [f32; 2], mods: Mods) {
     // #1514: off the Geometry tab the click is swallowed whole - no
     // geometry change, and no model select that would swap the dialog.
     if op_pick_locked(state) {
-        state.status = String::from("picking is off - open the Geometry tab to change the selection");
+        *state.status = String::from("picking is off - open the Geometry tab to change the selection");
         return;
     }
     // #692: every feature click resolves through the one pick rule.
@@ -139,19 +139,19 @@ pub(crate) fn pick_at(state: &mut State, p: [f32; 2], mods: Mods) {
 /// Does a viewport click (and the hover) go through the feature pick
 /// rule rather than the whole-model pick? In a Face, Edge or Vertex mode,
 /// and (#1562) while the Setups page's WCS role draft collects: that row
-/// keeps the toolbar's mode on purpose (it takes faces, edges and points
-/// alike), so in the default Model mode its clicks must still reach
-/// `feature_click`, or the draft never receives a pick. Disarmed or
-/// paused, the mode's own click behaviour is back. #3335: an armed
-/// Boundary row ("Do not touch" included) is the same: it takes faces and
-/// edges whatever the toolbar's mode (`feature_click::ask`), so with
-/// "Click selects" on Models its clicks must still reach the row, not
-/// select the whole model. The page clears the row when the group closes.
+/// keeps the toolbar's mode on purpose, so in the default Model mode its
+/// clicks must still reach `feature_click`, or the draft never receives a
+/// pick. Disarmed or paused, the mode's own click behaviour is back.
+/// #3335 / #6098: an armed Boundary row ("Do not touch" included) or Pick
+/// holes is the same: it takes faces and edges whatever the toolbar's mode
+/// (`feature_click::ask`), so with "Click selects" on Models its clicks
+/// must reach the row or the hole list, not select the whole model.
 pub(crate) fn feature_routed(state: &State) -> bool {
     state.geo_pick != GeoPick::Model
         || state.boundary_pick.is_some()
         || crate::wcs_pick::collecting(state)
         || crate::start_exit_pick::collecting(state)
+        || crate::hole_pick::collecting(state)
         || state.text_pick_collecting()
 }
 
@@ -184,7 +184,7 @@ fn pick_model(state: &mut State, p: [f32; 2]) {
     let hit = hit.map(|(name, _, _)| name);
     // Status is the feedback channel: "nothing happened" should be
     // impossible to believe when a pick always says what it did.
-    state.status = match &hit {
+    *state.status = match &hit {
         Some(name) => format!("selected {name}"),
         None => String::from("no model under the cursor"),
     };
@@ -202,7 +202,7 @@ pub fn queue_boundary_pick(state: &mut State, pick: GeoSel, mods: Mods) {
         return;
     };
     if state.op_ui.name.is_empty() {
-        state.status = String::from("open an operation first - geometry picks fill the open one");
+        *state.status = String::from("open an operation first - geometry picks fill the open one");
         return;
     }
     let m = crate::boundary_draft::PickMods { toggle: mods.command, close: mods.shift && !mods.command };
@@ -278,7 +278,7 @@ pub fn queue_feature_pick_as(state: &mut State, pick: GeoSel, append: bool, repl
     }
     let name = state.op_ui.name.clone();
     if name.is_empty() {
-        state.status = String::from("open an operation first - geometry picks fill the open one");
+        *state.status = String::from("open an operation first - geometry picks fill the open one");
         return;
     }
     // The Boundary group is collecting (M11.5): the pick fills its draft.
@@ -299,17 +299,17 @@ pub fn queue_feature_pick_as(state: &mut State, pick: GeoSel, append: bool, repl
     };
     let what = camcraft_app::pick::geo_label(&state.world, &pick);
     if base.iter().any(|g| g.entity == pick.entity && g.feature == pick.feature) {
-        state.status = format!("{what} is already selected");
+        *state.status = format!("{what} is already selected");
         return;
     }
     let items = match crate::pick_overlap::fold(&state.world, base, &pick) {
         Ok(items) => items,
         Err(why) => {
-            state.status = format!("{what} {why}");
+            *state.status = format!("{what} {why}");
             return;
         }
     };
-    state.status = format!("{what} added to {name}");
+    *state.status = format!("{what} added to {name}");
     let kind = if replace {
         CommandKind::ReplaceOperationGeometry { name, items }
     } else {

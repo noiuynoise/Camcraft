@@ -230,6 +230,7 @@ fn build(world: &World, op: &Operation, tool_r: f64, material: &Material, part_s
         family,
         native,
         tool_r,
+        leave: super::generate::stock_to_leave_of(&op.params),
         stock,
         blocked,
         islands,
@@ -253,6 +254,17 @@ pub fn op_stamp(world: &World, op: &Operation, op_name: &str) -> Option<GenStamp
 /// [`op_stamp`] at an explicit generator-output version (#3704's test
 /// seam, `stamp_at`): what a document saved before a bump carries.
 pub(super) fn op_stamp_at(world: &World, op: &Operation, op_name: &str, version: u64) -> Option<GenStamp> {
+    op_stamp_salted(world, op, op_name, version, true)
+}
+
+/// [`op_stamp`] as a project saved before #5678 carries it (the test seam
+/// of its salt).
+#[cfg(test)]
+pub(super) fn op_stamp_before_5678(world: &World, op: &Operation, op_name: &str) -> Option<GenStamp> {
+    op_stamp_salted(world, op, op_name, GENERATOR_OUTPUT_VERSION, false)
+}
+
+fn op_stamp_salted(world: &World, op: &Operation, op_name: &str, version: u64, salt_5678: bool) -> Option<GenStamp> {
     let base = stamp_at(world, &op.tool, &op.src, &op.params, op_name, op.setup.as_deref(), version)?;
     if op.area.is_default() {
         return Some(base);
@@ -309,6 +321,9 @@ pub(super) fn op_stamp_at(world: &World, op: &Operation, op_name: &str, version:
             h.write_usize(g.entity.len());
             h.write(g.entity.as_bytes());
             let e = model::find_by_name(world, &g.entity)?;
+            if super::boundary_sketch::stamp_pick(world, &e, h)? {
+                continue;
+            }
             let loc = model::transform_of(world, &e).unwrap_or_default();
             for v in [loc.pos.x, loc.pos.y, loc.pos.z, loc.rot[0], loc.rot[1], loc.rot[2], loc.rot[3]] {
                 h.write(&v.to_bits().to_le_bytes());
@@ -375,6 +390,17 @@ pub(super) fn op_stamp_at(world: &World, op: &Operation, op_name: &str, version:
             }
             h.write_u64(model::geometry_signature(world, &e)?);
         }
+    }
+    // #5678: a 3D Pocket on picked faces whose one Boundary edit is a
+    // positive offset now grows the picked footprint. A path cached before
+    // that read the footprint ungrown: the salt makes it read Stale. Only
+    // this case is salted, so every other saved project keeps its stamp.
+    if salt_5678
+        && matches!(op.params, super::types::OpParams::Pocket3D { .. })
+        && matches!(op.src, super::types::SrcRef::Selection(_))
+        && a.grows_selection().is_some()
+    {
+        h.write(b"camcraft-pocket3d-picked-offset-5678");
     }
     Some(GenStamp(h.finish()))
 }

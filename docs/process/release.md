@@ -27,7 +27,7 @@ cut takes the highest bump of the commits of its range (**Cut range**).
 **When to cut: only MAJOR and MINOR.** There are no patch cuts. A fix
 merges to `main` when it is reviewed and gated, and ships in the next minor
 or major release (a cut fix also ships in the cut that copies it, **Cut
-fix**). Cut when merged `feat` work or gated breaking PRs wait to
+fix**). Cut when merged `feat` work or breaking changes wait to
 ship, not on a calendar. `release.yml` orchestrates the `build-*.yml` artifact workflows
 (`build-linux.yml`, `build-macos.yml`, `build-windows.yml`, `build-aur.yml`,
 `build-snap.yml`, `build-flatpak.yml`, `build-wasm.yml`, `build-site.yml`)
@@ -79,7 +79,7 @@ in time: `main` continues while the cut runs on its own branch. The
 - **The cut list.** A cut does not clear all `P1` and `P2` issues. Before a
   cut starts, the maintainer decides which open issues and PRs the cut
   includes. That list is the cut list. The agent proposes it one time, in
-  the question dialog: each open `P1` and `P2` and each waiting breaking PR,
+  the question dialog: each open `P1` and `P2` and each open breaking PR,
   with "in" or "out" recommended. The maintainer's answer is the list.
 - **The cut line.** When the list is set, it is closed. Nothing is added to
   it: not a new `P1`, not a defect that a review of a listed PR finds in
@@ -101,7 +101,7 @@ in time: `main` continues while the cut runs on its own branch. The
   waits for merged before it.
   - A PR that merges after the split ships in the next minor, unless it is a
     cut fix.
-  - A breaking PR merges only before the split of a cut that lists it.
+  - A breaking PR does not wait for a cut (**When PRs merge**).
   - The release branch gets two kinds of commits only: the release commits
     (decisions, release notes, changelog rows, the contributor manifest,
     snapshot goldens, the version bump) and the copies of cut fixes. Before

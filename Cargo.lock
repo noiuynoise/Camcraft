@@ -909,6 +909,7 @@ dependencies = [
  "camcraft-sim",
  "camcraft-tools",
  "clipper2-rust",
+ "flate2",
  "flecs_ecs",
  "keyring",
  "png 0.18.1",

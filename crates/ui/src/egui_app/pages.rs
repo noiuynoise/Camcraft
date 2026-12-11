@@ -507,43 +507,23 @@ pub(crate) fn tool_shape_editor_window(ctx: &egui::Context, state: &mut State) {
     };
     let unit = state.units();
     let err = state.error_for(ErrorScope::Tool).map(str::to_owned);
-    let mut open = true;
-    let mut close_clicked = false;
-    super::window_chrome::window(ctx, title)
-        .id(Id::unique("tool-shape-editor"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .default_pos([
-            ctx.viewport_rect().center().x - 287.0,
-            ctx.viewport_rect().center().y - 310.0,
-        ])
-        // The shape window is a fixed frame: it never grows past the
-        // screen, and its body scrolls inside (#2397).
-        .max_size(egui::vec2(620.0, 640.0))
-        .show(ctx, |ui| {
-            // A fixed frame: the shape scrolls as one column if it must,
-            // and Close stays in view under it (#2007).
-            ui.set_width(560.0);
-            ui.set_max_height(590.0);
-            let footer_h: f32 = if err.is_some() { 72.0 } else { 36.0 };
-            egui::ScrollArea::vertical()
-                .max_height((590.0_f32 - footer_h).max(120.0))
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    super::tool_profile_page::editor(ui, state, exists, unit);
-                });
-            ui.separator();
+    // The kit window: its title row closes it; the shape scrolls inside the
+    // kit's bounded body, and a refusal stands above the shape (#2397, #5958).
+    let (closed, _) = super::kit_window::editor(
+        ctx,
+        Id::unique("tool-shape-editor"),
+        ("settings", &title),
+        560.0,
+        ("", None),
+        |ui| {
+            // A refusal stands above the shape, never below the fold.
             if let Some(msg) = &err {
-                super::error_text::error_text(
-                    ui,
-                    super::colorvision::text_inks(ui, &state.world).error,
-                    msg,
-                );
+                super::error_text::error_text(ui, super::colorvision::text_inks(ui, &state.world).error, msg);
             }
-            close_clicked = ui.button("Close").clicked();
-        });
-    if !open || close_clicked {
+            super::tool_profile_page::editor(ui, state, exists, unit);
+        },
+    );
+    if closed {
         state.close_tool_shape_editor();
     }
 }

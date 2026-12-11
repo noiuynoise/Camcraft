@@ -10,7 +10,9 @@ table, its types and the legend are ported from SolidCraft
 `prefs/navigation.rs`); the legend widget is the pinned SolidCraft UI kit's
 `settings_mouse_mapping`. The choice is kept in `view.json` as the preset id
 (`navigation`), like the display mode, outside the project and the undo
-history.
+history. In the Settings window (OK/Cancel/Apply over a snapshot) a pick
+shows at once; Apply or OK writes `view.json`, Cancel puts the old preset
+back, and Restore page defaults sets CamCraft.
 
 **Why.** People come to CamCraft from a CAD program whose mouse their hands
 already know. SolidCraft already has a reviewed table of these mappings,

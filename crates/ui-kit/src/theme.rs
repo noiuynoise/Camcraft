@@ -198,11 +198,8 @@ pub struct Tokens {
     pub tree_header_boost: f32,
     /// Active rule / row highlight / drop-target stroke thickness (px).
     pub highlight_stroke_px: f32,
-    /// Dropdown width, recent-list width, trigger gap and row inset in points (#2065).
+    /// Dropdown width, trigger gap and row inset in points (#2065).
     pub menu_width: f32,
-    /// Accepted from theme files, has no effect since #5959: the
-    /// recent-files list is the SolidCraft kit's menu, which sizes itself.
-    pub recent_width: f32,
     pub menu_gap: f32,
     pub menu_pad_x: f32,
 }
@@ -273,7 +270,7 @@ impl Tokens {
             op_tab_radius: _, font_op_tab: _, tree_glyph_px: _, tree_inset_x: _,
             tree_indent: _, tree_eye_reserve: _, tree_pad_x: _, tree_pad_y: _,
             tree_suffix_gap: _, tree_header_boost: _, highlight_stroke_px: _,
-            menu_width: _, recent_width: _, menu_gap: _, menu_pad_x: _,
+            menu_width: _, menu_gap: _, menu_pad_x: _,
         } = *self;
         // #655: the SolidCraft skinning model - windows on the panel ground with a hairline, header
         // fills one step up, hover and pressed fills that keep the ink.

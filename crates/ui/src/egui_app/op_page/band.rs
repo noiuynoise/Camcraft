@@ -11,7 +11,6 @@
 use egui::{Label, RichText, ScrollArea, Sense, Ui, Vec2};
 
 use camcraft_app::model;
-use camcraft_app::operation;
 
 use crate::operation_state::{OperationState, Word};
 use crate::state::State;
@@ -29,6 +28,9 @@ pub(crate) struct Band {
     pub tone: Tone,
     pub details: Vec<String>,
     pub busy: Option<String>,
+    /// #6108: a current op's estimated time ("est 0:48"), drawn after the
+    /// state word; `None` (no time, not 0) for any other state.
+    pub est: Option<String>,
 }
 
 /// The band of operation `target` from its state `os` and the legacy
@@ -37,29 +39,28 @@ pub(crate) struct Band {
 pub(crate) fn band(state: &State, target: &str, os: &OperationState, tone: Tone, details: Vec<String>) -> Band {
     let moves = os.moves;
     let count = os.warning_count_text();
-    let tail = if count.is_empty() { String::new() } else { format!(" \u{b7} {count}") };
     let sub = match os.word {
         Word::Never => "No toolpath yet. Generate computes it.".to_owned(),
         Word::UpToDate => format!("{moves} moves"),
         Word::Review if count.is_empty() => format!("{moves} moves \u{b7} entry notes to review"),
         Word::Review => format!("{moves} moves \u{b7} {count}"),
-        Word::Stale => {
-            let reason = model::find_by_name(&state.world, target)
-                .and_then(|e| operation::stale_reason(&state.world, &e))
-                .unwrap_or_else(|| "inputs moved since generation".to_owned());
-            format!("{reason} \u{b7} {moves} moves cached, not current{tail}")
-        }
-        Word::PostRefused => format!("{moves} moves \u{b7} {}", os.refusal_line().unwrap_or_default()),
+        // #6185 (owner, #6176): the Stale band is the word alone; the facts
+        // and the reason are in the Issues card, once.
+        Word::Stale => String::new(),
+        // #6006: a refusal's reason is in the Issues card, once; the page
+        // keeps the word and the link.
+        // The word and the link are one short row: a long one pushes the page wide.
+        Word::PostRefused | Word::Blocked => "See Issues".to_owned(),
         Word::Failed => {
             // #5887: the reason is in the Issues card, once.
             if moves > 0 { format!("See Issues \u{b7} {moves} moves from an earlier run, not current") } else { "See Issues".to_owned() }
         }
-        Word::Blocked => {
-            let why = os.blocked.clone().unwrap_or_default();
-            if moves > 0 { format!("{why} \u{b7} {moves} moves cached, not current") } else { why }
-        }
     };
-    Band { word: os.headline(), state: os.word, sub, tone, details, busy: state.generation_word(target) }
+    let stale = os.word == Word::Stale;
+    let details = if stale { Vec::new() } else { details };
+    let word = if stale { "Stale" } else { os.headline() };
+    let est = model::find_by_name(&state.world, target).and_then(|e| crate::operation_state::estimate_text(&state.world, &e, os.word));
+    Band { word, state: os.word, sub, tone, details, busy: state.generation_word(target), est }
 }
 
 /// Draw the band. `key` holds the Details open flag (view state);
@@ -78,7 +79,7 @@ pub(super) fn draw(ui: &mut Ui, state: &State, pal: &Tokens, b: &Band, key: egui
     let mut open: bool = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(false);
     // #5889: a failed run is one line, its word and a link to the Issues
     // card that holds the reason (#5887), so Generate stays on a short card.
-    let failed = b.state == Word::Failed;
+    let failed = matches!(b.state, Word::Failed | Word::Blocked | Word::PostRefused);
     let mut see_issues = false;
     let frame = egui::Frame::NONE.fill(pal.ink_alt).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -95,15 +96,23 @@ pub(super) fn draw(ui: &mut Ui, state: &State, pal: &Tokens, b: &Band, key: egui
                 ui.label(RichText::new(busy).color(pal.accent).strong());
             }
             ui.label(RichText::new(b.word).color(ink).strong());
+            // #6108: the word row has room; the sub line keeps its length.
+            if let Some(est) = &b.est {
+                ui.label(RichText::new(format!("\u{b7} {est}")).color(body));
+            }
             if failed {
                 ui.label(RichText::new("\u{b7}").color(body));
-                let r = ui.add(Label::new(RichText::new(&b.sub).color(body).underline()).sense(Sense::click()));
+                // #6191: the link wraps in the room right of the word; a long
+                // "See Issues · N moves ..." ran past the card and was cut.
+                let r = ui.add(Label::new(RichText::new(&b.sub).color(body).underline()).wrap().sense(Sense::click()));
                 see_issues = r.on_hover_text("open the Issues card at this operation").clicked();
             }
         });
-        if !failed {
-            ui.horizontal(|ui| {
-                ui.add_space(BAND_BAR_W + ui.spacing().item_spacing.x);
+        if !failed && !b.sub.is_empty() {
+            // #6441: not in `ui.horizontal` (a one-line row: the scroll area showed one line).
+            // The bar's width is a left margin; the text wraps and scrolls only past `sub_max`.
+            let left = (BAND_BAR_W + ui.spacing().item_spacing.x).round().clamp(0.0, 100.0) as i8;
+            egui::Frame::NONE.inner_margin(egui::Margin { left, right: 0, top: 0, bottom: 0 }).show(ui, |ui| {
                 ScrollArea::vertical()
                     .id_salt("op_band_sub")
                     .max_height(sub_max.max(16.0))
@@ -132,3 +141,7 @@ pub(super) fn draw(ui: &mut Ui, state: &State, pal: &Tokens, b: &Band, key: egui
     ui.painter().rect_filled(bar, 1.0, ink);
     (open && !failed && !b.details.is_empty(), see_issues)
 }
+
+#[cfg(test)]
+#[path = "band_tests.rs"]
+mod tests;

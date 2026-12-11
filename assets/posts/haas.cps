@@ -49,6 +49,9 @@ declaredOptions = {
   writeMachine: { type: "boolean", title: "Write machine header", group: "Header & comments", description: "Emit a comment naming the machine in the header", default: false },
   writeToolList: { type: "boolean", title: "Write tool list", group: "Header & comments", description: "Emit a summary comment per tool at program start", default: false },
   writeVersion: { type: "boolean", title: "Write post version", group: "Header & comments", description: "Emit post version metadata comment in the header", default: false },
+  sourceProject: { type: "string", title: "Source project", group: "Header & comments", description: "The project this program was posted from, as the poster names it (a path): written in the header as SOURCE PROJECT lines, so a check can post that project again and require the same bytes. Empty: not written", default: "" },
+  sourceSha256: { type: "string", title: "Source project sha256", group: "Header & comments", description: "The source project file's sha256 when it was posted (64 hex digits): written as two SOURCE SHA256 lines. Required with a source project", default: "" },
+  sourcePost: { type: "string", title: "Source post", group: "Header & comments", description: "The post this program was posted with, as the poster names it (the --cps word): written as SOURCE POST lines. Needs a source project", default: "" },
   optionalStop: { type: "boolean", title: "Optional stop (M1)", group: "Behavior", description: "Write M1 before tool changes after the first operation", default: false },
   safeRetract: {
     type: "enum",
@@ -297,7 +300,34 @@ function block(words) {  // join the non-empty words onto one line
     writeln(line);
   }
 }
+// The program's source, for a check that posts it again and compares every byte: the project (as the poster names it),
+// its sha256 and the post. Written whole, in comments of at most 52 characters (clean() would cut them at 40), never
+// changed: a name with a parenthesis or a sha that is not 64 hex digits is refused rather than written altered.
+function writeSource() {
+  var p = optStr("sourceProject", ""), h = optStr("sourceSha256", "").toLowerCase(), c = optStr("sourcePost", "");
+  if (p && !p.trim()) {
+    throw new Error("post option sourceProject is blank: give the project's name, or leave it empty");
+  }
+  if (!p) {
+    if (h || c) {
+      throw new Error("post options sourceSha256 and sourcePost need sourceProject: the header names the source only with its project");
+    }
+    return;
+  }
+  if (/[()%;]/.test(p) || /[^\x20-\x7E]/.test(p) || /[()%;]/.test(c) || /[^\x20-\x7E]/.test(c)) {
+    throw new Error("post options sourceProject and sourcePost must be plain text with no ( ) % ; - the header writes them as they are");
+  }
+  if (!/^[0-9a-f]{64}$/.test(h)) {
+    throw new Error("post option sourceSha256 must be the source project's sha256, 64 hex digits");
+  }
+  for (var i = 0; i < p.length; i += 35) note("SOURCE PROJECT " + p.substring(i, i + 35));
+  note("SOURCE SHA256 " + h.substring(0, 32));
+  note("SOURCE SHA256 " + h.substring(32));
+  // 12 + 38 + the two parentheses = 52, the bound of the project lines.
+  for (var j = 0; j < c.length; j += 38) note("SOURCE POST " + c.substring(j, j + 38));
+}
 function writeHeaderExtras() {
+  writeSource();
   var nm = (typeof machine !== "undefined" && machine.name) || "";
   if (optBool("writeMachine", false) && nm) note("MACHINE: " + clean(nm));
   if (optBool("writeVersion", false)) note("POST: " + clean(description));
@@ -713,7 +743,7 @@ function g94() {
   if (!g93) return;
   block(["G94"]);
   g93 = false;
-  if (aFree) { block(["M10"]); aFree = false; }
+  if (aFree) { block(["M10"]); if (trunnion()) block(["M12"]); aFree = false; }
 }
 // The gate of a straight move: indexFor, then G94 for one that will not turn A.
 function motionFor(p, what) {
@@ -800,7 +830,8 @@ function turnMove(p, rapid) {
 //   rev V: "M12/M13 engages/disengages the B-axis brake"). An upright
 //   section states A0 B0: no section trusts where the last left the table.
 // - Refused by name: a tilted move (the stream's per-operation tilts are
-//   not posted on a trunnion), a turn the A tilt and the B platter cannot
+//   not posted on a trunnion; thrown, so no program is written without
+//   them), a turn the A tilt and the B platter cannot
 //   make, a word past the stated travel, no safe Z.
 // The words are the machine file's: a turn of phi about the axis vector
 // is the word zero_offset + phi for table_rh, zero_offset - phi for
@@ -908,7 +939,9 @@ function trunWords(R) {
 // indexFor on a trunnion: true when the record may post.
 function trunFor(p, what) {
   if (has(p.A) || has(p.B) || has(p.C)) {
-    return aRefuse((what || "tilted move") + inOp() + " - " + mName() + " turns the part by its setup's part turn on the A B trunnion; the post writes no per-operation tilt there");
+    // Thrown, never dropped: a section whose every move is tilted would
+    // post as a program with no motion and no error.
+    throw new Error((what || "tilted move") + inOp() + " - " + mName() + " turns the part by its setup's part turn on the A B trunnion; the post writes no per-operation tilt there (a simultaneous 5-axis section posts when the machine file states controller.rtcp false and the trunnion's A pivot and B offset)");
   }
   if (tSection) return true;
   if (tTurn === "bad") return aRefuse("the part turn" + inOp() + " is unreadable (PartTurn / PartShift) - refused rather than posted unturned");
@@ -924,13 +957,8 @@ function trunFor(p, what) {
       if (typeof sol === "string") return aRefuse("part turn" + inOp() + " - " + sol);
       words = sol;
     }
-    var sh = tShift || [0, 0, 0];
-    var P = tTvec(R, [orgX - sh[0], orgY - sh[1], orgZ - sh[2]]);
-    var held = tPivots[wcsWord];
-    if (!held) tPivots[wcsWord] = [P, coolantOp];
-    else if (!(dist3(P, held[0]) <= PIVOT_TOL)) {
-      return aRefuse("work offset " + wcsWord + inOp() + " stands " + fu(dist3(P, held[0])) + " from where it stood in operation " + held[1] + " - one " + wcsWord + " sits on the A B pivot, so each setup's offset must be the pivot's image");
-    }
+    var why = trunPivot(R);
+    if (why) return aRefuse(why);
   }
   if (tNow === null || Math.abs(words[0] - tNow[0]) > A_EPS || Math.abs(words[1] - tNow[1]) > A_EPS) {
     if (typeof machine === "undefined" || !has(machine.safeRetractZ)) {
@@ -948,6 +976,17 @@ function trunFor(p, what) {
   tSection = true;
   return true;
 }
+// The document point this section's work offset stands on (its origin
+// turned back by the part turn R): every section on that offset shares
+// it, one offset on the A B pivot. null when it does, else why not.
+function trunPivot(R) {
+  var sh = tShift || [0, 0, 0];
+  var P = tTvec(R, [orgX - sh[0], orgY - sh[1], orgZ - sh[2]]);
+  var held = tPivots[wcsWord];
+  if (!held) { tPivots[wcsWord] = [P, coolantOp]; return null; }
+  if (dist3(P, held[0]) <= PIVOT_TOL) return null;
+  return "work offset " + wcsWord + inOp() + " stands " + fu(dist3(P, held[0])) + " from where it stood in operation " + held[1] + " - one " + wcsWord + " sits on the A B pivot, so each setup's offset must be the pivot's image";
+}
 // Both words on one line, the brakes released around it when asked.
 function trunTurn(words) {
   var brake = optBool("rotaryBrake", false);
@@ -956,6 +995,100 @@ function trunTurn(words) {
   if (brake) { block(["M10"]); block(["M12"]); }
   tNow = words;
   tLast = words;
+}
+
+// ------------------------------------------- simultaneous A B (the trunnion pass)
+// A section that states SectionMode "simultaneous 5-axis", on a machine
+// whose controller states rtcp false, reaches the post SOLVED by the
+// shared trunnion pass (post::trunnion_ik), which the flag below opts
+// into: X Y Z are the machine's, pre-compensated for the table (the
+// classic Haas has no tool-tip control) and standing on the pass's work
+// datum (the platter centre at A0 B0 unless the stream states
+// TrunnionWorkDatum); A and B are the machine words, by the law trunWords
+// writes; InverseTimeFeed is the block's G93 F (min^-1), from the slower
+// of the tip's feed and the axes' stated rates, null on a rapid and on
+// the section's first positioning block. So:
+// - the section's first move indexes as a 3+2 section does: G53 G0 Z to
+//   the safe Z, A and B in one block, X Y, then Z;
+// - a feed is G93 G1 X Y Z A B F, its F floored (g93F: it only slows),
+//   and G94 ends the section (rotaryBrake: M11 M13 before, M10 M12 after);
+// - a rapid that holds A and B goes Z first when it rises and X Y first
+//   when it falls (#1633's order; the spindle stays vertical), never one
+//   G0 X Y Z: the classic moves each axis at the same speed and they
+//   finish apart, off the solved line (Haas 96-8000 rev V, G00).
+// Refused, the whole post (thrown, never a program with the motion left
+// out): a machine with no A along X carrying B along Z; a rapid that
+// turns A or B mid-section on a machine that states no A or B rate (a G0
+// lets each axis arrive in its own time, off the solved line); a mirrored or G68-turned work offset
+// (WcsFlip, WcsRotation control), which the pass's machine X Y Z do not
+// take; a setup that turns the part unless trunnionSetups is index (the
+// pass solves in the part's own frame, the trunnion's A0 B0 only when the
+// trunnion turns the part); and a work offset whose pivot image is not
+// another section's on the same offset. The pass solves a turned or
+// shifted setup's section about its work offset origin (#5223), so that
+// origin is the A B pivot's image, as a 3+2 index has it.
+var trunnionInverseKinematics = true;
+// ... so the pass starts each section at its first move, linked from nowhere: a solved section may follow a
+// turned setup's section (trunnionSetups index), whose moves end in that setup's own turned frame.
+var trunnionIndexAtSectionStart = true;
+// ... and has the pass time a rapid that turns A or B by the machine's
+// stated axis rates (#5313): it comes back with its InverseTimeFeed and is
+// written as G93 G1 blocks on the solved line, as a feed is.
+var trunnionTimedTurns = true;
+var solvedAt = null;  // the last solved block's X, Y and Z words and its Z: a rapid's order reads it
+function solvedMove(p) {
+  var who = "simultaneous A B move" + inOp() + ": ";
+  if (!trunnion()) throw new Error(who + mName() + " has no A along X carrying B along Z, the only trunnion the Haas post writes solved moves for");
+  if (wcsFlip || wcsRotControl()) throw new Error(who + "the work offset is " + (wcsFlip ? "mirrored" : "turned by G68") + " - the trunnion pass's X Y Z are the machine's");
+  if (has(p.C) && Math.abs(Number(p.C)) > A_EPS) throw new Error(who + "it states C" + fa(p.C) + ", which " + mName() + " has not");
+  var words = [Number(p.A), Number(p.B)], f = p.InverseTimeFeed;
+  var xw = "X" + fu(p.X), yw = "Y" + fu(p.Y), zw = "Z" + fu(p.Z);
+  seatKnown = true;
+  if (!tSection) {
+    if (tTurn === "bad") throw new Error(who + "the part turn is unreadable (PartTurn / PartShift) - refused rather than solved unturned");
+    var I = [1, 0, 0, 0, 1, 0, 0, 0, 1], R = tTurn || I, turned = false;
+    for (var i = 0; i < 9; i++) if (Math.abs(R[i] - I[i]) > 1e-9) turned = true;
+    if (turned && optStr("trunnionSetups", "refuse") !== "index") {
+      throw new Error(who + "the setup turns the part - the pass solves the section in the part's own frame, the trunnion's A0 B0 only when the trunnion turns the part: set the post option trunnionSetups to index");
+    }
+    var why = trunPivot(R);
+    if (why) throw new Error(who + why);
+    if (typeof machine === "undefined" || !has(machine.safeRetractZ)) throw new Error(who + mName() + " states no safe Z retract; the post lifts Z with G53 G0 to it before the table turns");
+    g94();
+    block(["G53", "G0", w("Z", machine.safeRetractZ)]);  // straight up before the table turns
+    trunTurn(words);
+    block(["G0", xw, yw]);
+    block(["G0", zw]);
+    xyUnknown = false;
+    aLifted = false;
+    tSection = true;
+    solvedAt = [xw, yw, zw, Number(p.Z)];
+    return;
+  }
+  var turns = !tNow || fa(words[0]) !== fa(tNow[0]) || fa(words[1]) !== fa(tNow[1]);
+  if (!has(f)) {
+    if (turns) throw new Error(who + "a rapid turns A or B - a G0 lets each axis arrive in its own time, off the solved line; state it as a feed, or state the machine's A and B rates so the pass times it");
+    g94();
+    var zMoves = zw !== solvedAt[2], up = zMoves && Number(p.Z) > solvedAt[3];
+    if (up) block(["G0", zw]);
+    if (xw !== solvedAt[0] || yw !== solvedAt[1]) block(["G0", xw, yw]);
+    if (zMoves && !up) block(["G0", zw]);
+    solvedAt = [xw, yw, zw, Number(p.Z)];
+    return;
+  }
+  var word = g93F(f);
+  if (!word) throw new Error(who + "it would take over 1000 minutes - its G93 F word cannot be written");
+  var aw = "A" + fa(words[0]), bw = "B" + fa(words[1]);
+  if (!g93) {
+    if (optBool("rotaryBrake", false) && !aFree) { block(["M11"]); block(["M13"]); aFree = true; }
+    block(["G93", "G1", xw, yw, zw, aw, bw, word]);
+    g93 = true;
+  } else {
+    block(["G1", xw, yw, zw, aw, bw, word]);
+  }
+  tNow = words;
+  tLast = words;
+  solvedAt = [xw, yw, zw, Number(p.Z)];
 }
 
 // The .mch tool-station coolant list carries names + M-codes. A
@@ -1586,6 +1719,7 @@ function onRapid() {
   if (feedRefused) return;
   startPreamble();
   compRefuse("a rapid");
+  if (properties.InverseTimeFeed !== undefined) { solvedMove(properties); return; }  // the trunnion pass solved it
   if (!motionFor(properties, "") || chainRapid()) return;
   if (aNext !== null) { turnMove(properties, true); return; }  // #5191: a rapid that turns A
   if (!xyFirst(properties.X, properties.Y, properties.Z, false)) return;  // #1633: refused - the move is not written
@@ -1594,6 +1728,10 @@ function onRapid() {
 function onLinear() {
   if (feedRefused) return;
   startPreamble();
+  if (properties.InverseTimeFeed !== undefined) {  // the trunnion pass solved it
+    if (!spindleStopped("feed move G1")) solvedMove(properties);
+    return;
+  }
   if (!motionFor(properties, "") || chainCut()) return;
   if (spindleStopped("feed move G1")) return;
   var f = fw(properties.FeedRate);

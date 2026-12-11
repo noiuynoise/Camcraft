@@ -59,6 +59,8 @@ pub fn collect(world: &World) -> ProjectFile {
                 Some(EntityKind::ModelGroup)
             } else if crate::sketch::is_sketch(world, &entity) {
                 Some(EntityKind::Sketch)
+            } else if crate::shared_geometry::is_geometry(world, &entity) {
+                Some(EntityKind::Geometry)
             } else {
                 None
             };
@@ -100,6 +102,7 @@ pub fn collect(world: &World) -> ProjectFile {
                         part_in_spindle: d.part_in_spindle.clone(),
                         trunnion_pivot: d.trunnion_pivot,
                         work_datum: d.work_datum,
+                        wcs_from_pivot: d.wcs_from_pivot,
                         order: d.order,
                     })
             } else {
@@ -136,6 +139,7 @@ pub fn collect(world: &World) -> ProjectFile {
                 params: ParamsDto::from_params(&op.params),
                 stamp: op.stamp.map(|g| g.0),
                 cache: model::toolpath_of(world, &entity).map(|c| PathDto::from_cache(&c)),
+                cache_gz: None,
                 area: AreaDto::from_controls(&op.area),
                 coolant: op.coolant,
                 after: op.after,
@@ -154,7 +158,8 @@ pub fn collect(world: &World) -> ProjectFile {
                 | Some(EntityKind::Sketch)
                 | Some(EntityKind::Entry)
                 | Some(EntityKind::Pattern)
-                | Some(EntityKind::ModelGroup) => None,
+                | Some(EntityKind::ModelGroup)
+                | Some(EntityKind::Geometry) => None,
                 Some(EntityKind::Stock)
                     if matches!(
                         stock,
@@ -212,6 +217,7 @@ pub fn collect(world: &World) -> ProjectFile {
                 entry: super::program_entry_dto::collect(world, &entity),
                 pattern: super::pattern_dto::collect(world, &entity),
                 model_group: super::model_group_dto::collect(world, &entity),
+                geometry: super::shared_geometry_dto::collect(world, &entity),
                 sketch: super::sketch_dto::collect(world, &entity),
                 flip: matches!(kind, Some(EntityKind::Wcs))
                     .then(|| crate::setup_wcs_flip::of_entity(world, &entity))

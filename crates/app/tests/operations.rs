@@ -49,9 +49,20 @@ mod carried_stock_depths;
 mod contour_dive_carry_precision;
 #[path = "operations/contour_arc_lead_ramp.rs"]
 mod contour_arc_lead_ramp;
+// #5611: a contour tab's thickness in the stock under a through cut.
+#[path = "operations/tab_height_stock.rs"]
+mod tab_height_stock;
+#[path = "operations/tab_note_cut.rs"]
+mod tab_note_cut;
 // #1449 (third slice): the Slot's pre-drilled entry.
 #[path = "operations/predrilled_slot.rs"]
 mod predrilled_slot;
+// #1929: cutter-centre distance pins for 2D Contour routes and centreline Trace post-gouge gate proof.
+#[path = "operations/contour_centre_distance.rs"]
+mod contour_centre_distance;
+// #5643: a 5-Axis Contour band inside a through window.
+#[path = "operations/contour5d_window.rs"]
+mod contour5d_window;
 // #5890: a plain click picks one face (the flat top beside fillets), a double-click the tangent faces.
 #[path = "operations/fillet_top_face.rs"]
 mod fillet_top_face;
@@ -7491,6 +7502,7 @@ fn rotary_flow_params(clearance: f64) -> OpParams {
         plunge_feed: 100.0,
         climb: true,
         link_style: camcraft_app::multiaxis::RotaryLinkStyle::Lift,
+        lateral_shift: 0.0,
         lead_deg: 0.0,
         lag_deg: 0.0,
         max_tilt_deg: 60.0,

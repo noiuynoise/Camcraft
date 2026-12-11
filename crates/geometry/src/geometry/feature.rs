@@ -50,7 +50,7 @@ mod g1_seam;
 mod contact;
 mod trail;
 mod runs;
-pub use runs::{RUN_LENGTH_RATIO, edge_runs, resolve_chain, run_containing, run_of_edges};
+pub use runs::{RUN_LENGTH_RATIO, edge_runs, lone_edge_runs, resolve_chain, run_containing, run_of_edges};
 mod vertex;
 pub use vertex::{VertexId, corner_verts, resolve_vertex, vertex_id, vertex_ids};
 mod names;

@@ -3,7 +3,10 @@
 
 use camcraft_cl::cl::{Move, MoveKind};
 
+use camcraft_geometry::geometry::units::MM_PER_INCH;
+
 use super::flatten::Unit;
+use super::known::axis_word;
 use crate::types::ParsedProgram;
 
 /// One read move, without a copy of the move.
@@ -70,7 +73,70 @@ pub(crate) fn trace(prog: &ParsedProgram, lines: &[&str]) -> Trace {
             None
         }
     });
+    let scale = match unit {
+        Some((Unit::Inches, _)) => MM_PER_INCH,
+        _ => 1.0,
+    };
+    intermediate_legs(&mut moves, prog, lines, scale);
     Trace { moves, unit }
+}
+
+/// A `G28`/`G30` line goes first to its intermediate point, a work-frame position named by the
+/// line's own axis words, and then to the reference (#5763). The leg to the intermediate point is
+/// judged as an ordinary rapid; only the leg to the reference is a machine-frame rapid. The reader
+/// leaves out a leg of length 0, so the leg of a line read as one move is found from the words: it
+/// is the leg to the intermediate point when that point is not where the move starts (in G90 the
+/// named values, in G91 the start plus them). The start flags follow the change.
+fn intermediate_legs(moves: &mut [ReadMove], prog: &ParsedProgram, lines: &[&str], scale: f64) {
+    let mut incremental = false;
+    let mut scanned = 0usize;
+    for i in 0..moves.len() {
+        let Some(here) = moves.get(i).copied() else { continue };
+        while scanned < here.line.min(lines.len()) {
+            let code = without_comments(lines.get(scanned).copied().unwrap_or(""));
+            if has_whole_g(&code, 91) {
+                incremental = true;
+            } else if has_whole_g(&code, 90) {
+                incremental = false;
+            }
+            scanned = scanned.saturating_add(1);
+        }
+        let src = here.line.checked_sub(1).and_then(|k| lines.get(k)).copied().unwrap_or("");
+        if !here.machine_frame || !reference_return_words(src) {
+            continue;
+        }
+        let same = |j: Option<usize>| j.and_then(|j| moves.get(j)).is_some_and(|m| m.line == here.line);
+        let to_intermediate = if same(i.checked_add(1)) {
+            true
+        } else if same(i.checked_sub(1)) {
+            false
+        } else {
+            let start = prog.sections.get(here.sec).and_then(|s| s.toolpath.moves.get(here.idx)).map(|m| m.from);
+            start.is_some_and(|p| {
+                let from = [p.x, p.y, p.z];
+                (0..3).any(|a| {
+                    axis_word(src, a).is_some_and(|v| {
+                        let target = if incremental { from[a] + v * scale } else { v * scale };
+                        (target - from[a]).abs() > 1e-6
+                    })
+                })
+            })
+        };
+        if to_intermediate && let Some(m) = moves.get_mut(i) {
+            m.machine_frame = false;
+        }
+    }
+    let mut after_machine = true;
+    for m in moves.iter_mut() {
+        m.start_unknown = after_machine;
+        after_machine = m.machine_frame;
+    }
+}
+
+/// The source line, with its comments removed, has a whole `G28` or `G30` word (a reference return).
+pub(crate) fn reference_return_words(source_line: &str) -> bool {
+    let code = without_comments(source_line);
+    has_whole_g(&code, 28) || has_whole_g(&code, 30)
 }
 
 /// The source line, with its comments removed, has a whole `G28`, `G30` or `G53` word.

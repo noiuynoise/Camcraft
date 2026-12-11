@@ -201,6 +201,7 @@ per_file! {
     step_box => "box.step",
     step_bspline_discontinuous => "bspline_discontinuous.step",
     step_bspline_dome => "bspline_dome.step",
+    step_drum_pocket => "drum_pocket.step",
     step_edge_gap_rim_0p009_inside_wall => "edge_gap/rim_0p009_inside_wall.step",
     step_edm_test_2axis => "edm/edm-test-2axis.step",
     step_edm_test_square => "edm/edm-test-square.step",

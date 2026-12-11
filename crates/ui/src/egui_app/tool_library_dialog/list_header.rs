@@ -9,9 +9,9 @@
 use egui::{Align, Key, Layout, TextEdit, Ui, WidgetInfo};
 use solidcraft_ui_kit::{Item, Menu};
 
-use crate::browser_files::{self, NEEDS_PICKER, NO_EXPORT};
-use crate::state::{ErrorScope, State, ToolSource};
-use crate::{actions, egui_app::colorvision, egui_app::error_text};
+use crate::browser_files::{self, NEEDS_PICKER};
+use crate::state::{State, ToolSource};
+use crate::actions;
 use camcraft_app::commands::ImportMode;
 
 /// The search box's AccessKit name and its placeholder text.
@@ -58,7 +58,7 @@ pub(super) fn draw(ui: &mut Ui, state: &mut State) {
                 .clicked();
             export = browser_files::button(
                 ui,
-                state.in_browser(NO_EXPORT),
+                None,
                 EXPORT,
                 "write the document's tools to a CamCraft (.camtools), PathPilot (.csv) or Hurco (.TCM) file",
             );
@@ -92,9 +92,7 @@ pub(super) fn draw(ui: &mut Ui, state: &mut State) {
     if guided {
         state.guided_tool = Some(crate::state::guided_tool::GuidedTool::new(state));
     }
-    if let Some(msg) = state.error_for(ErrorScope::Tool).map(str::to_owned) {
-        error_text::error_text(ui, colorvision::text_inks(ui, &state.world).error, &msg);
-    }
+    super::super::issues_card::tool_library_reasons::refusal_word(ui, state);
 }
 
 fn guided_button(ui: &mut Ui) -> bool {
