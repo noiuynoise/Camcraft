@@ -33,6 +33,8 @@ pub struct SettingValues {
     ground_shadow: bool,
     ambient_occlusion: bool,
     show_gizmo_names: bool,
+    /// The mouse navigation preset's id.
+    navigation: String,
     import_tool_holders: bool,
     ai_offline_only: bool,
     check_for_updates: bool,
@@ -221,6 +223,7 @@ impl State {
             ground_shadow: self.ground_shadow,
             ambient_occlusion: self.ambient_occlusion,
             show_gizmo_names: self.show_gizmo_names,
+            navigation: self.navigation.clone(),
             import_tool_holders: self.import_tool_holders,
             ai_offline_only: self.ai_chat.offline_only,
             check_for_updates: self.check_for_updates,
@@ -258,7 +261,7 @@ impl State {
             }
         }
         let view = |v: &SettingValues| {
-            (v.ui_scale, v.line_width, v.antialias, v.ground_shadow, v.ambient_occlusion, v.show_gizmo_names)
+            (v.ui_scale, v.line_width, v.antialias, v.ground_shadow, v.ambient_occlusion, v.show_gizmo_names, v.navigation.clone())
         };
         let prefs = |v: &SettingValues| {
             (v.import_tool_holders, v.ai_offline_only, v.check_for_updates, v.viewport_toolbar.clone())
@@ -270,6 +273,7 @@ impl State {
         self.ground_shadow = s.ground_shadow;
         self.ambient_occlusion = s.ambient_occlusion;
         self.show_gizmo_names = s.show_gizmo_names;
+        self.navigation.clone_from(&s.navigation);
         self.import_tool_holders = s.import_tool_holders;
         self.ai_chat.offline_only = s.ai_offline_only;
         self.check_for_updates = s.check_for_updates;
@@ -368,6 +372,6 @@ fn follow(base: &mut SettingValues, seen: &SettingValues, now: &SettingValues) {
     }
     moved!(
         theme, color_vision, ui_scale, line_width, antialias, ground_shadow, ambient_occlusion, show_gizmo_names,
-        import_tool_holders, ai_offline_only, check_for_updates, viewport_toolbar, cadmpeg
+        navigation, import_tool_holders, ai_offline_only, check_for_updates, viewport_toolbar, cadmpeg
     );
 }
