@@ -1370,7 +1370,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // #6102: a zone plan from the air comes with the air its moves
             // sweep past the stock (`WithAir`); every other plan with none.
             let adaptive = |pp: &PocketParams| -> Result<machining2d::WithAir, GenError> {
-                let plain = |t: Result<crate::cl::Toolpath, GenError>| t.map(|t| (t, None));
+                let plain = |t: Result<crate::cl::Toolpath, GenError>| t.map(|t| (t, false));
                 match (rest, method, avoid_spec.as_ref()) {
                     (Some(r), _, _) => plain(machining2d::rest_adaptive_previous(&region, pp, r, ahead_cols.as_ref())),
                     (None, machining2d::AdaptiveMethod::Spiral, Some(spec)) => {
@@ -1419,13 +1419,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // stock outline), never from the planner's own areas: the
             // region grown by the zone plan's reach, outside the stock.
             let outline = side.stock.as_ref().or(air_stock.as_ref());
-            let verified = match (air, outline) {
-                (true, Some(stock)) => {
-                    let air = relieved_region.offset(machining2d::zone_air_reach(d * 0.5))?.difference(stock)?;
-                    relieved_region.union(&air)?
-                }
-                _ => relieved_region,
-            };
+            let verified = machining2d::zone_verify_region(relieved_region, outline, air, d * 0.5, *stock_to_leave)?;
             (verified, path)
         }
         OpParams::Offset2D {

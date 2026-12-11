@@ -23,6 +23,7 @@ mod post;
 mod troch;
 
 pub use map::Map;
+pub(crate) use map::WINDOW_PER_R;
 #[cfg(test)]
 pub use map::pieces;
 pub use plan::plan;

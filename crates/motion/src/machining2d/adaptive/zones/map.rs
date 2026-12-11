@@ -13,7 +13,7 @@ use super::{Ask, ZoneError, refuse};
 
 /// The window past the remove's bounds (in tool radii): room for the
 /// descent in the air and the links round the zones.
-const WINDOW_PER_R: f64 = 5.0;
+pub(crate) const WINDOW_PER_R: f64 = 5.0;
 
 /// The keep is grown this much (mm) past the tool for the legal centres:
 /// past the offsets' arc tolerance (5 um).

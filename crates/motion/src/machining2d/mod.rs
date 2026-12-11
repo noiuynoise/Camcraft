@@ -131,7 +131,7 @@ mod pocket_zigzag;
 mod pocket_hsm;
 mod pocket_hsm_start;
 mod pocket_air_seat;
-pub use pocket_air_seat::zone_air_reach;
+pub use pocket_air_seat::zone_verify_region;
 mod pocket_strategy;
 mod pocket_troch;
 mod predrilled;

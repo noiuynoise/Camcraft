@@ -15,7 +15,7 @@
 use crate::entry::{Entry3D, dive_room};
 use crate::geo2d::{Point2, Region};
 
-use super::adaptive::{ZoneAsk, ZoneLoops, air_zones, boundary_dist, first_crossing};
+use super::adaptive::{ZONE_WINDOW_PER_R, ZoneAsk, ZoneLoops, air_zones, boundary_dist, first_crossing};
 use super::adaptive_troch::{AdaptiveTrochParams, WHO as TROCH_WHO};
 use super::face::GenError;
 use super::trochoid_slot::TrochoidReturn;
@@ -253,11 +253,23 @@ pub(super) fn gate_reach(r: f64) -> f64 {
     2.0 * r + AIR_ENTRY_GAP + 2.0 * SEAT_ROOM_PER_R * r + REACH_MARGIN
 }
 
-/// [`gate_reach`] for the verifier: how far past the stock edge a zone
-/// plan's moves can lie, so the air that the verdicts read as open beside
-/// the region is the region grown by this, outside the stock.
-pub fn zone_air_reach(r: f64) -> f64 {
-    gate_reach(r)
+/// The region the verdicts read for a zone plan from the air (#6102): the
+/// operation's `region` joined with the air the plan's moves can sweep
+/// past the stock. The zone plan keeps every cutter centre inside a window
+/// (`ZONE_WINDOW_PER_R` radii) about the bounds of the region on the stock,
+/// so its tool discs lie in that window grown by `r` and the stock to
+/// leave `leave`; the air is that window less the stock `outline`. Built
+/// from the inputs only (never from the planner's own areas) and outside
+/// the stock only, so every edge inside the stock stays a wall. Without a
+/// zone plan (`air` false) or without an outline the region is returned
+/// unchanged.
+pub fn zone_verify_region(region: Region, outline: Option<&Region>, air: bool, r: f64, leave: f64) -> Result<Region, crate::geo2d::GeoError> {
+    let (true, Some(stock)) = (air, outline) else { return Ok(region) };
+    let Some((lo, hi)) = region.intersect(stock)?.bounds() else { return Ok(region) };
+    let m = (ZONE_WINDOW_PER_R + 1.0) * r + leave.max(0.0) + REACH_MARGIN;
+    let pts = vec![Point2::new(lo.x - m, lo.y - m), Point2::new(hi.x + m, lo.y - m), Point2::new(hi.x + m, hi.y + m), Point2::new(lo.x - m, hi.y + m)];
+    let window = Region::new(vec![crate::geo2d::Loop::new(pts)?])?;
+    region.union(&window.difference(stock)?)
 }
 
 /// The first words of the note that says why an open area is not planned
