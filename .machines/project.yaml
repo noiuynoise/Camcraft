@@ -1,0 +1,20 @@
+# Machine setup for CamCraft. See the machines project-config instructions.
+defaultBranch: main
+defaultProfiles:
+  worker: claude
+  reviewer: claude
+dockerfile: Dockerfile
+# A full workspace build (egui, wgpu, geometry kernels) with several worktrees
+# building at once needs well above the 8 GB / 4 CPU default.
+resources:
+  memoryMb: 32768
+  cpus: 16
+  pids: 10000
+lanAccess: false
+# Fetch the locked crates once after the clone; worktrees share CARGO_HOME,
+# so they need no setup of their own.
+setupCommand: cargo fetch --locked
+worktreeSetupCommand: null
+limits:
+  maxLeadWorkers: 4
+  maxWorktrees: 6
