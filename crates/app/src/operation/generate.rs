@@ -1310,6 +1310,14 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     .flatten(),
                 around_part: around_band,
             };
+            // #6102: under Auto the plain planners (no rest pass, no "Do
+            // not touch" items) plan an area open past the stock edge
+            // from the air, as Outside does, where that plan passes every
+            // gate; the outline is read for that only, and `side` stays
+            // Auto with no stock, so every other plan is the Auto one.
+            let air_stock = (rest.is_none() && *pass_start == machining2d::PassStart::Auto && !around_band && avoid_spec.is_none())
+                .then(|| super::pass_start_stock::footprint(stock_region.as_ref(), frame.as_ref(), stock_facets.as_deref(), &src, &params, &material))
+                .flatten();
             // #1509 / #1588: the method picks the planner; both cut the same
             // region, the one the op's source and boundary settings give.
             // #1446: a rest pass reads the stock that the earlier
@@ -1335,7 +1343,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     machining2d::adaptive_spiral_avoid_on(&region, pp, spec, corner_relief, &side)
                 }
                 (None, machining2d::AdaptiveMethod::Spiral, None) => {
-                    machining2d::pocket_started_on(&region, pp, &holes, corner_relief, &side)
+                    machining2d::adaptive_op_spiral(&region, pp, &holes, corner_relief, &side, air_stock.as_ref())
                 }
                 // #1733: the loops are arcs already; the option is
                 // refused by name, never ignored (`sane` says it first).
@@ -1353,7 +1361,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     })
                 }
                 (None, machining2d::AdaptiveMethod::Trochoidal, None) => {
-                    machining2d::adaptive_trochoidal_on(&region, pp, troch, &side)
+                    machining2d::adaptive_op_trochoidal(&region, pp, troch, &side, air_stock.as_ref())
                 }
             };
             let mut path = adaptive(&pp)?;

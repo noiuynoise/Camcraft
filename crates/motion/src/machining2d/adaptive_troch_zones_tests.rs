@@ -3,10 +3,13 @@
 //! from one plunge in the air a level - its channels by trochoidal loops,
 //! the rest by passes held to the engagement limit - read on the old
 //! planner's own air law (`pocket_hsm::in_air`); no move stands in the
-//! part and no feed crosses another. A closed pocket, and Auto, keep the
-//! base commit's lanes byte for byte (digests read at c22fdf18d).
+//! part and no feed crosses another. A closed pocket, and Auto with no
+//! stock outline, keep the base commit's lanes byte for byte (digests
+//! read at c22fdf18d); the operation's Auto plans the open bay as Outside
+//! does.
 
-use super::super::adaptive_troch::{AdaptiveTrochParams, adaptive_trochoidal_on, adaptive_trochoidal_with};
+use super::super::adaptive_auto_air::{AUTO_FROM_AIR, TROCH_AUTO_AIR_SEEDED, adaptive_op_trochoidal};
+use super::super::adaptive_troch::{AdaptiveTrochParams, WHO, adaptive_trochoidal_on, adaptive_trochoidal_with};
 use super::super::pass_start::{PassStart, StartSide};
 use super::super::pocket::{PocketParams, PocketStrategy};
 use super::super::pocket_air_seat::TROCH_AIR_SEEDED;
@@ -213,22 +216,47 @@ fn auto_and_a_closed_pocket_under_outside_post_the_base_path_byte_for_byte() {
         if name == "closed" {
             let out = cut(&region, &params(10.0, bottom), &outside(stock()));
             assert!(format!("{:?}", out.moves) == format!("{:?}", base.moves), "closed under Outside: moves");
+            // The operation's Auto with the stock outline: no air side.
+            let auto = op_auto(&region, bottom);
+            assert_same(&auto, &base, "closed under the operation's Auto");
         }
     }
 }
 
-/// The open bay under Auto, two levels, is the plain path.
-#[test]
-#[ignore = "heavy lane: motion heavy: lib (about 40 s in debug for the two-level bay, #6102)"]
-fn auto_posts_the_base_path_on_the_open_bay() {
-    let bay = rect(0.0, -20.0, 48.0, 20.0);
-    assert_same(&cut(&bay, &params(10.0, -6.0), &StartSide::from(PassStart::Auto)), &plain(&bay, -6.0), "bay");
+/// The operation's Trochoidal plan under Auto with the stock outline.
+fn op_auto(region: &Region, bottom: f64) -> Toolpath {
+    let auto = StartSide::from(PassStart::Auto);
+    match adaptive_op_trochoidal(region, &params(10.0, bottom), &AdaptiveTrochParams::default(), &auto, Some(&stock())) {
+        Ok(t) => t,
+        Err(e) => panic!("Auto: {e}"),
+    }
 }
 
-/// The open bay under Auto to one level in place of two.
-#[test]
-#[ignore = "light lane: the one-level open bay (release); the full test is auto_posts_the_base_path_on_the_open_bay"]
-fn auto_posts_the_base_path_on_the_open_bay_light() {
+/// The operation's Auto on the open bay to `bottom` is Outside's zone
+/// plan move for move; its notes are Outside's under Auto's words, after
+/// the one that says the entry is from the air.
+fn auto_is_outside_on_the_bay(bottom: f64) {
     let bay = rect(0.0, -20.0, 48.0, 20.0);
-    assert_same(&cut(&bay, &params(10.0, -3.0), &StartSide::from(PassStart::Auto)), &plain(&bay, -3.0), "bay");
+    let (t, out) = (op_auto(&bay, bottom), cut(&bay, &params(10.0, bottom), &outside(stock())));
+    assert_eq!(t.moves.len(), out.moves.len(), "move count");
+    assert!(format!("{:?}", t.moves) == format!("{:?}", out.moves), "moves");
+    let mut said = vec![format!("{WHO}: {AUTO_FROM_AIR}")];
+    said.extend(out.notes.iter().map(|n| n.strip_prefix(TROCH_AIR_SEEDED).map_or_else(|| n.clone(), |rest| format!("{TROCH_AUTO_AIR_SEEDED}{rest}"))));
+    assert_eq!(t.notes, said, "notes");
+    assert!(t.notes.iter().any(|n| n.starts_with(TROCH_AUTO_AIR_SEEDED)), "{:?}", t.notes);
+}
+
+/// The open bay under the operation's Auto, two levels, is the Outside
+/// plan.
+#[test]
+#[ignore = "heavy lane: motion heavy: lib (about 40 s in debug for the two-level bay, #6102)"]
+fn auto_posts_the_outside_plan_on_the_open_bay() {
+    auto_is_outside_on_the_bay(-6.0);
+}
+
+/// The open bay under the operation's Auto to one level in place of two.
+#[test]
+#[ignore = "light lane: the one-level open bay (release); the full test is auto_posts_the_outside_plan_on_the_open_bay"]
+fn auto_posts_the_outside_plan_on_the_open_bay_light() {
+    auto_is_outside_on_the_bay(-3.0);
 }

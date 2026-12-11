@@ -146,7 +146,7 @@ pub const TROCHOIDAL_AVOID_OUTSIDE_NOTE: &str =
 /// under every other start, the lanes keep their bore helix (as Auto
 /// plans them), and under Outside a note says why.
 pub fn adaptive_trochoidal_on(region: &Region, p: &PocketParams, t: &AdaptiveTrochParams, side: &StartSide) -> Result<Toolpath, GenError> {
-    trochoidal_planned(region, p, t, None, side)
+    trochoidal_planned(region, p, t, None, side, None)
 }
 
 /// [`adaptive_trochoidal_with`] whose cutter-centre area is cut back by
@@ -159,16 +159,19 @@ pub(super) fn trochoidal_inside(
     t: &AdaptiveTrochParams,
     keepout: Option<&Region>,
 ) -> Result<Toolpath, GenError> {
-    trochoidal_planned(region, p, t, keepout, &StartSide::default())
+    trochoidal_planned(region, p, t, keepout, &StartSide::default(), None)
 }
 
-/// [`trochoidal_inside`] under "Pass starts at" `side`.
-fn trochoidal_planned(
+/// [`trochoidal_inside`] under "Pass starts at" `side`; under Auto with no
+/// keep-out, `air_stock` lets an open area be planned from the air
+/// (`adaptive_auto_air`).
+pub(super) fn trochoidal_planned(
     region: &Region,
     p: &PocketParams,
     t: &AdaptiveTrochParams,
     keepout: Option<&Region>,
     side: &StartSide,
+    air_stock: Option<&Region>,
 ) -> Result<Toolpath, GenError> {
     // The Adaptive doors (finite numbers, the load in (0, 50] % of D).
     let p = &PocketParams { strategy: PocketStrategy::Adaptive, ..*p };
@@ -200,10 +203,18 @@ fn trochoidal_planned(
     let mut why = Vec::new();
     if side.start == super::pass_start::PassStart::Outside && keepout.is_none() {
         let whole = |w: &str| format!("{WHO}: Pass starts at Outside - {w}, so each lane enters by its own bore helix");
-        match super::pocket_air_seat::trochoidal(region, p, t, side)? {
+        match super::pocket_air_seat::trochoidal(region, p, t, side, super::pocket_air_seat::TROCH_AIR_SEEDED)? {
             Some(Ok(path)) => return Ok(path),
             Some(Err(w)) => why.push(whole(&format!("no zone plan from the air past the open edge: the plan {w}"))),
             None => why.push(whole(&super::pocket_air_seat::no_air_why(side))),
+        }
+    }
+    if keepout.is_none()
+        && let Some(tried) = super::adaptive_auto_air::trochoidal_from_air(region, p, t, side, air_stock)
+    {
+        match tried {
+            Ok(path) => return Ok(path),
+            Err(note) => why.push(note),
         }
     }
     let planned = plan_all_lanes(region, &center, p, t)?;
@@ -212,7 +223,7 @@ fn trochoidal_planned(
 
 /// The lanes `planned` of `center` posted on every level, each from its
 /// own bore, the clean-up after them, and the method's checks; `why`:
-/// the notes that say why an Outside start keeps the bores.
+/// the notes that say why a start from the air keeps the bores.
 fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketParams, t: &AdaptiveTrochParams, why: &[String]) -> Result<Toolpath, GenError> {
     let reach = if p.stock_to_leave > 0.0 { region.offset(-p.stock_to_leave)? } else { region.clone() };
     let clean = plan_cleanup_checked(region, center, &reach, &planned.layouts, &planned.used_center, &planned.cleared, p, t)?;

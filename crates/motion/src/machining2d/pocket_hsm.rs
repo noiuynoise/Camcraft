@@ -14,7 +14,7 @@
 use crate::entry::{Entry3D, dive_room};
 use crate::geo2d::{Loop, Point2, Region};
 
-use super::adaptive::{AdaptiveSpec, Return, Travel, boundary_dist, central_point, corner_radius, first_crossing, plan, preferred_seed};
+use super::adaptive::{AdaptiveSpec, Return, Travel, boundary_dist, central_point, corner_radius, plan, preferred_seed};
 use super::face::GenError;
 use super::level_rings::ring_plan;
 use super::pass_start::{PassStart, StartSide};
@@ -59,22 +59,11 @@ pub(crate) fn adaptive_passes(center: &Region, p: &PocketParams, what: &str, tro
 /// the part (an Outside band), which names the start wall.
 #[allow(clippy::too_many_arguments)] // the HSM plan, its stock, and the #3316/#3355 start drawn from both
 pub(super) fn adaptive_ordered(region: Option<&Region>, center: &Region, p: &PocketParams, what: &str, trochoid: bool, stock: Option<&Region>, start: PassStart, around_part: bool, seat: Option<EntryRoom>) -> Result<Planned, GenError> {
-    let (passes, notes, rest, room, joins, travel, refused) = hsm_passes(center, p, stock, start == PassStart::Outside, seat)?;
-    // A plan that would cross itself is never posted (the verifier's
-    // crossing law, asked of the plan first); one refused past its
-    // planning budget (issue #13) has no passes to judge.
-    let cross = if refused.is_some() { None } else { first_crossing(&passes) };
-    let levels = super::equal_steps::cut_levels_for(p.top_z, &p.links.approach,p.bottom_z, p.stepdown)?.len();
-    let budget = refused.or_else(|| over_budget(&travel, levels));
-    if rest <= HSM_REST_MAX && cross.is_none() && budget.is_none() {
-        return Ok((passes, notes, PocketStrategy::Adaptive, room, joins));
-    }
-    let s = PocketStrategy::OffsetRings;
-    let why = match (cross, budget) {
-        (Some(x), _) => format!("for this area crosses itself at ({:.2}, {:.2})", x.x, x.y),
-        (None, Some(why)) => why,
-        (None, None) => format!("left {:.0}% of the area it could not cut within twice the load", rest * 100.0),
+    let why = match super::pocket_hsm_start::hsm_judged(center, p, stock, start == PassStart::Outside, seat)? {
+        Ok(planned) => return Ok(planned),
+        Err(why) => why,
     };
+    let s = PocketStrategy::OffsetRings;
     let troch = if trochoid { super::pocket_troch::trochoid_passes(center, p)? } else { Err("is not tried here".to_owned()) };
     let note = match troch {
         Ok((passes, tnotes, room, joins)) => {

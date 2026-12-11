@@ -593,7 +593,8 @@ stands, and a note on the path says why.
   as its bore, and each level plunges down it with no helix and no ramp.
   This needs a hole proved open to the last cut level, a centre at least
   0.05 mm inside the cutter-centre area, a centre-cutting tool and **Pass
-  starts at** Auto. Rest machining, the Trochoidal method and **Do not
+  starts at** Auto, on an area that Auto does not enter from the air.
+  Rest machining, the Trochoidal method and **Do not
   touch** items do not read holes yet, and each says so in a note.
 - **3D Pocket:** on the plain ladder each level plunges down a hole that is
   open to the plane of the level, whose centre lies inside the cutter-centre
@@ -672,7 +673,14 @@ apply to Spiral.
 **Pass starts at** (Passes tab) sets where each level starts. It is the
 same option as on 2D Offset:
 
-- **Auto** is the plan that 2D Adaptive always cut.
+- **Auto** enters an area that is open past the stock edge, or ends on
+  it, from the air, exactly as **Outside** does (see below), where that
+  plan holds. Elsewhere, and wherever the plan from the air does not hold,
+  Auto is the plan that 2D Adaptive always cut. It never falls back to
+  Outside's Offset rings. When the open area keeps that plan, a note
+  says why. Auto plans from the air only without rest machining and
+  without **Do not touch** items, and not on the band of an Outside
+  containment round the part.
 - **Outside** starts at the outer edge of the area and works in. Where
   the area reaches past the stock edge with room for an entry in air,
   the adaptive plan cuts the band from the air inward and ends on the
@@ -695,7 +703,10 @@ not bore. Where the open edge is too narrow, or the entry cannot be
 proved clear of the stock, or (Trochoidal) the Return is Retract or the
 whole path reads over a stated **Max engagement**, the operation keeps
 its usual entry and the notes say why. The stock outline decides what is open: clamps
-and fixtures are not read.
+and fixtures are not read. Under Auto a note says that the area is
+entered from the air, so that you check that the air there is clear.
+A plan from the air does not read pre-drilled holes, or the Trochoidal
+**Entry** and **Return** settings; the notes say so.
 
 The Trochoidal method has no ring order: it refuses Inside.
 

@@ -28,6 +28,10 @@ pub(crate) const HELICAL_PASS_START_REFUSED: &str =
 /// What the three values do: the row's hover text.
 const PASS_START_HINT: &str = "Auto: the order this operation always cut. Inside: start at the part or island wall and work out. Outside: start at the outer edge and work in. Each ring follows the edge it starts from, one stepover at a time. With an Outside containment the outer edge is the stock edge, so each level starts in air. Where the first ring runs along a wall, or the area is narrower than the tool plus one stepover, a cut takes the full tool width and the toolpath shows a warning";
 
+/// What Auto does on 2D Adaptive (#6102), after [`PASS_START_HINT`] in
+/// its row's hover text.
+pub(crate) const ADAPTIVE_AUTO_AIR_HINT: &str = "2D Adaptive: Auto enters an area open past the stock edge from the air, as Outside does, where that plan holds; elsewhere it is the plan 2D Adaptive always cut, never Outside's rings. Clamps and fixtures are not read, and a note says so";
+
 /// What the values mean on a Bore (#3360): a hole has no inner wall.
 pub(crate) const BORE_PASS_START_HINT: &str = "Bore: a hole has no inner wall, so Inside cuts from the centre out, as Auto does. Outside cuts the wall ring first and then works in to the centre";
 
@@ -57,6 +61,15 @@ pub(crate) fn pass_start_names() -> Vec<&'static str> {
 
 /// The row itself; `tag` scopes the combo id per kind.
 pub(super) fn pass_start_row(ui: &mut Ui, tag: &str, start: &mut PassStart) {
+    row(ui, tag, start, PASS_START_HINT);
+}
+
+/// The row of 2D Adaptive: its hover text also says what Auto does there.
+pub(super) fn adaptive_pass_start_row(ui: &mut Ui, tag: &str, start: &mut PassStart) {
+    row(ui, tag, start, &format!("{PASS_START_HINT}. {ADAPTIVE_AUTO_AIR_HINT}"));
+}
+
+fn row(ui: &mut Ui, tag: &str, start: &mut PassStart, help: &str) {
     let names = pass_start_names();
     let before = PassStart::ALL.iter().position(|s| s == start).unwrap_or(0);
     let mut idx = before;
@@ -66,7 +79,7 @@ pub(super) fn pass_start_row(ui: &mut Ui, tag: &str, start: &mut PassStart) {
     {
         *start = *s;
     }
-    hint(ui, PASS_START_HINT);
+    hint(ui, help);
 }
 
 /// The row for a kind with no pass order (#3356): the same label and

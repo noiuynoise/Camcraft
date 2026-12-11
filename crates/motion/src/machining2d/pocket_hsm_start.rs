@@ -12,7 +12,8 @@ use super::adaptive_method::AdaptiveMethod;
 use super::level_rings::ring_plan;
 use super::pass_start::{PassStart, StartSide, pass_start_fallbacks, uncounted};
 use super::pocket::{PocketParams, PocketStrategy};
-use super::pocket_hsm::{Planned, RINGS_FALLBACK, adaptive_ordered};
+use super::adaptive::first_crossing;
+use super::pocket_hsm::{EntryRoom, HSM_REST_MAX, Planned, RINGS_FALLBACK, adaptive_ordered, hsm_passes, over_budget};
 
 /// The Adaptive pocket's passes under `side`. `side.stock` is the stock
 /// outline in the area's own frame (`None`: not known here).
@@ -62,6 +63,27 @@ pub(crate) fn adaptive_passes_from(
             adaptive_ordered(Some(region), center, p, what, false, None, side.start, side.around_part, None)
         }
     }
+}
+
+/// The HSM plan of `center` held to its gates (`hsm_passes`, its
+/// arguments): the plan, or why it is refused. With `air_only` a plan
+/// returned has every piece planned from the air.
+pub(super) fn hsm_judged(center: &Region, p: &PocketParams, stock: Option<&Region>, air_only: bool, seat: Option<EntryRoom>) -> Result<Result<Planned, String>, GenError> {
+    let (passes, notes, rest, room, joins, travel, refused) = hsm_passes(center, p, stock, air_only, seat)?;
+    // A plan that would cross itself is never posted (the verifier's
+    // crossing law, asked of the plan first); one refused past its
+    // planning budget (issue #13) has no passes to judge.
+    let cross = if refused.is_some() { None } else { first_crossing(&passes) };
+    let levels = super::equal_steps::cut_levels_for(p.top_z, &p.links.approach, p.bottom_z, p.stepdown)?.len();
+    let budget = refused.or_else(|| over_budget(&travel, levels));
+    if rest <= HSM_REST_MAX && cross.is_none() && budget.is_none() {
+        return Ok(Ok((passes, notes, PocketStrategy::Adaptive, room, joins)));
+    }
+    Ok(Err(match (cross, budget) {
+        (Some(x), _) => format!("for this area crosses itself at ({:.2}, {:.2})", x.x, x.y),
+        (None, Some(why)) => why,
+        (None, None) => format!("left {:.0}% of the area it could not cut within twice the load", rest * 100.0),
+    }))
 }
 
 /// Why the Trochoidal method refuses `start` (#3355), or `None`. Its

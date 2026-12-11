@@ -130,7 +130,7 @@ fn never_in_the_part(t: &Toolpath, area: &Region, open: &Region) {
 }
 
 fn open_of(area: &Region, p: &PocketParams) -> Region {
-    match air_seeded(area, p, &side(PassStart::Outside, Some(stock()))) {
+    match air_seeded(area, p, &side(PassStart::Outside, Some(stock())), AIR_SEEDED) {
         Ok(Some(Ok((_, open)))) => open,
         other => panic!("no air-seeded plan: {:?}", other.map(|o| o.map(|r| r.map(|_| ())))),
     }
@@ -185,9 +185,11 @@ fn assert_same(t: &Toolpath, plain: &Toolpath, what: &str) {
     assert_eq!(t.notes, plain.notes, "{what}: notes");
 }
 
-/// Auto on the open bay with a stock plans as the plain pocket (Auto with
-/// no stock is that call; both read in one run: no golden of a build
-/// profile).
+/// Auto on the open bay with a stock, through `pocket_started_on` (the
+/// door of the Pocket and of every caller but the 2D Adaptive
+/// operation's, `adaptive_auto_air`), plans as the plain pocket (Auto
+/// with no stock is that call; both read in one run: no golden of a
+/// build profile).
 #[test]
 fn the_open_bay_under_auto_is_unchanged() {
     let p = params(Entry3D::Helix);

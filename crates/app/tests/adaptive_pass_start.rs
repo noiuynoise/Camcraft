@@ -9,7 +9,10 @@
 //! Trochoidal method refuses Inside by name; Outside enters an open edge
 //! from the air (#6102). The option rides the undoable
 //! EditOperationParams through MCP `edit_operation` and the project
-//! file, and Auto is absent from both.
+//! file, and Auto is absent from both. Under Auto an area with an open
+//! edge of its own is planned from the air as Outside plans it (#6102,
+//! pinned in `motion::machining2d::adaptive_auto_air`); the band round
+//! the part has none, so Auto keeps its plan there.
 //!
 //! Gate map: covers app::operation (generate, params digest, sane),
 //! app::mcp (edit_operation, undo), app::project (params, params_impl),
@@ -21,7 +24,7 @@ mod area_support;
 mod common;
 
 use area_support::*;
-use camcraft_app::machining2d::{AdaptiveMethod, PassStart};
+use camcraft_app::machining2d::{self, AdaptiveMethod, PassStart};
 use camcraft_app::mcp::Server;
 use camcraft_app::operation::HeightReference;
 use serde_json::{Value, json};
@@ -180,6 +183,17 @@ fn fig8_inside_adaptive_starts_on_the_part_wall_and_cuts_out_to_the_edge() {
         .collect();
     assert!(edges.iter().any(|p| p.x < 0.0), "no stock-edge cut on the left ({} edge cut(s))", edges.len());
     assert!(edges.iter().any(|p| p.x > 0.0), "no stock-edge cut on the right ({} edge cut(s))", edges.len());
+}
+
+/// #6102: the band of an Outside containment surrounds the part, so it
+/// has no open edge of its own: Auto keeps the Auto plan and says
+/// nothing of an entry from the air.
+#[test]
+fn fig8_auto_adaptive_round_the_part_keeps_the_auto_plan() {
+    let (world, _h, name, stock) = fig8_world();
+    let (path, warnings) = adaptive_op(&world, &name, stock, PassStart::Auto, AdaptiveMethod::Spiral).expect("generates");
+    let air = |n: &String| n.contains(machining2d::AUTO_FROM_AIR) || n.contains(machining2d::AUTO_AIR_NOT_USED);
+    assert!(!path.notes.iter().chain(&warnings).any(air), "notes {:?} warnings {warnings:?}", path.notes);
 }
 
 /// The Trochoidal method has no ring order: it refuses Inside by name,

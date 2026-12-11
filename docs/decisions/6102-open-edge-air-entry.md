@@ -4,10 +4,18 @@
 past the stock outline, or ends on it, is entered from the air outside the
 stock and walked into from the open side. Trochoidal does this for #6102,
 slice A of #1587. Spiral does it for #5568 with a zone plan: one descent
-in the air a level, every other pass reached by a floor link. Auto
-stays byte for byte, and a closed pocket keeps its entry under every
-setting. Fixtures and clamps are not read: the stock outline is the only
-judge of "open".
+in the air a level, every other pass reached by a floor link. Under
+Auto (the user's decision, below) the 2D Adaptive operation plans an
+open area from the air as Outside does, where that plan holds, and
+keeps its old plan everywhere else. A closed pocket keeps its entry under
+every setting. Fixtures and clamps are not read: the stock outline is the
+only judge of "open".
+
+**This changes the default output.** A 2D Adaptive at its default "Pass
+starts at" (Auto), on an area that runs past the stock outline or ends
+on it, now posts a different path: the plan from the air in place of the
+bore or helix in the core. Closed pockets, areas round the part, rest
+passes and "Do not touch" keep their output byte for byte.
 
 **Where the logic lives (kernel-first, thin adapters):** #1587 says to build
 this in the path kernel and not to extend the old planner. The kernel does
@@ -40,8 +48,55 @@ stage signature changed; the kernel code is in new sibling files.
 
 **Why:** It respects the maintainer's line (the logic is in the kernel),
 and still ships a visible, pinned behaviour. Both modes share one air-side
-reading. Making it opt-in under Outside keeps the default output unchanged
-(the safety floor of `crates/motion`).
+reading. Auto takes it only where it passes every gate of Outside, and
+says so in a note, so the default output changes only where the plan
+from the air is proved (the safety floor of `crates/motion`).
+
+**Auto** (the user, through the lead, 2026-12-11: "I want auto to default
+to outside if possible then inside"; "inside" is the old Auto plan, not
+Pass starts at Inside):
+- Where: the 2D Adaptive operation's plain planners only, Spiral and
+  Trochoidal (`adaptive_auto_air.rs`: `adaptive_op_spiral`,
+  `adaptive_op_trochoidal`, called from `generate.rs` alone). `generate`
+  reads the stock outline for it under Auto with no rest pass, no "Do not
+  touch" items and not on the band round the part (an Outside
+  containment); its `side` stays Auto with no stock, so every other plan
+  is the old one. The 2D Pocket (its Adaptive strategy too), the rest
+  passes, the keep-out planners and the 3-D ladders do not reach it.
+- Trigger: the kernel's air side of the area (`air_side_of` asked with
+  an Outside side, at the least reach of any zone plan's gate). No air
+  side: the old Auto call, byte for byte, with no note.
+- The plan is Outside's, move for move: Spiral takes the #1950 plan when
+  every piece starts from the air (`hsm_judged` with `air_only`), else,
+  where a piece has no air start, the zone plan (`air_seeded`); it is
+  posted with the Outside side. Trochoidal takes `trochoidal`, after
+  the method's own checks. The signal is the result of those functions,
+  not the strategy of the plan (the trochoid fallback is Adaptive too).
+- Every plan from the air under Auto carries the note `AUTO_FROM_AIR`
+  (enters from the air; clamps and fixtures are not modelled), and its
+  first note names the descent with "Pass starts at Auto", never
+  "Outside".
+- Any failure (a gate, a kernel refusal, an error while it is planned or
+  posted) falls back to the old Auto call, never to Outside's rings or
+  to "Outside" notes, with one note `AUTO_AIR_NOT_USED` that says why.
+  The note is only on an area with an air side (or where the kernel
+  refuses to read one). It does not match the ring-fallback counter
+  (`rings_fallbacks`), so it raises no rings warning.
+- Pre-drilled holes: where the plan from the air wins, the holes are
+  not read, and a note says so (the old Auto seated the Spiral on a
+  proved hole). The Trochoidal Entry and Return settings are not read
+  there either; `trochoidal` says so already.
+- Precedence with #1950: in the 2D operation the old Auto passed no
+  stock, so #1950 never ran under Auto there. Auto now takes Outside's
+  order: the #1950 plan of every piece first, then the zone plan. The 3-D
+  ladder's Auto (`machining3d/hsm.rs`, `adaptive_passes` with the stock)
+  keeps its #1950 plan and does not call this.
+- Cost: an open area whose plan from the air fails is planned twice (the
+  attempt, then the old Auto plan).
+- Dropped: keying the hook on a stock outline under Auto (the 2D Pocket
+  passes one under Auto for #3744, so its Adaptive strategy would change
+  too); a new `StartSide` field (53 constructors); loosening
+  `air_side_of`'s gate for Auto (its pin says Auto reads no air side).
 
 **Safety rules held:**
 - Every descent disc is clear of the stock by `AIR_GAP` (5 um) at every
@@ -156,9 +211,8 @@ reading. Making it opt-in under Outside keeps the default output unchanged
 - Trochoidal is allowed under Outside: the refusal in
   `trochoidal_pass_start_refusal` is lifted for Outside only, and Inside
   stays refused. #6102 says an open region "is entered from the air"
-  automatically. Dropped: doing that under Auto (it changes the default
-  output, and that is the maintainer's call), and a new flag (no new
-  parameter is needed).
+  automatically, and the user asked for it under Auto (above). Dropped: a
+  new flag (no new parameter is needed).
 
 **Not verified:**
 - fixtures and clamps;
@@ -230,6 +284,18 @@ same run (`pocket`, `adaptive_trochoidal_with`, and for the Spiral hook
 `passes_from` against `instead`). A digest recorded in one build profile
 did not hold in the other.
 
+**Pinned, Auto** (`adaptive_auto_air_tests.rs`, the fixtures above at
+R = 5, two levels, the default load): A to D and G under the operation's
+Auto are Outside's plan move for move, with Auto's notes; F is the old
+Auto plan to the byte; E, whose plan from the air fails, is the old Auto
+plan move for move after the one note. Off Auto, round a part and with
+no stock outline the entry is `pocket_started_on`, byte for byte.
+Trochoidal (`adaptive_troch_zones_tests.rs`): the open bay under the
+operation's Auto is Outside's plan (the heavy and light lanes), and the
+closed pocket is the old path to the byte. `pocket_started_on` under
+Auto with a stock (the Pocket's door) still plans the open bay as the
+plain pocket.
+
 **Seen on drawings, not pinned** (at 39d64bb29, before the zone plan,
 with the first Trochoidal air entry that the zone plan replaced):
 Trochoidal enters from the air on the bay, the corner notch and the 30°
@@ -237,8 +303,8 @@ edge. A 40-wide slot whose lanes run across the slot gets no lane end at
 the open edge, so it keeps its bores and a note.
 
 **Cost to change:**
-- Making it automatic (Auto) is one condition in each adapter, plus new
-  goldens. It needs the maintainer.
+- Taking Auto back to the old plan is the two calls in `generate.rs`
+  (pass no stock outline) and the Auto pins.
 - Moving to the kernel planner (#4895) deletes the two adapter sets and
   keeps the kernel modules and their tests. The Spiral zone plan moves
   into `crates/pathkernel` as it is; its two traits are then implemented

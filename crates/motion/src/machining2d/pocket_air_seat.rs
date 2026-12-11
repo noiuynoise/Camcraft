@@ -58,7 +58,9 @@ type Seeded = Option<Result<(Planned, Region), String>>;
 ///   name and says `why`.
 /// - `Ok(Some(Ok(planned)))`: the plan, with its open centre area: every
 ///   move of it below the retract plane is in that area.
-pub(super) fn air_seeded(region: &Region, p: &PocketParams, side: &StartSide) -> Result<Seeded, GenError> {
+///
+/// `first`: the words of the note that names the air entry.
+pub(super) fn air_seeded(region: &Region, p: &PocketParams, side: &StartSide, first: &str) -> Result<Seeded, GenError> {
     let r = p.tool_diameter * 0.5;
     let helix_r = match p.entry {
         Entry3D::Helix => p.helix_radius.max(0.0),
@@ -82,7 +84,7 @@ pub(super) fn air_seeded(region: &Region, p: &PocketParams, side: &StartSide) ->
     }
     let Some(stock) = side.stock.as_ref() else { return Ok(None) };
     let ask = zone_ask(p, p.optimal_load * (1.0 + PLAN_TOL), helix_r, None);
-    Ok(Some(seated(region, stock, p, &ask, ("adaptive", AIR_SEEDED))))
+    Ok(Some(seated(region, stock, p, &ask, ("adaptive", first))))
 }
 
 /// The zone plan's ask for `p`: no cut over `limit` (ae/D), a descent of
@@ -164,7 +166,7 @@ pub(super) fn instead(region: &Region, p: &PocketParams, side: &StartSide, old: 
     if !refused {
         return Ok((old, None));
     }
-    Ok(match air_seeded(region, p, side)? {
+    Ok(match air_seeded(region, p, side, AIR_SEEDED)? {
         Some(Ok((planned, open))) => (planned, Some(open)),
         Some(Err(why)) => {
             let (passes, notes, s, room, joins) = old;
@@ -199,10 +201,11 @@ pub(super) fn no_air_why(side: &StartSide) -> String {
 /// - `Ok(None)`: no air side; the caller bores its lanes as Auto does.
 /// - `Ok(Some(Err(why)))`: an air side, but the plan is not made or not
 ///   proved; the caller bores its lanes and says `why`.
-pub(super) fn trochoidal(region: &Region, p: &PocketParams, t: &AdaptiveTrochParams, side: &StartSide) -> Result<Option<Result<Toolpath, String>>, GenError> {
+///
+/// `first`: the words of the note that names the air entry.
+pub(super) fn trochoidal(region: &Region, p: &PocketParams, t: &AdaptiveTrochParams, side: &StartSide, first: &str) -> Result<Option<Result<Toolpath, String>>, GenError> {
     let r = p.tool_diameter * 0.5;
-    let reach = 2.0 * r + AIR_ENTRY_GAP + 2.0 * SEAT_ROOM_PER_R * r + REACH_MARGIN;
-    match air_side_of(region, side, &Region::empty(), r, p.stock_to_leave, reach) {
+    match air_side_of(region, side, &Region::empty(), r, p.stock_to_leave, gate_reach(r)) {
         Ok(Some(_)) => {}
         Ok(None) => return Ok(None),
         Err(e) => return Ok(Some(Err(e.to_string()))),
@@ -217,7 +220,7 @@ pub(super) fn trochoidal(region: &Region, p: &PocketParams, t: &AdaptiveTrochPar
     // The engagement asked is a cap: planned at it, not past it by the
     // spiral's planning tolerance.
     let ask = zone_ask(&pz, ae, 0.0, Some(ZoneLoops { width: t.loop_width }));
-    let planned = match seated(region, stock, &pz, &ask, (TROCH_WHO, TROCH_AIR_SEEDED)) {
+    let planned = match seated(region, stock, &pz, &ask, (TROCH_WHO, first)) {
         Ok(planned) => planned,
         Err(why) => return Ok(Some(Err(why))),
     };
@@ -242,6 +245,12 @@ pub(super) fn trochoidal(region: &Region, p: &PocketParams, t: &AdaptiveTrochPar
         }
     }
     Ok(Some(Ok(path)))
+}
+
+/// The air past the stock edge the gate of every zone plan asks the
+/// kernel for, for a tool of radius `r` (mm): the least of any descent's.
+pub(super) fn gate_reach(r: f64) -> f64 {
+    2.0 * r + AIR_ENTRY_GAP + 2.0 * SEAT_ROOM_PER_R * r + REACH_MARGIN
 }
 
 /// The first words of the note that says why an open area is not planned
