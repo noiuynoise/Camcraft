@@ -152,8 +152,49 @@ fn seated(region: &Region, stock: &Region, p: &PocketParams, ask: &ZoneAsk, (who
         z.rest * 100.0,
         z.air_share() * 100.0
     ));
+    notes.extend(left_uncut(region, stock, &open, p).map_err(|e| e.to_string())?.into_iter().map(|n| format!("{who}: {n}")));
     let seat = EntryRoom { seed: found, clear: boundary_dist(&open, found) - 1e-6, helix_r, tess };
     Ok(((z.walks, notes, PocketStrategy::Adaptive, Some(seat), z.joins), open))
+}
+
+/// The words, after the planner's name, of the note of each piece of the
+/// area a zone plan leaves uncut (#6102): the app counts them as one
+/// warning ([`left_uncut_pieces`]).
+pub const LEFT_UNCUT: &str = "left uncut - the zone plan from the air reaches no part of the piece at";
+
+/// The least overlap (mm2) of a piece with the cutter's reach that reads
+/// as a cut.
+const TOUCH_AREA: f64 = 1e-6;
+
+/// The notes of each connected piece of `region` on `stock` that no
+/// cutter position of the zone plan's legal centres `open` touches: its
+/// place, the floor level, its width (twice its largest inscribed
+/// radius) and the tool's. Corner residue of a piece that is cut is not
+/// a piece left: only a piece the cutter's disc never reaches is named.
+fn left_uncut(region: &Region, stock: &Region, open: &Region, p: &PocketParams) -> Result<Vec<String>, GenError> {
+    let geo = |e: crate::geo2d::GeoError| GenError::Invalid(format!("measuring the pieces left uncut: {e}"));
+    let r = 0.5 * p.tool_diameter;
+    let reach = open.offset(r).map_err(geo)?;
+    let leave = p.stock_to_leave.max(0.0);
+    let mut said = Vec::new();
+    for piece in super::adaptive::zones::pieces(&region.intersect(stock).map_err(geo)?).map_err(|e| GenError::Invalid(e.to_string()))? {
+        if piece.intersect(&reach).map_err(geo)?.area().abs() > TOUCH_AREA {
+            continue;
+        }
+        let Some((lo, hi)) = piece.bounds() else { continue };
+        let (c, half) = (Point2::new(0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y)), 0.5 * (hi.x - lo.x).max(hi.y - lo.y));
+        let width = super::pocket_seat::widest_piece(&piece, half + 1.0).map_or_else(|| "of a width not measured".to_owned(), |w| format!("{w:.3} mm wide"));
+        let needs = if leave > 0.0 { format!("the {:.3} mm the {:.3} mm tool needs with {leave:.3} mm left on each wall", p.tool_diameter + 2.0 * leave, p.tool_diameter) } else { format!("the {:.3} mm tool", p.tool_diameter) };
+        said.push(format!("{LEFT_UNCUT} ({:.2}, {:.2}) at Z{:.3}: it is {width} against {needs}, and has no open edge - cut it with a smaller tool or another operation", c.x, c.y, p.bottom_z));
+    }
+    Ok(said)
+}
+
+/// How many pieces the notes say a zone plan left uncut (#6102: the op
+/// raises a warning for them, not only the notes).
+#[must_use]
+pub fn left_uncut_pieces(notes: &[String]) -> usize {
+    notes.iter().filter(|n| n.contains(LEFT_UNCUT)).count()
 }
 
 /// The Adaptive plan `old` of an Outside area, or in its place the zone

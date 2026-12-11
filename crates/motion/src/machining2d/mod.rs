@@ -131,7 +131,7 @@ mod pocket_zigzag;
 mod pocket_hsm;
 mod pocket_hsm_start;
 mod pocket_air_seat;
-pub use pocket_air_seat::zone_verify_region;
+pub use pocket_air_seat::{LEFT_UNCUT, left_uncut_pieces, zone_verify_region};
 pub use pocket_seat::NARROWER_THAN_TOOL;
 mod pocket_strategy;
 mod pocket_troch;

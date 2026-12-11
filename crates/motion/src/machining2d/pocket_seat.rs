@@ -143,7 +143,7 @@ pub(super) fn narrower_than_tool(region: &Region, p: &PocketParams, air: Option<
 /// inward offset that leaves any area, found by bisection up to `hi`
 /// (the offset the caller already found empty). `None` where an offset
 /// fails or a bound is not finite.
-fn widest_piece(region: &Region, hi: f64) -> Option<f64> {
+pub(super) fn widest_piece(region: &Region, hi: f64) -> Option<f64> {
     if !(hi.is_finite() && hi > 0.0) {
         return None;
     }

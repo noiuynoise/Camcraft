@@ -384,3 +384,97 @@ fn a_wall_beside_the_open_edge_stays_a_wall_in_the_verified_region() {
         assert!(room(c) >= r - tol, "{what}: a legal cutter reads as a gouge ({:.4})", room(c));
     }
 }
+
+
+/// A round through hole of `d` mm about (`x`, `y`): 64 chords about the
+/// circle, so its inscribed circle is the hole's own.
+fn circle(x: f64, y: f64, d: f64) -> Region {
+    let rc = 0.5 * d / (std::f64::consts::PI / 64.0).cos();
+    let pts: Vec<(f64, f64)> = (0..64)
+        .map(|k| {
+            let a = f64::from(k) * std::f64::consts::TAU / 64.0;
+            (x + rc * a.cos(), y + rc * a.sin())
+        })
+        .collect();
+    poly(&pts)
+}
+
+/// The three through holes of the user case (#6102), each (x, y, d).
+const THROATS: [(f64, f64, f64); 3] = [(20.0, 25.4, 5.105), (40.0, 25.4, 5.105), (60.0, 25.4, 4.76)];
+
+/// The user case (#6102), synthetic: the 88.9 x 50.8 part, its stock
+/// grown 3.175 mm in X and 6.35 mm in Y, cut at Z0 (the part's bottom).
+/// The area there is the stock less the part's silhouette (the margin
+/// ring, open to the air on all four sides) and the part's three through
+/// holes as closed pieces, each narrower than the 10 mm tool. The area,
+/// the stock, and the material the cutter must keep off (the stock less
+/// the area: the part with its throat walls).
+fn user_case() -> (Region, Region, Region) {
+    let stock = rect(-3.175, -6.35, 92.075, 57.15);
+    let Ok(mut area) = stock.difference(&rect(0.0, 0.0, 88.9, 50.8)) else { panic!("ring") };
+    for (x, y, d) in THROATS {
+        let Ok(a) = area.union(&circle(x, y, d)) else { panic!("throat") };
+        area = a;
+    }
+    let Ok(keep) = stock.difference(&area) else { panic!("part") };
+    (area, stock, keep)
+}
+
+/// The user case planned under `start`, at `leave`.
+fn user_plan(start: PassStart, leave: f64) -> (Toolpath, bool) {
+    let (area, stock, _) = user_case();
+    let (side, air) = match start {
+        PassStart::Auto => (side(PassStart::Auto), Some(&stock)),
+        _ => (StartSide { start, stock: Some(stock.clone()), around_part: false }, None),
+    };
+    let p = PocketParams { stock_to_leave: leave, ..params() };
+    match adaptive_op_spiral(&area, &p, &[], &CornerRelief::default(), &side, air) {
+        Ok(planned) => planned,
+        Err(e) => panic!("{start:?} at {leave}: {e}"),
+    }
+}
+
+/// The user case (#6102) under Outside and under Auto: the ring is
+/// planned from the air, and the three throats, which no cutter position
+/// reaches, are each named as left uncut, with the floor level, the
+/// throat's width and the tool's; nothing else is named. No cutting move
+/// comes nearer than r + leave to the part polygon or a throat wall.
+#[test]
+fn the_user_case_plans_the_ring_and_names_each_throat_left_uncut() {
+    let (_, _, keep) = user_case();
+    for (start, leave) in [(PassStart::Outside, 0.0), (PassStart::Auto, 0.0), (PassStart::Outside, 0.5)] {
+        let (t, air) = user_plan(start, leave);
+        assert!(air, "{start:?} at {leave}: a zone plan from the air, notes {:?}", t.notes);
+        assert!(t.moves.iter().any(|m| m.kind != crate::cl::MoveKind::Rapid && m.to.z < params().top_z), "{start:?}: no cut");
+        let left: Vec<&String> = t.notes.iter().filter(|n| n.contains(crate::machining2d::LEFT_UNCUT)).collect();
+        assert_eq!(left.len(), 3, "{start:?} at {leave}: {:?}", t.notes);
+        assert_eq!(crate::machining2d::left_uncut_pieces(&t.notes), 3);
+        let tool = if leave > 0.0 { "against the 11.000 mm the 10.000 mm tool needs with 0.500 mm left on each wall".to_owned() } else { "against the 10.000 mm tool".to_owned() };
+        for ((x, y, d), n) in THROATS.iter().zip(&left) {
+            let at = format!("adaptive: {} ({x:.2}, {y:.2}) at Z0.000: it is ", crate::machining2d::LEFT_UNCUT);
+            let Some(rest) = n.strip_prefix(&at) else { panic!("{start:?}: {n}") };
+            let Some((w, tail)) = rest.split_once(" mm wide ") else { panic!("{n}") };
+            let Ok(w) = w.parse::<f64>() else { panic!("{n}") };
+            assert!((w - d).abs() < 2e-3, "{n}: width {w} against {d}");
+            assert!(tail.starts_with(&tool), "{n}");
+        }
+        let p = PocketParams { stock_to_leave: leave, ..params() };
+        let (dist, at) = clearance(&t, &keep, p.top_z);
+        assert!(dist >= 0.5 * p.tool_diameter + leave - OFFSET_CHORD, "{start:?} at {leave}: move {at} stands {dist:.6} mm off the part");
+    }
+}
+
+/// The margin's 4 mm hole (a closed piece no cutter reaches) is named
+/// once; an area whose every piece is cut (the open fixtures) names none.
+#[test]
+fn only_a_piece_no_cutter_reaches_is_named_left_uncut() {
+    let Ok((t, _)) = margin_plan(PassStart::Outside, &params()) else { panic!("margin") };
+    let left: Vec<&String> = t.notes.iter().filter(|n| n.contains(crate::machining2d::LEFT_UNCUT)).collect();
+    assert_eq!(left.len(), 1, "{:?}", t.notes);
+    assert!(left[0].contains("(42.00, 22.00) at Z0.000: it is 4.000 mm wide against the 10.000 mm tool"), "{}", left[0]);
+    for tag in ['A', 'C', 'G'] {
+        let (region, stock) = fixture(tag);
+        let t = outside(&region, &stock);
+        assert_eq!(crate::machining2d::left_uncut_pieces(&t.notes), 0, "{tag}: {:?}", t.notes);
+    }
+}
