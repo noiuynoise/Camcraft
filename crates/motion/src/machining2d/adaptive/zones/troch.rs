@@ -13,24 +13,15 @@
 use crate::geo2d::{Point2, Region};
 
 use super::clear::Shop;
+use super::medial::{Line, SAMPLE, WALL, clearance, medial};
 use super::map::pieces;
 use super::path::{densify, dist, length, nearest_on, thinned};
 use super::{FloorRouter, LoadOracle, ZoneError, entry};
 
-/// The inward offset, as a share of the half-width, that leaves the
-/// thin strip about the medial line.
-const SHRINK: f64 = 0.92;
-/// The lane keeps the points at least this share of the half-width off
-/// the walls (its ends curl toward the corners).
-const KEEP: f64 = 0.985;
-/// The medial line is sampled about this often (mm).
-const SAMPLE: f64 = 0.25;
 /// A lane starts where this many loops in a row cross no posted walk.
 const START_CLEAR: usize = 3;
 /// The medial line is straightened within this share of its half-width.
 const STRAIGHT: f64 = 0.05;
-/// The loops keep this far (mm) inside the centres' walls.
-const WALL: f64 = 0.01;
 /// The angle (degrees) a front arc meets the band's wall at.
 const END_DEG: f64 = 10.0;
 /// A front arc is walked in chords of this many degrees at most.
@@ -49,164 +40,6 @@ const PITCH_SHRINK: f64 = 0.7;
 const MIN_PITCH_PER_R: f64 = 0.01;
 /// Loops a lane at most (never hang).
 const MAX_LOOPS: usize = 4000;
-/// Halvings the half-width is found in.
-const BISECT: usize = 40;
-
-/// The half-width of `reg`: the deepest inward offset that leaves some of it.
-fn half_width(reg: &Region) -> Result<f64, ZoneError> {
-    let Some((lo, hi)) = reg.bounds() else { return Ok(0.0) };
-    let (mut a, mut b) = (0.0, 0.5 * (hi.x - lo.x).min(hi.y - lo.y));
-    for _ in 0..BISECT {
-        if b - a <= 1e-4 {
-            break;
-        }
-        let m = 0.5 * (a + b);
-        if reg.offset(-m)?.is_empty() {
-            b = m;
-        } else {
-            a = m;
-        }
-    }
-    Ok(a)
-}
-
-/// `pts` as `m` points spaced evenly by arc length.
-fn resample(pts: &[Point2], m: usize) -> Vec<Point2> {
-    let line = Line::new(pts.to_vec());
-    (0..m).map(|k| line.at(line.len() * k as f64 / (m - 1).max(1) as f64)).collect()
-}
-
-/// The clearance of `p` in `reg`: its distance to the boundary, 0 outside.
-fn clearance(reg: &Region, p: Point2) -> f64 {
-    if !reg.contains(p) {
-        return 0.0;
-    }
-    nearest_on(reg, p).map_or(0.0, |q| dist(p, q))
-}
-
-/// The half-width of `reg` at its throat: the deepest inward offset that
-/// leaves it in one piece (a channel with wider ends is read at its
-/// narrowest).
-fn throat(reg: &Region) -> Result<f64, ZoneError> {
-    let (mut a, mut b) = (0.0, half_width(reg)?);
-    if reg.offset(-b)?.loops().len() == 1 {
-        return Ok(b);
-    }
-    for _ in 0..BISECT {
-        if b - a <= 1e-4 {
-            break;
-        }
-        let m = 0.5 * (a + b);
-        if reg.offset(-m)?.loops().len() == 1 {
-            a = m;
-        } else {
-            b = m;
-        }
-    }
-    Ok(a)
-}
-
-/// The medial line of the channel `reg` and its half-width (at its
-/// throat), or `None` where `reg` is no single channel.
-fn medial(reg: &Region) -> Result<Option<(Vec<Point2>, f64)>, ZoneError> {
-    let c = throat(reg)?;
-    if c <= 2.0 * WALL {
-        return Ok(None);
-    }
-    let thin = reg.offset(-(SHRINK * c))?;
-    let [one] = thin.loops() else { return Ok(None) };
-    let pts = one.points();
-    let n = pts.len();
-    if one.area() <= 0.0 || n < 3 {
-        return Ok(None);
-    }
-    // The strip's two ends: the farthest pair (two sweeps).
-    let far = |from: Point2| (0..n).max_by(|&a, &b| dist(pts[a], from).total_cmp(&dist(pts[b], from)));
-    let Some(i) = far(pts[0]) else { return Ok(None) };
-    let Some(j) = far(pts[i]) else { return Ok(None) };
-    if i == j {
-        return Ok(None);
-    }
-    let side = |a: usize, b: usize| {
-        let mut out = vec![pts[a]];
-        let mut k = a;
-        while k != b {
-            k = (k + 1) % n;
-            out.push(pts[k]);
-        }
-        out
-    };
-    let a = side(i, j);
-    let mut b = side(j, i);
-    b.reverse();
-    let m = ((length(&a).max(length(&b)) / SAMPLE).ceil() as usize).clamp(2, 1 << 14);
-    let line: Vec<Point2> = resample(&a, m).iter().zip(resample(&b, m)).map(|(p, q)| Point2::new(0.5 * (p.x + q.x), 0.5 * (p.y + q.y))).collect();
-    // The longest run off the walls by most of the half-width.
-    let (mut best, mut from) = ((0, 0), None);
-    for (k, &p) in line.iter().enumerate() {
-        match (clearance(reg, p) >= KEEP * c, from) {
-            (true, None) => from = Some(k),
-            (false, Some(f)) => {
-                if k - f > best.1 - best.0 {
-                    best = (f, k);
-                }
-                from = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some(f) = from
-        && line.len() - f > best.1 - best.0
-    {
-        best = (f, line.len());
-    }
-    let run = line.get(best.0..best.1).unwrap_or(&[]);
-    Ok((run.len() >= 2).then(|| (run.to_vec(), c)))
-}
-
-/// A polyline read by arc length.
-struct Line {
-    pts: Vec<Point2>,
-    acc: Vec<f64>,
-}
-
-impl Line {
-    fn new(pts: Vec<Point2>) -> Line {
-        let mut acc = Vec::with_capacity(pts.len());
-        let mut s = 0.0;
-        acc.push(0.0);
-        for w in pts.windows(2) {
-            s += dist(w[0], w[1]);
-            acc.push(s);
-        }
-        Line { pts, acc }
-    }
-
-    fn len(&self) -> f64 {
-        self.acc.last().copied().unwrap_or(0.0)
-    }
-
-    fn at(&self, s: f64) -> Point2 {
-        let n = self.pts.len();
-        if n < 2 {
-            return self.pts.first().copied().unwrap_or_default();
-        }
-        let s = s.clamp(0.0, self.len());
-        let i = self.acc.partition_point(|&a| a <= s).clamp(1, n - 1);
-        let (a, b) = (self.pts[i - 1], self.pts[i]);
-        let l = self.acc[i] - self.acc[i - 1];
-        let t = if l > 0.0 { ((s - self.acc[i - 1]) / l).clamp(0.0, 1.0) } else { 0.0 };
-        Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
-    }
-
-    /// The unit direction at `s`: the chord from `s - h` to `s + h`.
-    fn dir(&self, s: f64, h: f64) -> Option<Point2> {
-        let (a, b) = (self.at(s - h), self.at(s + h));
-        let l = dist(a, b);
-        (l > 1e-9).then(|| Point2::new((b.x - a.x) / l, (b.y - a.y) / l))
-    }
-}
-
 /// `p` on the output's 1e-6 mm lattice: a link lands on its lattice point,
 /// so a loop's lead starts exactly where the last loop's arc started (a
 /// shared vertex, not one a rounding to one side of it).
@@ -450,54 +283,5 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::geo2d::Loop;
-
-    fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Region {
-        let Ok(l) = Loop::new(vec![Point2::new(x0, y0), Point2::new(x1, y0), Point2::new(x1, y1), Point2::new(x0, y1)]) else { panic!("loop") };
-        let Ok(r) = Region::new(vec![l]) else { panic!("region") };
-        r
-    }
-
-    #[test]
-    fn a_channel_has_its_centre_line_and_a_square_has_none_long_enough() {
-        let Ok(Some((line, c))) = medial(&rect(0.0, -1.0, 16.0, 1.0)) else { panic!("a channel") };
-        assert!((c - 1.0).abs() < 1e-3, "{c}");
-        assert!(line.iter().all(|p| p.y.abs() < 0.02), "{line:?}");
-        assert!(length(&line) > 13.5, "{}", length(&line));
-        let Ok(sq) = medial(&rect(0.0, 0.0, 20.0, 20.0)) else { panic!("square") };
-        let short = sq.as_ref().is_none_or(|(l, _)| length(l) < 5.0);
-        assert!(short, "{sq:?}");
-    }
-
-    #[test]
-    fn the_loops_stay_in_their_band_and_advance_climb() {
-        let line = Line::new(vec![Point2::new(0.0, 0.0), Point2::new(10.0, 0.0)]);
-        let ws: Vec<Vec<Point2>> = loops(&line, 1.0, 0.5, true).into_iter().map(|l| l.on).collect();
-        assert_eq!(ws.len(), 21);
-        for w in &ws {
-            assert!(w.iter().all(|p| p.y.abs() <= 1.0 + 1e-9), "{w:?}");
-        }
-        // A front arc runs from the right wall to the left one, ahead.
-        let arc = &ws[0];
-        assert!(arc[0].y < 0.0 && arc[arc.len() - 1].y > 0.0 && arc.iter().any(|p| p.x > 0.8));
-        // Each later piece runs on from the last one's end, back through
-        // its cut to its start, and no chord of the lane crosses another.
-        assert_eq!(ws[1][0], arc[arc.len() - 1]);
-        assert!(ws[1].contains(&arc[0]));
-        let all: Vec<Point2> = ws.iter().flat_map(|w| w.iter().skip(usize::from(w.as_ptr() != ws[0].as_ptr())).copied()).collect();
-        let cross = |a: Point2, b: Point2, c: Point2, d: Point2| {
-            let o = |p: Point2, q: Point2, r: Point2| (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-            let near = |p: Point2, q: Point2| dist(p, q) < 1e-9;
-            let s = |p: Point2, q0: Point2, q1: Point2| if near(p, q0) || near(p, q1) { 0.0 } else { o(q0, q1, p) };
-            let (oa, ob, oc, od) = (s(c, a, b), s(d, a, b), s(a, c, d), s(b, c, d));
-            oa * ob < 0.0 && oc * od < 0.0
-        };
-        for i in 0..all.len() - 1 {
-            for j in i + 2..all.len() - 1 {
-                assert!(!cross(all[i], all[i + 1], all[j], all[j + 1]), "chords {i} and {j} cross");
-            }
-        }
-    }
-}
+#[path = "troch_tests.rs"]
+mod tests;

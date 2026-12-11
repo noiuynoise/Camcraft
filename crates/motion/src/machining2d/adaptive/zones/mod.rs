@@ -16,6 +16,7 @@ use crate::geo2d::{GeoError, Point2};
 mod clear;
 mod entry;
 mod map;
+mod medial;
 mod path;
 mod plan;
 mod post;
