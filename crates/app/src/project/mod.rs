@@ -201,6 +201,7 @@ mod wire;
 pub use wire::*;
 mod save;
 pub use save::{save, save_text};
+mod cache_codec;
 // #3609: a project open read-only refuses a save over its own file.
 mod read_only;
 pub use read_only::refuse_read_only_save;

@@ -97,40 +97,18 @@ role. A review counts by its evidence and by the independence of its agent
    labels. It still checks for live owners and moved heads. Failed authority
    reads are not permission to claim collaborator ownership. Use the same
    cleanup step 9 for every exit, including skip, moved head and failure.
-1. **Skip check.** `collabs=$(gh api repos/NeoTech/Camcraft/collaborators --jq '.[] | select(.permissions.push) | .login')` (collaborators of the base repository the PR targets; a fork's own owner is not one by being the fork's owner), then
-   `gh pr view <N> --json headRefOid,reviews,comments,state,isDraft,author,headRepositoryOwner`.
+1. **Skip check.** `gh pr view <N> --json headRefOid,reviews,comments,state,isDraft,author,headRepositoryOwner`.
    If the PR is closed, merged or a draft, report "skipped: <why>" and stop.
-   Then count the counted reviews of the exact head. A marker alone is not
-   a counted review:
+   Then count the counted reviews of the exact head (`<number> <author> <headRefOid> <have>/<need> <agents_csv>`):
 
    ```bash
-   export RULE_FROM=$(gh pr view 5253 --repo NeoTech/Camcraft --json mergedAt --jq '.mergedAt // "9999"')
-   COLLABS=$(echo $collabs) gh pr view <N> --repo NeoTech/Camcraft \
-     --json headRefOid,body,reviews,comments \
-     --jq 'def agent: [scan("(?m)^Agent: *([^·\n]*[^ ·\n])") | .[0]] | first // "";
-           (env.COLLABS | split(" ")) as $c
-           | .headRefOid as $s | (.body // "" | agent) as $author
-           | [(.reviews + .comments)[] | select(.author.login as $a | $c | index($a))
-              | select(.body | startswith("<!-- pr-reviewer: " + $s + " -->"))
-              | (.body | agent) as $g
-              | if $g != "" and $g != $author then $g
-                elif $g == "" and (.submittedAt // .createdAt) < env.RULE_FROM then "old:" + .author.login
-                else empty end] | unique | "\(length) \(join(","))"'
+   cargo xtask merge-plan --reviewed-heads <N> --repo NeoTech/Camcraft
    ```
 
-   It prints the number and the agent ids of the records that a
-   collaborator posted with the marker of the full head as the first line
-   and an `Agent:` id that differs from the PR body. An id `old:<login>`
-   is a record without the `Agent:` line from before `RULE_FROM`, the merge
-   time of PR #5253 (`9999` while that PR is not merged). If the command
-   prints an error or exits with a code that is not 0, stop and report the
-   error: it is not a count of 0. Open each of them and
-   check the rows of its level (AGENTS.md **Review tier**): a record
-   without a row of its level is not counted. The head is reviewed when the
-   count is 1 or more, and 2 or more by different agent ids for a `P1` PR.
+   The command checks the `<!-- pr-reviewer: <headRefOid> -->` marker, an `Agent:` id and account matching the record author (and differing from the PR body, or a legacy marker without `Agent:` posted before `RULE_FROM`, the merge time of PR #5253), the `Level:` line and the presence of a markdown evidence table, GraphQL edit history (`editor` vs `author`, and `lastEditedAt`), safety-floor path prefixes, and current or open-time `P1` on linked issues. It does not check the specific rows of the level (Review tier), or the diff-content trigger of **A safety PR is read from the diff**: open each record and check the rows of its level yourself. If the command prints an error or exits non-zero, stop and report the error. The head is reviewed when `<have> >= <need>`.
    Then report "skipped: already reviewed at <sha7>" and stop. A
-   non-collaborator's marker is ignored (AGENTS.md "Only collaborators'
-   reviews count"). A review without the `Agent:` line counts only when it
+   marker of each account counts (AGENTS.md "Only collaborators' reviews
+   count", condition 1, the maintainer's order of 2026-12-10). A review without the `Agent:` line counts only when it
    was posted before the merge of PR #5253 (`RULE_FROM`).
    A head that has a counted review gets no second review round (AGENTS.md
    **One review for each head**). The exceptions are only these, and the

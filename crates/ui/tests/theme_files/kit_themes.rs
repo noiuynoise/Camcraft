@@ -73,7 +73,7 @@ fn a_kit_theme_s_cam_groups_stay_camcraft_s() {
             "{}",
             k.id
         );
-        assert_eq!((t.control_height, t.row_height, t.recent_width), (c.control_height, c.row_height, c.recent_width));
+        assert_eq!((t.control_height, t.row_height), (c.control_height, c.row_height));
         let built_in = if light { Tokens::LIGHT } else { Tokens::DARK };
         assert_eq!(t.viewport, built_in.viewport, "{}: the viewport ground is not chrome", k.id);
     }

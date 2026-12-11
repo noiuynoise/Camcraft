@@ -117,7 +117,7 @@ fn post_downloads_the_gated_program_and_a_refusal_offers_nothing() {
     h.run();
     {
         let st = &h.state().state;
-        assert!(st.status.starts_with("post refused: "), "status: {}", st.status);
+        assert!(st.status.starts_with("Post refused"), "status: {}", st.status);
         assert!(st.post_refusal.is_some(), "the reason gets its window");
         assert!(browser_files::take_offered().is_empty(), "a refused post offers nothing");
     }
@@ -162,16 +162,14 @@ fn a_file_button_is_greyed_with_its_reason_in_the_browser() {
 }
 
 #[test]
-fn browser_shell_initializes_app_logging_and_repaints_pending_cpu_eye() {
+fn browser_shell_initializes_app_logging() {
     let src = include_str!("../shell_web.rs");
     assert!(
         src.contains("camcraft_app::logging::init()"),
         "shell_web must initialize camcraft_app logging so app tracing reaches the browser console"
     );
-    assert!(
-        src.contains("cpu_pending"),
-        "shell_web must request a repaint while StockEye has a CPU march pending"
-    );
+    // The pending-stock repaint is a behavior test in view_pass:
+    // a_browser_frame_repaints_while_cpu_stock_work_is_pending.
 }
 
 // #1437: the setup sheet, tool list, machined stock and tool library

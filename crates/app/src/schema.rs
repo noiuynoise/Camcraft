@@ -553,6 +553,15 @@ pub struct ToolAssembly(pub Vec<AssemblyLink>);
 /// the datum on the `C` platter centre. Read through
 /// [`crate::setup_trunnion`]; written only by `SetSetupTrunnion`, the
 /// datum transfer and the project loader.
+/// `wcs_from_pivot` (#5455) is the setup's WCS origin from the point its
+/// work-turning rotary pivots about (a point of the rotary line; for two
+/// rotaries, where their lines meet), mm along the document axes: the
+/// swing clauses measure the sweep from `origin - wcs_from_pivot`.
+/// `None`, the default and every earlier file, states none: the clauses
+/// read the WCS origin as the pivot, and the post says so. Read through
+/// [`crate::posting::swing_pivot`]; written only by
+/// `SetSetupWcsFromPivot`, `SetWcsOrigin` (which restates it by the
+/// origin's move, so the pivot stays put) and the project loader.
 /// `order` (#3447) is the setup's place in the program: `CreateSetup`
 /// writes the next number, so a setup added later posts later whatever
 /// its name. `None`, every earlier file, sorts first and by name
@@ -577,6 +586,7 @@ pub struct SetupDef {
     pub part_in_spindle: Option<crate::part_in_spindle::PartInSpindle>,
     pub trunnion_pivot: Option<[f64; 3]>,
     pub work_datum: Option<crate::setup_trunnion::WorkDatum>,
+    pub wcs_from_pivot: Option<[f64; 3]>,
     pub order: Option<u32>,
 }
 

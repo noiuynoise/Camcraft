@@ -27,6 +27,8 @@ pub(crate) fn closable(
     body: impl FnOnce(&mut Ui),
 ) -> bool {
     super::icons::ensure_kit_icons();
+    #[cfg(test)]
+    test_theme(ctx);
     let closed = solidcraft_ui_kit::Window::new(id, icon, title)
         .cards(cards(width))
         .show_body(ctx, |ui| {
@@ -34,6 +36,17 @@ pub(crate) fn closable(
             body(ui);
         });
     closed || escape_closes(ctx, id)
+}
+
+/// Test harnesses that draw one window directly have no shell to install the
+/// kit's faces: install them once per context.
+#[cfg(test)]
+fn test_theme(ctx: &Context) {
+    let done = Id::unique("kit-window-test-theme");
+    if ctx.data(|d| d.get_temp::<bool>(done)).is_none() {
+        super::theme::apply(ctx);
+        ctx.data_mut(|d| d.insert_temp(done, true));
+    }
 }
 
 /// A closable editor window over a draft the user is typing (#5958).
@@ -58,6 +71,33 @@ pub(crate) fn editor(
     let window = solidcraft_ui_kit::Window::new(id, icon, title).cards(cards(width)).actions(footer.0, "", footer.1);
     let window = if footer.0.is_empty() { window } else { window.fields() };
     window.show(ctx, true, body)
+}
+
+/// A form dialog with a fixed footer (#5958, #6191): the primary action, the
+/// closing one and an optional third stay in the kit's footer, so a long
+/// body scrolls and its buttons never do. Enter picks nothing (the kit's
+/// `fields` form); Escape closes only while the window is the top one.
+/// The footer is `(primary, closing, third)`, and the kit sets its order
+/// (#6301, the kit order OK / Cancel / Apply as in `kit_prompt`): a caller
+/// passes labels, never an order, and draws no buttons of its own.
+/// Returns whether the title row's close was clicked, and the footer answer.
+pub(crate) fn dialog(
+    ctx: &Context,
+    id: Id,
+    (icon, title): (&str, &str),
+    width: f32,
+    footer: (&str, &str, Option<&str>),
+    valid: bool,
+    body: impl FnOnce(&mut Ui),
+) -> (bool, Action) {
+    super::icons::ensure_kit_icons();
+    #[cfg(test)]
+    test_theme(ctx);
+    let window = solidcraft_ui_kit::Window::new(id, icon, title).cards(cards(width)).actions(footer.0, footer.1, footer.2).fields();
+    under_escape_rule(ctx, id, || window.show(ctx, valid, |ui| {
+        wrap_text(ui);
+        body(ui);
+    }))
 }
 
 /// Help and notes in a kit window wrap to its width: the kit's scope cuts

@@ -93,7 +93,7 @@ pub(super) fn pick_of(env: &Env, v: &Value) -> Result<GeoSel, String> {
 }
 
 /// One `{model, id}` pick whose entity passes `target`.
-fn pick_on(env: &Env, v: &Value, target: fn(&Env, &str) -> Result<Entity, String>) -> Result<GeoSel, String> {
+pub(super) fn pick_on(env: &Env, v: &Value, target: fn(&Env, &str) -> Result<Entity, String>) -> Result<GeoSel, String> {
     let Value::Object(m) = v else {
         return Err(format!("a pick is an object {{\"model\", \"id\"}}, got {v}"));
     };

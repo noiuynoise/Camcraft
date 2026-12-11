@@ -25,6 +25,9 @@ mod gen_failure;
 // #4719: the 2D Pocket vertical retract feed and its conditional version step.
 #[path = "project_roundtrip/pocket_retract_feed.rs"]
 mod pocket_retract_feed;
+// #5574: compact JSON + gzip-compressed toolpath cache round trip and error pins.
+#[path = "project_roundtrip/cache_compression.rs"]
+mod cache_compression;
 
 use std::path::PathBuf;
 

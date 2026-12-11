@@ -102,6 +102,7 @@ pub fn collect(world: &World) -> ProjectFile {
                         part_in_spindle: d.part_in_spindle.clone(),
                         trunnion_pivot: d.trunnion_pivot,
                         work_datum: d.work_datum,
+                        wcs_from_pivot: d.wcs_from_pivot,
                         order: d.order,
                     })
             } else {
@@ -138,6 +139,7 @@ pub fn collect(world: &World) -> ProjectFile {
                 params: ParamsDto::from_params(&op.params),
                 stamp: op.stamp.map(|g| g.0),
                 cache: model::toolpath_of(world, &entity).map(|c| PathDto::from_cache(&c)),
+                cache_gz: None,
                 area: AreaDto::from_controls(&op.area),
                 coolant: op.coolant,
                 after: op.after,

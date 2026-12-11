@@ -53,8 +53,8 @@ pub fn current_stamp(
 thread_local! {
     /// Test seam (#5766): digest as a document saved before the salt did.
     static SKIP_R_PLANE_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// Test seam (#5636): digest as a document saved before the deburr loop salt did.
-    static SKIP_DEBURR_LOOP_5636_SALT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Test seam (#5636, #5638): the Multi-Axis Deburr salt of a saved era, empty before #5636.
+    static DEBURR_SALT_ERA: std::cell::Cell<&'static [u8]> = const { std::cell::Cell::new(DEBURR_SALT) };
 }
 
 #[cfg(test)]
@@ -68,13 +68,13 @@ const fn skip_r_plane_salt() -> bool {
 }
 
 #[cfg(test)]
-fn skip_deburr_loop_5636_salt() -> bool {
-    SKIP_DEBURR_LOOP_5636_SALT.with(std::cell::Cell::get)
+fn deburr_salt() -> &'static [u8] {
+    DEBURR_SALT_ERA.with(std::cell::Cell::get)
 }
 
 #[cfg(not(test))]
-const fn skip_deburr_loop_5636_salt() -> bool {
-    false
+const fn deburr_salt() -> &'static [u8] {
+    DEBURR_SALT
 }
 
 /// The digest at an explicit generator-output version - the test seam for
@@ -112,6 +112,7 @@ fn stamp_salted(
 /// The skin-law salt: #5680, moved by #6190 (a rapid's corner band no
 /// longer reads cleared, so a 5680-era cache reads Stale once).
 const SKIN_SALT: &[u8] = b"pocket3d-skin-lift-6190";
+const DEBURR_SALT: &[u8] = b"multiaxis-deburr-runout-5638";
 
 /// The stamp a project saved under an older skin law carries: `salt` is
 /// that law's salt, empty before #5680 (the test seam of that salt).
@@ -195,49 +196,8 @@ fn stamp_full(
     // #5821: the 2D start-side air entry reads a model stock's whole
     // silhouette; only those caches read Stale once.
     super::stamp_air_stock::write(world, setup, params, &mut h);
-    // #2965: the multi-axis, rotary and cross-drill kinds answer to the
-    // first-traverse law now. Only their caches read Stale once; the
-    // salt above stays, so no other kind's stamp moves.
-    if super::first_traverse::newly_judged(params) {
-        h.write(b"first-traverse-2965");
-    }
-    // #5766: an upright drill's hole-to-hole rapid at its R plane is
-    // re-read against the program ahead now; only drill caches read Stale.
-    if super::clearance_stock::reread_under_plane(params) && !skip_r_plane_salt() {
-        h.write(b"drill-r-plane-prior-5766");
-    }
-    // #3077: the cross drill's first rapid from the turret's index
-    // position is judged now; only its caches read Stale once.
-    if matches!(params, OpParams::Drill { cross, .. } if !cross.is_empty()) {
-        h.write(b"live-traverse-3077");
-    }
-    // #3081: a 3+2 plane whose tool axis points down toward the table
-    // now gets a verdict (it had a note). Only tilted caches read Stale
-    // once; the salt above stays, so no other kind's stamp moves.
-    if params.tilt().is_some() {
-        h.write(b"first-traverse-table-3081");
-    }
-    // #3083: a mill kind on a mill-turn setup answers to the first-
-    // traverse laws now. Only those caches read Stale once; the salt
-    // above stays, so no mill's stamp moves.
-    if super::first_traverse::newly_judged_on(crate::machine::kind_of_setup(world, setup), params) {
-        h.write(b"first-traverse-mill-turn-3083");
-    }
-    // #3096: a rotary kind on a lathe or a mill-turn setup, likewise.
-    if super::rotary_traverse::newly_judged_on(crate::machine::kind_of_setup(world, setup), params) {
-        h.write(b"live-traverse-rotary-3096");
-    }
-    // #3084: a multi-axis or rotary kind read through every pose of its
-    // machine's work-turning rotaries; only those caches read Stale once.
-    if super::first_traverse_posed::newly_judged(world, setup, params) {
-        h.write(b"first-traverse-posed-3084");
-    }
-    // #3100: a user's own post script that declares its rotary order is
-    // taken at its word with a note on the path; a cache made under
-    // another post has no note, so it must read Stale once.
-    if super::first_traverse_posed::post_order(world, setup, params).custom {
-        h.write(b"first-traverse-declared-3100");
-    }
+    // The traverse-law salts (#2965 to #3100, #6021), in their old order.
+    traverse::write(world, setup, params, &mut h);
     let w = |h: &mut std::hash::DefaultHasher, v: f64| h.write(&v.to_bits().to_le_bytes());
     // #3406: turning the part changes generation and verification,
     // including the axial Drill law. A mode edit invalidates the cache.
@@ -295,12 +255,12 @@ fn stamp_full(
     if let OpParams::Deburr { exclude_edges, .. } | OpParams::MultiAxisDeburr { exclude_edges, .. } = params {
         super::deburr_picks::stamp_inputs(world, setup, src, exclude_edges, &mut h)?;
     }
-    // #5636: Multi-Axis Deburr rides joined inner corners in one piece and
-    // declares corner breaks. A cache saved before this PR can hold the old
-    // partial path under `OpStatus::Ok`; mark it Stale once without moving
-    // any other operation's stamp.
-    if matches!(params, OpParams::MultiAxisDeburr { .. }) && !skip_deburr_loop_5636_salt() {
-        h.write(b"multiaxis-deburr-loop-5636");
+    // #5636 / #5638 (DEBURR_SALT): a Multi-Axis Deburr cache saved before the
+    // joined-corner ride, or before the run-out breaks past a piece's ends,
+    // can hold an old path or a false gouge under `OpStatus::Ok`; it reads
+    // Stale once without moving any other operation's stamp.
+    if matches!(params, OpParams::MultiAxisDeburr { .. }) && !deburr_salt().is_empty() {
+        h.write(deburr_salt());
     }
     // #2848: a rotary op's picks named the whole model before. A path
     // cached under that reading is stale until the op is generated again.
@@ -717,6 +677,12 @@ pub(super) fn write_sketch_digest(sketch: &crate::schema::Sketch, h: &mut std::h
     }
     h.write_usize(chains.rejected.len());
 }
+
+#[path = "stamp_swarf.rs"]
+mod swarf;
+
+#[path = "stamp_traverse.rs"]
+mod traverse;
 
 #[cfg(test)]
 #[path = "stamp_tests.rs"]

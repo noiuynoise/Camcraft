@@ -96,6 +96,10 @@ mod path_mods;
 mod plan;
 mod process_bump;
 mod queue;
+mod reviewed_heads;
+mod reviewed_heads_graphql;
+#[cfg(test)]
+mod reviewed_heads_tests;
 #[cfg(test)]
 mod process_bump_tests;
 mod quick;
@@ -181,7 +185,7 @@ usage:
   cargo xtask contributors                        refresh the offline contributor manifest from public GitHub logins
   cargo xtask release --version X.Y.Z --no-tag [--title T] [--skip-gate] [--skip-build] [--installer] [--dry-run]
                                                    the release cut on release/vX.Y.Z (scripts/release.ps1's phases)
-  cargo xtask merge-plan <PR>... | --label <name> [--json] [--check] | --delta <PR> --reviewed <sha>
+  cargo xtask merge-plan <PR>... | --label <name> [--json] [--check] | --delta <PR> --reviewed <sha> | --reviewed-heads [<PR>]
                                                    the merge order of open PRs (waves, refresh only at merge time)
                                                    or the delta class of a PR since a reviewed head (#1221)
   cargo xtask process-bump                         PROCESS_VERSION + 1, the one writer of that file (#1153)

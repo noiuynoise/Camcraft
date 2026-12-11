@@ -112,8 +112,9 @@ pub(super) fn menu_items(rows: &mut Rows, state: &State, m: Menu, machine: Kind)
             out.push(Item::sep());
         }
         // The section submenus sit between the setup rows (group 0) and
-        // Generate (group 1), as one block with Generate.
-        if m == Menu::Operation && r.group == 1 {
+        // Generate (group 1), as one block with Generate: once, before the
+        // group's first row (#3393: the group has a second row).
+        if m == Menu::Operation && r.group == 1 && last != Some(1) {
             out.extend(section_items(rows, state, machine));
         }
         last = Some(r.group);
