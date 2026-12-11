@@ -66,9 +66,9 @@ pub(crate) fn adaptive_passes_from(
 
 /// Why the Trochoidal method refuses `start` (#3355), or `None`. Its
 /// loops follow the area's medial line and have no ring order, so Inside
-/// is refused by name, never ignored. Outside enters a lane from the air
-/// where the area is open past the stock and keeps the bore helix, said
-/// by name, where it is not (#6102, `adaptive_troch_air`).
+/// is refused by name, never ignored. Outside plans an area open past the
+/// stock by zones from the air and keeps the bore helix, said by name,
+/// where it is not (#6102, `pocket_air_seat::trochoidal`).
 #[must_use]
 pub fn trochoidal_pass_start_refusal(method: AdaptiveMethod, start: PassStart) -> Option<String> {
     (method == AdaptiveMethod::Trochoidal && start == PassStart::Inside).then(|| {

@@ -48,7 +48,7 @@ pub(super) fn ask() -> Ask {
 
 /// The ask at `load` (ae/D).
 pub(super) fn ask_at(load: f64) -> Ask {
-    Ask { r: R, leave: 0.0, step: crate::load::load_step(2.0 * R, load), limit: load * (1.0 + PLAN_TOL_ZONES), bite: super::BITE_LOAD, min_cut: 3.0 * R, helix_r: 2.0, gap: 0.005, climb: true }
+    Ask { r: R, leave: 0.0, step: crate::load::load_step(2.0 * R, load), limit: load * (1.0 + PLAN_TOL_ZONES), bite: super::BITE_LOAD, min_cut: 3.0 * R, helix_r: 2.0, gap: 0.005, climb: true, loops: None }
 }
 
 /// The length of the walks outside the legal centres (mm).

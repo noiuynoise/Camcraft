@@ -35,32 +35,46 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         let mut links = 0;
         let last = t.walks.last().map(|w| w.i);
         if let Some(spot) = t.entry {
-            self.spot = Some(spot);
-            self.router.entered(spot, self.ask.helix_r);
-            self.notes.push(format!("{label}: one descent in the air at ({:.2}, {:.2}), lead-in from the open side", spot.x, spot.y));
+            self.enter(spot, label);
         }
-        for Walk { mut pts, on, lead, tail, .. } in t.walks {
-            // The runs whose chords cross no posted walk; the air between
-            // them rides the links.
-            let runs = self.router.uncrossed(&mut pts);
-            let n = runs.len();
-            for (k, &(a, b)) in runs.iter().enumerate() {
-                let run = &pts[a..=b];
-                let lead = if k == 0 { chain(&lead, &pts[..=a]) } else { pts[runs[k - 1].1..=a].to_vec() };
-                let tail = if k + 1 == n { chain(&pts[b..], &tail) } else { pts[b..=runs[k + 1].0].to_vec() };
-                // A run no link reaches is left standing: the next pass
-                // meets its material again, the rest reads what stays.
-                let Some(l) = self.post(run, on && k == 0 && a == 0, &lead)? else {
-                    self.unlinked += 1;
-                    continue;
-                };
-                links += l;
-                self.tail = tail;
-            }
-            self.prev = None;
+        for Walk { pts, on, lead, tail, .. } in t.walks {
+            links += self.post_runs(pts, on, &lead, &tail)?;
         }
         // A walk ending on a whole ring: the next ring may morph out of it.
         self.prev = last.and_then(|i| sts.get_mut(i)).and_then(|st| st.ring.take());
+        Ok(links)
+    }
+
+    /// The level's one descent, at `spot`.
+    pub(super) fn enter(&mut self, spot: Point2, label: &str) {
+        self.spot = Some(spot);
+        self.router.entered(spot, self.ask.helix_r);
+        self.notes.push(format!("{label}: one descent in the air at ({:.2}, {:.2}), lead-in from the open side", spot.x, spot.y));
+    }
+
+    /// Post the walk `pts` (`on`: it runs on from the last walk; `lead`
+    /// and `tail`: its air before and after) run by run, each run's chords
+    /// crossing no posted walk; returns the links taken.
+    pub(super) fn post_runs(&mut self, mut pts: Vec<Point2>, on: bool, lead: &[Point2], tail: &[Point2]) -> Result<usize, ZoneError> {
+        let mut links = 0;
+        // The runs whose chords cross no posted walk; the air between
+        // them rides the links.
+        let runs = self.router.uncrossed(&mut pts);
+        let n = runs.len();
+        for (k, &(a, b)) in runs.iter().enumerate() {
+            let run = &pts[a..=b];
+            let lead = if k == 0 { chain(lead, &pts[..=a]) } else { pts[runs[k - 1].1..=a].to_vec() };
+            let tail = if k + 1 == n { chain(&pts[b..], tail) } else { pts[b..=runs[k + 1].0].to_vec() };
+            // A run no link reaches is left standing: the next pass
+            // meets its material again, the rest reads what stays.
+            let Some(l) = self.post(run, on && k == 0 && a == 0, &lead)? else {
+                self.unlinked += 1;
+                continue;
+            };
+            links += l;
+            self.tail = tail;
+        }
+        self.prev = None;
         Ok(links)
     }
 

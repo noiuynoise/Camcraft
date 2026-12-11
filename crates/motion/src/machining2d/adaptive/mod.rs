@@ -91,6 +91,7 @@ pub(crate) use lift::Travel;
 pub(crate) use air_rings::plan_from_air;
 pub(crate) use air_zones::air_zones;
 pub(crate) use zones::Ask as ZoneAsk;
+pub(crate) use zones::Loops as ZoneLoops;
 pub(crate) use lift_link::Return;
 pub(crate) use loops::boundary_dist;
 pub(crate) use medial::{Spine, spine as medial_spine};

@@ -33,7 +33,6 @@ use crate::geometry::Point3;
 
 use super::adaptive_troch_check::{cleanup_engagement_note, plan_cleanup_checked};
 use super::adaptive_troch_clean::emit_cleanup;
-use super::adaptive_troch_air::OpenEdge;
 use super::adaptive_troch_lanes::{PlannedLanes, plan_all_lanes, rest_share};
 use super::face::GenError;
 use super::pass_start::StartSide;
@@ -134,12 +133,18 @@ pub fn adaptive_trochoidal_with(region: &Region, p: &PocketParams, t: &AdaptiveT
     trochoidal_inside(region, p, t, None)
 }
 
-/// [`adaptive_trochoidal_with`] under "Pass starts at" `side` (#6102):
-/// under Outside a lane whose start the open edge of the area reaches is
-/// entered from the air past the stock, with no bore
-/// ([`super::adaptive_troch_air`]); every other lane, and every other
-/// start, keeps its bore helix, and the notes say why. Auto plans what
-/// [`adaptive_trochoidal_with`] plans.
+/// The note of an Outside start with "Do not touch" items: the keep-out
+/// planner keeps the bores (the air side is not read against a keep-out).
+pub const TROCHOIDAL_AVOID_OUTSIDE_NOTE: &str =
+    "2D Adaptive (Trochoidal): Pass starts at Outside - the entry from the air is not planned with \"Do not touch\" items, so each lane enters by its own bore helix";
+
+/// [`adaptive_trochoidal_with`] under "Pass starts at" `side` (#6102,
+/// #5568): under Outside an area open past the stock edge is planned by
+/// zones from one descent in the air a level, its channels cleared by
+/// trochoidal loops and the rest by passes held to the engagement limit
+/// (`pocket_air_seat::trochoidal`). Where that plan is not made, and
+/// under every other start, the lanes keep their bore helix (as Auto
+/// plans them), and under Outside a note says why.
 pub fn adaptive_trochoidal_on(region: &Region, p: &PocketParams, t: &AdaptiveTrochParams, side: &StartSide) -> Result<Toolpath, GenError> {
     trochoidal_planned(region, p, t, None, side)
 }
@@ -192,36 +197,31 @@ fn trochoidal_planned(
     if center.is_empty() {
         return Err(GenError::Invalid(format!("{WHO}: no cutter position stays clear of the protected items")));
     }
-    let open = OpenEdge::side(region, side, p)?;
-    let toward = plan_all_lanes(region, &center, p, t, open.air())?;
-    let open = open.plan(region, &toward.layouts, p, t)?;
-    // Where no lane enters from the air, the lanes are today's, each with
-    // its own bore (planned as Auto plans them), and the notes say why.
-    let bores = || plan_all_lanes(region, &center, p, t, None);
-    if !open.any() {
-        let planned = if open.air().is_some() { bores()? } else { toward };
-        return posted(region, &center, &planned, p, t, &open);
+    let mut why = Vec::new();
+    if side.start == super::pass_start::PassStart::Outside && keepout.is_none() {
+        let whole = |w: &str| format!("{WHO}: Pass starts at Outside - {w}, so each lane enters by its own bore helix");
+        match super::pocket_air_seat::trochoidal(region, p, t, side)? {
+            Some(Ok(path)) => return Ok(path),
+            Some(Err(w)) => why.push(whole(&format!("no zone plan from the air past the open edge: the plan {w}"))),
+            None => why.push(whole(&super::pocket_air_seat::no_air_why(side))),
+        }
     }
-    match posted(region, &center, &toward, p, t, &open) {
-        // A path with an air entry that fails a law of the method falls
-        // back to the bores, said by name (never cut, never silent).
-        Err(e) => posted(region, &center, &bores()?, p, t, &open.dropped(&e)),
-        done => done,
-    }
+    let planned = plan_all_lanes(region, &center, p, t)?;
+    posted(region, &center, &planned, p, t, &why)
 }
 
-/// The lanes `planned` of `center` posted on every level with the
-/// entries of `open`, the clean-up after them, and the method's checks.
-fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketParams, t: &AdaptiveTrochParams, open: &OpenEdge) -> Result<Toolpath, GenError> {
+/// The lanes `planned` of `center` posted on every level, each from its
+/// own bore, the clean-up after them, and the method's checks; `why`:
+/// the notes that say why an Outside start keeps the bores.
+fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketParams, t: &AdaptiveTrochParams, why: &[String]) -> Result<Toolpath, GenError> {
     let reach = if p.stock_to_leave > 0.0 { region.offset(-p.stock_to_leave)? } else { region.clone() };
-    let (used, cleared) = open.grown(&planned.used_center, &planned.cleared, 0.5 * p.tool_diameter)?;
-    let clean = plan_cleanup_checked(region, center, &reach, &planned.layouts, &used, &cleared, p, t)?;
+    let clean = plan_cleanup_checked(region, center, &reach, &planned.layouts, &planned.used_center, &planned.cleared, p, t)?;
     let final_cleared = clean.cleared;
 
     let zs = super::equal_steps::cut_levels_for(p.top_z, &p.links.approach,p.bottom_z, p.stepdown)?;
     let hop = p.retract_z.unwrap_or(p.clearance_z);
     let p3 = |q: Point2, z: f64| Point3::new(lattice(q.x), lattice(q.y), lattice(z));
-    let first_entry = planned.layouts.first().map_or(Point2::new(0.0, 0.0), |l| open.start(0, l));
+    let first_entry = planned.layouts.first().map_or(Point2::new(0.0, 0.0), |l| l.entry);
     let mut bld = PathBuilder::approached(p3(first_entry, p.clearance_z));
     bld.push(MoveKind::Rapid, p3(first_entry, p.clearance_z), None);
     // #1559: over stock carried above the top of the cut, the first
@@ -229,7 +229,7 @@ fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketPa
     let mut above = p.links.approach.entry_top(p.top_z);
     for (zi, &z) in zs.iter().enumerate() {
         for (li, lay) in planned.layouts.iter().enumerate() {
-            let start = open.start(li, lay);
+            let start = lay.entry;
             if zi > 0 || li > 0 {
                 let at = bld.at();
                 if (at.z - hop).abs() > 1e-6 {
@@ -239,9 +239,7 @@ fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketPa
             }
             let from = (above + crate::approach::DEFAULT_PLUNGE_HEIGHT).min(hop).max(above);
             bld.push(MoveKind::Rapid, p3(start, from), None);
-            if !open.emit(&mut bld, li, lay, z) {
-                emit_level(&mut bld, &lay.lay, &lay.tp, z, from, true, lay.open).map_err(|e| renamed(e).with_ghost_moves(bld.moves()))?;
-            }
+            emit_level(&mut bld, &lay.lay, &lay.tp, z, from, true, lay.open).map_err(|e| renamed(e).with_ghost_moves(bld.moves()))?;
         }
         emit_cleanup(&mut bld, &clean.chains, p, z, above, hop);
         above = z;
@@ -290,15 +288,15 @@ fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketPa
             rest * 100.0
         ));
     }
-    for n in open.notes(&zs) {
-        bld.note(n);
+    for n in why {
+        bld.note(n.clone());
     }
     if p.entry != crate::entry::Entry3D::Helix {
-        bld.note(format!("{WHO}: the loops enter {} - the Entry setting is not read", open.entry_words()));
+        bld.note(format!("{WHO}: the loops enter by their own bore helix at the lane's start - the Entry setting is not read"));
     }
 
     let path = bld.finish();
-    check_path(&path, &open.check_area(center)?)?;
+    check_path(&path, center)?;
     // A custom limit is held by the WHOLE path - lanes, links, clean-up,
     // every level - or the path is refused (#3849 keeps this refusal; the
     // clean-up check above only steps the peel down first).
@@ -380,3 +378,7 @@ use super::{
 #[cfg(test)]
 #[path = "adaptive_troch_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "adaptive_troch_zones_tests.rs"]
+mod zones_tests;

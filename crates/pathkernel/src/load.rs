@@ -14,13 +14,11 @@ mod links;
 mod rings;
 mod stage;
 mod trochoid;
-mod trochoid_open;
 
 pub use law::NO_RASTER;
 pub use links::{LINK_FULL_WIDTH, LINK_OVER, LinkLoad};
 pub use rings::{AT_FLOOR, LOAD_GEOMETRY, LOAD_GEOMETRY_INVALID, NOT_A_RING, NOT_FIXED, TOO_MANY_PASSES};
 pub use stage::{DEFAULT_LIMIT, FRESH_CUT, LOAD_NOT_PLANAR, LoadStage, NO_CONTROL, SET_NOT_KEPT, STOCK_REACH_ELSEWHERE};
-pub use trochoid_open::{BAD_OPEN_LOOPS, LoopArc, LoopShape, NO_WAY_IN, OPEN_LOOPS_GEOMETRY, OpenLoop, OpenLoops, entry_load, open_loops};
 pub use trochoid::{LOOP_LEAVES, LOOPS_NOT_A_CURVE, LOOPS_OVER, NO_ROOM, NOT_MARKED, SHAPE_KEPT};
 
 use crate::frame::{Positive, Spot};

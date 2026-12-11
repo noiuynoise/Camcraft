@@ -31,6 +31,9 @@ pub struct Map {
     pub legal: Region,
     /// The remove a legal disc reaches.
     pub reach: Region,
+    /// The legal centres where a cut of the min-cut width fits (their
+    /// opening); the rest of them are necks' lanes.
+    pub wide: Region,
     pub spiral: Vec<Region>,
     pub troch: Vec<Region>,
 }
@@ -98,7 +101,7 @@ impl Map {
             necks = necks.union(t)?;
         }
         let spiral = pieces(&reach.difference(&necks)?)?.into_iter().filter(|z| z.area() > MIN_ZONE).collect();
-        Ok(Map { keep, air, legal, reach, spiral, troch })
+        Ok(Map { keep, air, legal, reach, wide, spiral, troch })
     }
 
     /// Every zone, spiral first: (is a neck, zone).

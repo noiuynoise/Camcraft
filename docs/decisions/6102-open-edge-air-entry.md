@@ -13,12 +13,10 @@ judge of "open".
 this in the path kernel and not to extend the old planner. The kernel does
 not plan 2D Adaptive yet (#4895), so this PR does both:
 - The decisions sit in `crates/pathkernel`, with tests there:
-  - `region_air`: the air side, descent area, descent check and narrow
-    mouth;
-  - `entry/air_open`: the tangent arc lead from a descent in air;
-  - `load/trochoid_open`: the entry loops from the air and their
-    engagement read against the stock edge.
-- The Spiral zone plan is `machining2d/adaptive/zones` (#5568). It is
+  `region_air`: the air side, descent area, descent check and narrow
+  mouth.
+- The zone plan is `machining2d/adaptive/zones` (#5568), for both
+  methods. It is
   written to move into `crates/pathkernel` as it is: it imports only
   `geo2d` and std, has its own error type, and asks its caller for the
   load (trait `LoadOracle`) and for the floor links and the crossing law
@@ -27,10 +25,12 @@ not plan 2D Adaptive yet (#4895), so this PR does both:
   microlift return law (`LinkLaw`, routed by `route` where the straight
   return is not legal) and `air_uncross`. It replaces the air-seeded
   growth, which is removed (`grow_from_air`, `plan_open_air`, the kernel's
-  `region_air_grow`).
+  `region_air_grow`), and the first Trochoidal air entry, which is
+  removed too (`adaptive_troch_air`, the kernel's `entry/air_open` and
+  `load/trochoid_open`, and their lane changes).
 - The old planner calls them through thin adapters only:
-  - `machining2d/kernel_air.rs`, `pocket_air_seat.rs` (Spiral);
-  - `adaptive_troch_air.rs`, `adaptive_troch_lane.rs` (Trochoidal).
+  `machining2d/kernel_air.rs` and `pocket_air_seat.rs` (`seated` for
+  Spiral, `trochoidal` for Trochoidal).
 
 This goes against the letter of #1587's "do not extend the old planner",
 on purpose: without the adapters nothing would reach a user before #4895.
@@ -108,28 +108,57 @@ reading. Making it opt-in under Outside keeps the default output unchanged
     dropped: refusing the plan there (it refuses the narrow mouth at 0.5
     and the default-load slot, bay and plunge).
   - Dropped: the prototype's grid and its Dijkstra links (the planner's
-    raster and `route` are used); its trochoidal loops in a neck (v1
-    clears a neck with the same load-held passes, or refuses); the
+    raster and `route` are used); its trochoidal loops in a Spiral neck
+    (Spiral clears a neck with the same load-held passes, or refuses); the
     air-seeded growth (the bay needed a retract hop in the stock);
     retract hops onto cleared floor.
   - A plunge entry descends in the air as a helix does: the plan leads
     in from the open side, with no bore to grow out of. A ramp or an arc
     entry keeps the ring fallback by name.
-- Trochoidal orients each lane toward the air before planning.
-  - It enters with a tangent arc from a descent in the air.
-  - The kernel lays the entry loops as front arcs (widened `loops()` made
-    the loops cross).
-  - Where no lane can enter from the air, it re-plans as Auto, which gives
-    today's bores. Dropped: oriented lanes with bores (a different path
-    than today's).
+- Trochoidal under Outside is the same zone plan with loops
+  (`zones/troch.rs`, stage 3):
+  - The zone limit is the Max engagement as a load,
+    (1 - cos θ) / 2, with no planning tolerance: it is a cap the user
+    set. A stated Max engagement is read on the whole path, on the real
+    stock, as the bored lanes do; over it the bores stand, by name.
+  - Before its passes, each zone takes one lane of loops along the
+    medial line of each channel of its centres that has an end next to
+    cleared space. A neck zone's channel is the centres past the opening
+    that reach it. The line is straightened (Douglas-Peucker within
+    0.05 of its half-width), and the band is the least clearance along
+    it, less 0.01 mm. A stated Loop width caps it.
+  - A loop is a front arc only: radius b / cos 10°, meeting both band
+    walls at 10° (CCW: climb). The tool goes back from each arc through
+    the crescent it cut: half an advance back along the wall it ended
+    on, across on an arc of the same radius, forward along the other
+    wall past the last start, into the next arc. Arcs of one radius
+    whose centres advance meet only past the ±80° they span, so no
+    chord crosses another, and the lane is one walk with no link.
+    Dropped: a floor link a loop. The landing beside the band's wall
+    reads the zone's side material at the rim, and the links failed
+    after a few loops.
+  - The advance is the optimal step; it shrinks (x 0.7, down to 0.01 r)
+    until the lane, walked on a copy of the stock, holds the limit. If
+    no advance holds, the lane takes no loops, by name.
+  - The lane starts at its first loop of three in a row that cross no
+    posted walk (the earlier zone's passes reach into a neck's mouth).
+    Its first loop is landed on the line just behind it, by a ramp along
+    the line. A crossing or a failed link ends the lane, by name, and
+    the zone's passes clear the rest. Dropped: starting past the last
+    crossing loop (the gap behind it reads 61 % of D at the walls of the
+    narrow mouth).
+  - Loop points are on the output's 1e-6 mm lattice, where a link
+    lands, so a loop shares the vertex where the last one started
+    instead of passing it a rounding to one side.
+  - It goes down by a plunge in the air: the Entry, Return and Return
+    feed settings are not read, and a note says so. A Return of Retract
+    keeps the bores, by name.
 - Trochoidal is allowed under Outside: the refusal in
   `trochoidal_pass_start_refusal` is lifted for Outside only, and Inside
   stays refused. #6102 says an open region "is entered from the air"
   automatically. Dropped: doing that under Auto (it changes the default
   output, and that is the maintainer's call), and a new flag (no new
   parameter is needed).
-- Entry loops over the engagement limit keep the bore and a note.
-  Dropped: refusing the operation.
 
 **Not verified:**
 - fixtures and clamps;
@@ -137,7 +166,6 @@ reading. Making it opt-in under Outside keeps the default output unchanged
 - the stock simulation of the post;
 - stock to leave above 0;
 - "Do not touch" together with Outside (notes only);
-- the Trochoidal retry fallback;
 - the heavy and light lanes on the merged head;
 - Spiral at the default load (0.146) on the narrow mouth: it keeps the
   ring fallback by name (see below).
@@ -185,7 +213,25 @@ At the default load (0.146; the load gate is 0.154):
 `air_zones_dump` (ignored) writes each plan as JSON for the prototype's
 renderer.
 
-**Seen on drawings, not pinned** (at 39d64bb29, before the zone plan):
+**Pinned, Trochoidal** (`adaptive_troch_zones_tests.rs`, tool Ø 10, Max
+engagement 90°): the slot that ends on the stock edge (one lane of 24
+loops and no link, then passes), the 30° edge and the narrow mouth (a
+lane of 5 loops into the neck, which a crossing ends, then passes). Each
+goes down in the air only, has no helix and no move in the part, crosses
+no feed, and reads at most 95° on the measuring stock (its cells and rim
+differ from the planner's). On the 30° edge the lane takes no loops (at
+every advance its loops read over the limit where the slot meets the
+edge), and the passes cut it all. A closed pocket keeps its bores and its
+path, and a Return of Retract keeps the bores by name.
+
+Goldens: no pin compares with a literal digest. Auto, and a closed
+pocket under Outside, are compared with the plain path planned in the
+same run (`pocket`, `adaptive_trochoidal_with`, and for the Spiral hook
+`passes_from` against `instead`). A digest recorded in one build profile
+did not hold in the other.
+
+**Seen on drawings, not pinned** (at 39d64bb29, before the zone plan,
+with the first Trochoidal air entry that the zone plan replaced):
 Trochoidal enters from the air on the bay, the corner notch and the 30°
 edge. A 40-wide slot whose lanes run across the slot gets no lane end at
 the open edge, so it keeps its bores and a note.
@@ -198,4 +244,5 @@ the open edge, so it keeps its bores and a note.
   into `crates/pathkernel` as it is; its two traits are then implemented
   by the kernel's stock and link law.
 - Trochoidal loops in a Spiral neck, and the two default-load fallbacks
-  above, are each about one worker session.
+  above, are each about one worker session. The loops of `zones/troch.rs`
+  are general: a whole channel, not only a neck.

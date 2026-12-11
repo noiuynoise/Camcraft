@@ -78,6 +78,7 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
             // cleared space is not planned.
             return refuse(format!("cannot reach {label} from cleared space ({open:.1} mm of its side open)"));
         }
+        shop.lanes(zones[i].1, troch, &label)?;
         shop.clear(zones[i].1, &label)?;
     }
     let Some(spot) = shop.spot else { return refuse("cut no pass") };

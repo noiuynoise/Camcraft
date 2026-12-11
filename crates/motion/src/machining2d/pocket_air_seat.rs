@@ -15,8 +15,11 @@
 use crate::entry::{Entry3D, dive_room};
 use crate::geo2d::{Point2, Region};
 
-use super::adaptive::{ZoneAsk, air_zones, boundary_dist, first_crossing};
+use super::adaptive::{ZoneAsk, ZoneLoops, air_zones, boundary_dist, first_crossing};
+use super::adaptive_troch::{AdaptiveTrochParams, WHO as TROCH_WHO};
 use super::face::GenError;
+use super::trochoid_slot::TrochoidReturn;
+use crate::cl::Toolpath;
 use super::kernel_air::air_side_of;
 use super::pass_start::StartSide;
 use super::pocket::{PocketParams, PocketStrategy};
@@ -78,24 +81,34 @@ pub(super) fn air_seeded(region: &Region, p: &PocketParams, side: &StartSide) ->
         Err(e) => return Ok(Some(Err(e.to_string()))),
     }
     let Some(stock) = side.stock.as_ref() else { return Ok(None) };
-    Ok(Some(seated(region, stock, p, helix_r)))
+    let ask = zone_ask(p, p.optimal_load * (1.0 + PLAN_TOL), helix_r, None);
+    Ok(Some(seated(region, stock, p, &ask, ("adaptive", AIR_SEEDED))))
 }
 
-/// The zone plan of `region` on `stock`, its descent seated for the
-/// ladder and held to the pocket's gates.
-fn seated(region: &Region, stock: &Region, p: &PocketParams, helix_r: f64) -> Result<(Planned, Region), String> {
+/// The zone plan's ask for `p`: no cut over `limit` (ae/D), a descent of
+/// helix radius `helix_r`, trochoidal `loops` (the Trochoidal method).
+fn zone_ask(p: &PocketParams, limit: f64, helix_r: f64, loops: Option<ZoneLoops>) -> ZoneAsk {
     let (r, d) = (p.tool_diameter * 0.5, p.tool_diameter);
-    let ask = ZoneAsk {
+    ZoneAsk {
         r,
         leave: p.stock_to_leave,
         step: crate::load::load_step(d, p.optimal_load),
-        limit: p.optimal_load * (1.0 + PLAN_TOL),
+        limit,
         bite: super::adaptive::BITE_LOAD,
         min_cut: MIN_CUT_PER_D * d,
         helix_r,
         gap: AIR_ENTRY_GAP,
         climb: p.climb,
-    };
+        loops,
+    }
+}
+
+/// The zone plan of `region` on `stock` for `ask`, its descent seated for
+/// the ladder and held to the pocket's gates; `who` and `first`: the
+/// words its notes start with, and its first note's.
+fn seated(region: &Region, stock: &Region, p: &PocketParams, ask: &ZoneAsk, (who, first): (&str, &str)) -> Result<(Planned, Region), String> {
+    let (r, helix_r) = (p.tool_diameter * 0.5, ask.helix_r);
+    let ask = *ask;
     let mut z = air_zones(region, stock, &ask)?;
     let open = z.map.legal.clone();
     // The ladder's entry law finds the descent as the centroid of this
@@ -127,10 +140,10 @@ fn seated(region: &Region, stock: &Region, p: &PocketParams, helix_r: f64) -> Re
     if z.rest > HSM_REST_MAX {
         return Err(format!("left {:.1}% of the reachable stock", z.rest * 100.0));
     }
-    let mut notes = vec![format!("{AIR_SEEDED} ({:.2}, {:.2}), past the open edge of the stock", found.x, found.y)];
-    notes.extend(z.notes.iter().map(|n| format!("adaptive: {n}")));
+    let mut notes = vec![format!("{first} ({:.2}, {:.2}), past the open edge of the stock", found.x, found.y)];
+    notes.extend(z.notes.iter().map(|n| format!("{who}: {n}")));
     notes.push(format!(
-        "adaptive: the zone plan reads at most {:.1}% of D at ({:.2}, {:.2}), leaves {:.2}% of the reachable stock, and cuts nothing on {:.0}% of its walks",
+        "{who}: the zone plan reads at most {:.1}% of D at ({:.2}, {:.2}), leaves {:.2}% of the reachable stock, and cuts nothing on {:.0}% of its walks",
         z.worst.0 * 100.0,
         z.worst.1.x,
         z.worst.1.y,
@@ -160,6 +173,75 @@ pub(super) fn instead(region: &Region, p: &PocketParams, side: &StartSide, old: 
         }
         None => (old, None),
     })
+}
+
+/// The words of the note that names the air entry of the Trochoidal
+/// method's zone plan.
+pub const TROCH_AIR_SEEDED: &str = "2D Adaptive (Trochoidal): Pass starts at Outside - the zone plan enters from the air at";
+
+/// Why an Outside area has no air side, for the note of the bores.
+pub(super) fn no_air_why(side: &StartSide) -> String {
+    let why = if side.around_part {
+        "the area surrounds the part (the band of an Outside start has no open edge of its own)"
+    } else if side.stock.as_ref().is_none_or(Region::is_empty) {
+        "no stock outline is known here"
+    } else {
+        "the area has no open edge past the stock outline"
+    };
+    why.to_owned()
+}
+
+/// The Trochoidal method's plan of `region` under Outside (#6102,
+/// #5568): the zone plan from one plunge in the air a level, each channel
+/// of a zone cleared by trochoidal loops of `t`'s band, the rest by passes,
+/// none over `t`'s engagement limit; posted by the pocket's own ladder.
+///
+/// - `Ok(None)`: no air side; the caller bores its lanes as Auto does.
+/// - `Ok(Some(Err(why)))`: an air side, but the plan is not made or not
+///   proved; the caller bores its lanes and says `why`.
+pub(super) fn trochoidal(region: &Region, p: &PocketParams, t: &AdaptiveTrochParams, side: &StartSide) -> Result<Option<Result<Toolpath, String>>, GenError> {
+    let r = p.tool_diameter * 0.5;
+    let reach = 2.0 * r + AIR_ENTRY_GAP + 2.0 * SEAT_ROOM_PER_R * r + REACH_MARGIN;
+    match air_side_of(region, side, &Region::empty(), r, p.stock_to_leave, reach) {
+        Ok(Some(_)) => {}
+        Ok(None) => return Ok(None),
+        Err(e) => return Ok(Some(Err(e.to_string()))),
+    }
+    let Some(stock) = side.stock.as_ref() else { return Ok(None) };
+    if t.ret == Some(TrochoidReturn::Retract) {
+        return Ok(Some(Err("links its loops on the floor, and the return between loops asked is a retract".into())));
+    }
+    // The loops go down in the air by a plunge: the Entry is not read.
+    let pz = PocketParams { entry: Entry3D::Plunge, strategy: PocketStrategy::Adaptive, ..*p };
+    let ae = 0.5 * (1.0 - t.max_engagement.clamp(0.0, 180.0).to_radians().cos());
+    // The engagement asked is a cap: planned at it, not past it by the
+    // spiral's planning tolerance.
+    let ask = zone_ask(&pz, ae, 0.0, Some(ZoneLoops { width: t.loop_width }));
+    let planned = match seated(region, stock, &pz, &ask, (TROCH_WHO, TROCH_AIR_SEEDED)) {
+        Ok(planned) => planned,
+        Err(why) => return Ok(Some(Err(why))),
+    };
+    let mut said = Vec::new();
+    if p.entry != Entry3D::Plunge {
+        said.push(format!("{TROCH_WHO}: the zone plan goes down in the air by a plunge - the Entry setting is not read"));
+    }
+    if t.ret.is_some() || t.return_feed.is_some() {
+        said.push(format!("{TROCH_WHO}: the loops are reached by the zone plan's floor links - the Return and Return feed settings are not read"));
+    }
+    let center = super::pocket::non_sliver_center(region, r + p.stock_to_leave)?;
+    let path = super::pocket::pocket_over_planned(region, &center, &pz, said, false, &[], &[], side, Some(planned))?;
+    // A custom limit is held by the whole path on the real stock, as the
+    // bored lanes hold it (else their path is taken).
+    if t.max_engagement != super::trochoid_slot::DEFAULT_MAX_ENGAGEMENT {
+        let spec = crate::quality::QualitySpec::new(p.tool_diameter);
+        let real = region.intersect(stock).map_err(|e| GenError::Invalid(format!("{TROCH_WHO}: measuring stock: {e}")))?;
+        let mut dex = crate::quality::stock_for(&real, p.top_z, p.bottom_z, p.tool_diameter, &spec).map_err(|e| GenError::Invalid(format!("{TROCH_WHO}: measuring stock: {e}")))?;
+        let q = crate::quality::measure(&path, &mut dex, &spec).map_err(|e| GenError::Invalid(format!("{TROCH_WHO}: measuring stock: {e}")))?;
+        if q.max_deg > t.max_engagement {
+            return Ok(Some(Err(format!("reads {:.1} deg, past the {:.1} deg engagement limit", q.max_deg, t.max_engagement))));
+        }
+    }
+    Ok(Some(Ok(path)))
 }
 
 /// The first words of the note that says why an open area is not planned

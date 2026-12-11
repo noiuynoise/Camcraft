@@ -17,16 +17,8 @@ use super::trochoid_slot::{TrochoidParams, TrochoidReturn};
 /// whether a retract return may hop (the planner's single level lifts
 /// in place instead, which reads the same stock).
 pub(super) fn emit_level(b: &mut PathBuilder, lay: &Layout, p: &TrochoidParams, z: f64, from: f64, levels: bool, open: bool) -> Result<(), GenError> {
-    bore(b, lay, p, z, from, open)?;
-    emit_pieces(b, lay, p, z, levels);
-    Ok(())
-}
-
-/// Each loop of `lay` at `z` from where the tool stands: its wall lead and
-/// its cut, the returns between them (no bore: the caller has put the tool
-/// on the plane).
-pub(super) fn emit_pieces(b: &mut PathBuilder, lay: &Layout, p: &TrochoidParams, z: f64, levels: bool) {
     let p3 = |q: Point2, zz: f64| Point3::new(lattice(q.x), lattice(q.y), lattice(zz));
+    bore(b, lay, p, z, from, open)?;
     let n = lay.pieces.len();
     for (i, pc) in lay.pieces.iter().enumerate() {
         b.push(MoveKind::Feed, p3(pc.start, z), Some(p.feed));
@@ -58,4 +50,5 @@ pub(super) fn emit_pieces(b: &mut PathBuilder, lay: &Layout, p: &TrochoidParams,
             }
         }
     }
+    Ok(())
 }

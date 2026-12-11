@@ -19,6 +19,7 @@ mod map;
 mod path;
 mod plan;
 mod post;
+mod troch;
 
 pub use map::Map;
 #[cfg(test)]
@@ -68,6 +69,16 @@ pub struct Ask {
     pub gap: f64,
     /// Climb milling: the material on the right of the motion.
     pub climb: bool,
+    /// Trochoidal loops (the Trochoidal method): every zone first takes a
+    /// lane of loops along its medial line where it is a channel.
+    pub loops: Option<Loops>,
+}
+
+/// The loops of a trochoidal lane.
+#[derive(Clone, Copy, Debug)]
+pub struct Loops {
+    /// The loop band's width (mm); `None`: all the room along the lane.
+    pub width: Option<f64>,
 }
 
 impl Ask {
@@ -78,6 +89,9 @@ impl Ask {
         }
         if !(ok(self.leave) && ok(self.min_cut) && ok(self.helix_r) && ok(self.gap)) {
             return refuse("the zone plan needs finite stock to leave, cut width, helix radius and gap");
+        }
+        if self.loops.and_then(|l| l.width).is_some_and(|w| !(w.is_finite() && w > 0.0)) {
+            return refuse("the zone plan needs a finite loop width above 0");
         }
         Ok(())
     }

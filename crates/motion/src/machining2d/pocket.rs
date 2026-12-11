@@ -307,6 +307,24 @@ pub(super) fn pocket_over_with_relief(
     corner_reliefs: &[ResolvedRelief],
     side: &StartSide,
 ) -> Result<Toolpath, GenError> {
+    pocket_over_planned(region, center, p, notes, hold_crossings, holes, corner_reliefs, side, None)
+}
+
+/// [`pocket_over_with_relief`]; `pre`: an Adaptive plan made already,
+/// with the open centre area its moves keep to (the Trochoidal method's
+/// zone plan, #6102), posted in place of the one planned here.
+#[allow(clippy::too_many_arguments)] // [`pocket_over_with_relief`]'s, and the plan made already
+pub(super) fn pocket_over_planned(
+    region: &Region,
+    center: &Region,
+    p: &PocketParams,
+    notes: Vec<String>,
+    hold_crossings: bool,
+    holes: &[PreHole],
+    corner_reliefs: &[ResolvedRelief],
+    side: &StartSide,
+    pre: Option<(super::pocket_hsm::Planned, Region)>,
+) -> Result<Toolpath, GenError> {
     // Auto commits to a shape here, from the region's own outline - the
     // outermost loop (largest area; holes and islands never decide the
     // pocket's strategy). The panel quotes the same law on the same
@@ -335,13 +353,19 @@ pub(super) fn pocket_over_with_relief(
     let mut open = None;
     let (mut passes, strategy, room, joins) = match strategy {
         PocketStrategy::Adaptive => {
-            let (planned, served) =
-                super::adaptive_predrilled::passes_from(region, center, p, "this pocket", side, holes)?;
-            holes = served;
-            // #5568: an Outside area open past the stock edge, refused the
-            // air start above, is planned by zones from the air; its moves
-            // keep to its open centre area, the emitter's too.
-            let ((passes, notes, s, room, joins), air) = super::pocket_air_seat::instead(region, p, side, planned)?;
+            let ((passes, notes, s, room, joins), air) = match pre {
+                Some((planned, air)) => (planned, Some(air)),
+                None => {
+                    let (planned, served) =
+                        super::adaptive_predrilled::passes_from(region, center, p, "this pocket", side, holes)?;
+                    holes = served;
+                    // #5568: an Outside area open past the stock edge,
+                    // refused the air start above, is planned by zones from
+                    // the air; its moves keep to its open centre area, the
+                    // emitter's too.
+                    super::pocket_air_seat::instead(region, p, side, planned)?
+                }
+            };
             if air.is_some() {
                 (holes, open) = (&[], air);
             }

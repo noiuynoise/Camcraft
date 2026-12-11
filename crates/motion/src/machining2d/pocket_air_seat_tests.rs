@@ -74,12 +74,6 @@ fn cut(region: &Region, start: PassStart, stock: Option<Region>, p: &PocketParam
     }
 }
 
-/// FNV-1a of the moves and notes: the golden of a path.
-fn print(t: &Toolpath) -> u64 {
-    let s = format!("{:?}{:?}", t.moves, t.notes);
-    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
-}
-
 /// The XY points of a move, arcs sampled.
 fn xy(m: &crate::cl::Move) -> Vec<Point2> {
     m.chords(0.01).into_iter().flat_map(|(a, b)| [a, b]).collect()
@@ -184,24 +178,48 @@ fn a_slot_out_of_an_oblique_edge_is_planned_from_the_air() {
     assert!(!t.notes.iter().any(|n| n.contains(RINGS_FALLBACK) || n.contains("bore helix")), "{:?}", t.notes);
 }
 
-/// Auto on the open bay is as it was, with a stock or without.
+/// `t` is `plain` move for move and note for note (`what` names it).
+fn assert_same(t: &Toolpath, plain: &Toolpath, what: &str) {
+    assert_eq!(t.moves.len(), plain.moves.len(), "{what}: move count");
+    assert!(format!("{:?}", t.moves) == format!("{:?}", plain.moves), "{what}: moves");
+    assert_eq!(t.notes, plain.notes, "{what}: notes");
+}
+
+/// Auto on the open bay plans as the plain pocket, with a stock or
+/// without (both read in one run: no golden of a build profile).
 #[test]
 fn the_open_bay_under_auto_is_unchanged() {
     let p = params(Entry3D::Helix);
-    // Recorded at c22fdf18d.
-    assert_eq!(print(&cut(&bay(), PassStart::Auto, None, &p)), 0x83fa_6179_8e60_d1fc);
-    assert_eq!(print(&cut(&bay(), PassStart::Auto, Some(stock()), &p)), 0x83fa_6179_8e60_d1fc);
+    let Ok(plain) = super::super::pocket::pocket(&bay(), &p) else { panic!("plain") };
+    assert_same(&cut(&bay(), PassStart::Auto, None, &p), &plain, "Auto");
+    assert_same(&cut(&bay(), PassStart::Auto, Some(stock()), &p), &plain, "Auto with a stock");
 }
 
+/// A closed pocket under Auto is the plain pocket; under Outside the zone
+/// plan has no air side, so the hook hands the plain Outside plan on as
+/// it is (both read in one run: no golden of a build profile).
 #[test]
 fn a_closed_pocket_is_unchanged() {
     let p = params(Entry3D::Helix);
     let closed = rect(-30.0, -30.0, 30.0, 30.0);
-    // Recorded at c22fdf18d (a debug build: a release build reads this
-    // one differently, at 39d64bb29 as on this branch).
-    assert_eq!(print(&cut(&closed, PassStart::Auto, None, &p)), 0xcd7b_10e8_15f6_291d);
-    // Recorded at c22fdf18d.
-    assert_eq!(print(&cut(&closed, PassStart::Outside, Some(stock()), &p)), 0x7cfa_b100_0325_3830);
+    let Ok(plain) = super::super::pocket::pocket(&closed, &p) else { panic!("plain") };
+    assert_same(&cut(&closed, PassStart::Auto, None, &p), &plain, "Auto");
+    let r = 0.5 * p.tool_diameter;
+    let Ok(center) = super::super::pocket_plan::non_sliver_center(&closed, r + p.stock_to_leave) else { panic!("center") };
+    let Ok(out) = super::super::ring_side::resolve(&center, p.strategy, r, &side(PassStart::Outside, Some(stock()))) else { panic!("side") };
+    let planned = || match super::super::adaptive_predrilled::passes_from(&closed, &center, &p, "this pocket", &out, &[]) {
+        Ok((planned, _)) => planned,
+        Err(e) => panic!("plain Outside: {e}"),
+    };
+    let Ok((hooked, open)) = instead(&closed, &p, &out, planned()) else { panic!("hook") };
+    assert!(open.is_none(), "a closed pocket has no open area");
+    let (walks, notes, strategy, room, joins) = planned();
+    assert!(format!("{:?}", hooked.0) == format!("{walks:?}"), "walks");
+    assert_eq!(hooked.1, notes, "notes");
+    assert_eq!(hooked.2, strategy, "strategy");
+    assert!(format!("{:?}{:?}", hooked.3, hooked.4) == format!("{room:?}{joins:?}"), "entry and joins");
+    let t = cut(&closed, PassStart::Outside, Some(stock()), &p);
+    assert!(!t.notes.iter().any(|n| n.starts_with(AIR_SEEDED) || n.starts_with(AIR_NOT_USED)), "{:?}", t.notes);
 }
 
 /// A room with an 8 mm neck to the stock edge: the tool does not fit the

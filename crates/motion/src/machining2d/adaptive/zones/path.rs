@@ -37,6 +37,17 @@ fn foot(p: Point2, a: Point2, b: Point2) -> (Point2, f64) {
     (lerp(a, b, t), t)
 }
 
+/// The open polyline `pts` thinned by Douglas-Peucker within `tol`.
+pub(super) fn thinned(pts: &[Point2], tol: f64) -> Vec<Point2> {
+    let (Some(&first), n) = (pts.first(), pts.len()) else { return Vec::new() };
+    if n < 3 {
+        return pts.to_vec();
+    }
+    let mut keep = vec![first];
+    peucker(pts, 0, n - 1, tol, &mut keep);
+    keep
+}
+
 /// The points of `pts[a..=b]` Douglas-Peucker keeps within `tol`
 /// (Douglas & Peucker 1973), pushed to `keep` (`a` excluded).
 fn peucker(pts: &[Point2], a: usize, b: usize, tol: f64, keep: &mut Vec<Point2>) {

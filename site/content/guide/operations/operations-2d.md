@@ -688,10 +688,13 @@ same option as on 2D Offset:
 With **Outside**, an area that is open past the stock edge, or ends on
 it, is entered from the air. Spiral seats its entry helix in the air
 outside the stock and grows into the material from the open side.
-Trochoidal goes down in the air and joins its first loops with a tangent
-arc; it does not bore. Where the open edge is too narrow, or the entry
-cannot be proved clear of the stock, the operation keeps its usual entry
-and the notes say why. The stock outline decides what is open: clamps
+Trochoidal goes down in the air by a plunge and clears the area's
+channels with loops, each loop back through the last one's cut on the
+floor; the rest is cut by passes held to its **Max engagement**. It does
+not bore. Where the open edge is too narrow, or the entry cannot be
+proved clear of the stock, or (Trochoidal) the Return is Retract or the
+whole path reads over a stated **Max engagement**, the operation keeps
+its usual entry and the notes say why. The stock outline decides what is open: clamps
 and fixtures are not read.
 
 The Trochoidal method has no ring order: it refuses Inside.
@@ -702,8 +705,8 @@ each level from the floor up to the clearance height. Beside a protected
 item that is lower than the top of the cut, it leaves more stock than
 2D Offset, which keeps out level by level.
 
-**Common refusals:** as Pocket. With **Method = Trochoidal**, a **Pass
-starts at** other than Auto.
+**Common refusals:** as Pocket. With **Method = Trochoidal**, **Pass
+starts at** Inside.
 
 ## 2D Offset
 

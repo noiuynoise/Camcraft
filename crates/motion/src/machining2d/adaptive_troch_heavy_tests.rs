@@ -249,7 +249,7 @@ fn custom_parameters_reach_parallel_and_closed_lane_layouts() {
     let ring = outer.offset(12.0).unwrap().difference(&outer.offset(2.0).unwrap()).unwrap();
     for region in [rect(0.0, 0.0, 30.0, 24.0), ring] {
         let center = region.offset(-0.5 * p.tool_diameter).unwrap();
-        let lanes = plan_all_lanes(&region, &center, &p, &t, None).expect("custom lane planning");
+        let lanes = plan_all_lanes(&region, &center, &p, &t).expect("custom lane planning");
         assert!(!lanes.layouts.is_empty());
         for layout in lanes.layouts {
             assert_eq!(layout.tp.ret, TrochoidReturn::Retract);
@@ -271,7 +271,7 @@ fn custom_parameters_reach_parallel_and_closed_lane_layouts_light() {
         AdaptiveTrochParams { ret: Some(TrochoidReturn::Retract), return_feed: Some(1800.0), loop_width: Some(4.0), max_engagement: 100.0 };
     let region = rect(0.0, 0.0, 30.0, 24.0);
     let Ok(center) = region.offset(-0.5 * p.tool_diameter) else { panic!("center") };
-    let Ok(lanes) = plan_all_lanes(&region, &center, &p, &t, None) else { panic!("custom lane planning") };
+    let Ok(lanes) = plan_all_lanes(&region, &center, &p, &t) else { panic!("custom lane planning") };
     assert!(!lanes.layouts.is_empty());
     for layout in lanes.layouts {
         assert_eq!(layout.tp.ret, TrochoidReturn::Retract);
