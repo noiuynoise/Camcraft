@@ -44,6 +44,19 @@ pub fn strategy_fallback(path: &Toolpath) -> Option<Warning> {
     Some(Warning::StrategyFallback { at, areas, cause })
 }
 
+/// #6102: each piece of the area a 2D Adaptive zone plan from the air
+/// left uncut (no cutter position of the plan reaches it) - one advisory
+/// warning per piece, named by its place, Z, width and the tool: the
+/// operation is incomplete there, never silently.
+#[must_use]
+pub fn area_left_uncut(path: &Toolpath) -> Vec<Warning> {
+    let at = path.moves.iter().position(|m| m.kind != crate::cl::MoveKind::Rapid).unwrap_or(0);
+    crate::machining2d::left_uncut_pieces(&path.notes)
+        .into_iter()
+        .map(|p| Warning::AreaLeftUncut { at, x_mm: p.x, y_mm: p.y, z_mm: p.z, width_mm: p.width, tool_mm: p.tool, leave_mm: p.leave })
+        .collect()
+}
+
 /// #3748: the start-side pass whose user selected a Helix, Ramp or Plunge
 /// lead-in where the Arc entry from the air applies - one advisory
 /// warning that names the selected type, the recommended Arc and the
@@ -5005,6 +5018,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // #3035: Adaptive areas cut by Offset rings - a warning, not
             // only a note; advisory (the rings are verified above).
             warns.extend(strategy_fallback(&path));
+            // #6102: pieces a zone plan left uncut - advisory, one each.
+            warns.extend(area_left_uncut(&path));
             // #3849: trochoidal clean-up passes that still exceed the
             // engagement limit - advisory (verified path, load risk).
             warns.extend(cleanup_engagement_warning(&path));
@@ -5194,6 +5209,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // Read on the world path: tilting chords the arcs, so its move
             // index is the one the returned path carries.
             warns.extend(strategy_fallback(&path_world));
+            warns.extend(area_left_uncut(&path_world));
             Ok((path_world, warns))
         }
     }

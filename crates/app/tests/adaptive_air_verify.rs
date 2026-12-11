@@ -14,12 +14,19 @@
 //! - under Auto and under Outside the Spiral zone plan verifies clean
 //!   against that region, and against the bare region its open edge
 //!   convicts it (why the air is read);
-//! - a move 0.1 mm past a wall is still a gouge with the air read.
+//! - a move 0.1 mm past a wall is still a gouge with the air read;
+//! - the user case of #6102 (a block part cut at its bottom, three
+//!   through holes narrower than the tool) generates the margin ring
+//!   from the air and carries one advisory `AreaLeftUncut` warning for
+//!   each hole: the operation says it is incomplete there.
 //!
 //! Gate map: covers motion::machining2d (adaptive_auto_air, pocket_air_seat,
 //! pocket_over), sim::verify (law (b), Area mode).
 //! Provenance: our own regression of the verify finding on the catalog
 //! case; no vendor material consulted.
+
+mod area_support;
+mod common;
 
 use camcraft_app::cl::{Move, MoveKind, Toolpath};
 use camcraft_app::geo2d::{Loop, Point2, Region};
@@ -244,6 +251,74 @@ fn the_margin_round_a_part_verifies_against_its_air_and_its_walls_stay() {
             bad.moves.push(Move::new(MoveKind::Feed, Point3::new(a.0, a.1, 2.0), Point3::new(b.0, b.1, 2.0), Some(800.0)));
             let at = bad.moves.len() - 1;
             assert!(margin_gouges(&bad, &verified, &stock).contains(&at), "{start:?} {what}: a move 0.1 mm past the wall is not convicted");
+        }
+    }
+}
+
+/// The user case (#6102), synthetic: an 88.9 x 50.8 x 10 block part
+/// centred on the origin with three through holes (5.105, 5.105 and
+/// 4.76 mm) along its middle, one at the centre of each third, in a stock 3.175 mm larger in X and
+/// 6.35 mm in Y. Each hole is a 64-gon about its circle, so its inscribed
+/// circle is the hole's own. Three plate cells share the block's walls.
+const HOLES: [(f64, f64); 3] = [(-88.9 / 3.0, 5.105), (0.0, 5.105), (88.9 / 3.0, 4.76)];
+
+fn holed_block() -> camcraft_app::geometry::Mesh {
+    use common::solid_part::{circle, plate_cell, walls};
+    let (hx, hy, third) = (44.45, 25.4, 88.9 / 3.0);
+    let xs = [-hx, -hx + third, -hx + 2.0 * third, hx];
+    let outline = vec![(xs[0], -hy), (xs[1], -hy), (xs[2], -hy), (xs[3], -hy), (xs[3], hy), (xs[2], hy), (xs[1], hy), (xs[0], hy)];
+    let mut f = Vec::new();
+    walls(&outline, 0.0, 10.0, true, &mut f);
+    for (k, (x, d)) in HOLES.iter().enumerate() {
+        let cell = common::solid_part::rect(xs[k], -hy, xs[k + 1], hy);
+        let hole = circle((*x, 0.0), 0.5 * d / (std::f64::consts::PI / 64.0).cos(), 64);
+        plate_cell(&cell, Some((&hole, 0.0)), 0.0, 10.0, &mut f);
+    }
+    camcraft_app::geometry::Mesh::from_facets(f)
+}
+
+/// The block in its stock, with the 10 mm tool; the whole model is the
+/// source, so the area at Z0 is the stock less the part: the margin ring
+/// and the three holes.
+fn holed_world() -> flecs_ecs::prelude::World {
+    use area_support::{ImportModel, StockShape};
+    let import = ImportModel::from_mesh("part", holed_block());
+    let world = area_support::world_with(Some(import), 0.0, 10.0);
+    let mut h = area_support::History::default();
+    let loc = camcraft_app::schema::Location { pos: Point3::new(0.0, 0.0, 0.0), ..Default::default() };
+    h.execute(&world, area_support::SetStock::new(&world, StockShape::Box { dx: 95.25, dy: 63.5, dz: 10.0 }, loc).expect("stock"));
+    world
+}
+
+/// The user case as an operation: 2D Adaptive Spiral over the whole
+/// model, Z10 to Z0 by 5 mm, under `start`: the ring is cut, and each
+/// hole is one advisory warning that names its place, Z, width and the
+/// tool and says the operation is incomplete there.
+#[test]
+fn the_user_case_op_cuts_the_ring_and_warns_of_each_hole_left_uncut() {
+    use area_support::{OpParams, OpType, SrcRef, operation};
+    let world = holed_world();
+    for start in [PassStart::Outside, PassStart::Auto] {
+        let mut p = operation::retype_params(&area_support::pocket(10.0, 0.0), OpType::Adaptive2D as usize);
+        if let OpParams::Adaptive2D { top_z, bottom_z, stepdown, pass_start, .. } = &mut p {
+            *top_z = area_support::Height::fixed(10.0);
+            *bottom_z = area_support::Height::fixed(0.0);
+            *stepdown = 5.0;
+            *pass_start = start;
+        }
+        let o = area_support::op(SrcRef::Entity("part".into()), p, Default::default());
+        let (path, warnings) = operation::generate(&world, &o, "").unwrap_or_else(|e| panic!("{start:?}: {e}"));
+        assert!(path.moves.iter().any(|m| m.kind == MoveKind::Feed && m.to.z < 10.0), "{start:?}: the ring is cut");
+        let left: Vec<&Warning> = warnings.iter().filter(|w| matches!(w, Warning::AreaLeftUncut { .. })).collect();
+        assert_eq!(left.len(), 3, "{start:?}: {warnings:?}\nnotes {:?}", path.notes);
+        for (w, (x, d)) in left.iter().zip(HOLES) {
+            let Warning::AreaLeftUncut { x_mm, y_mm, z_mm, width_mm, tool_mm, leave_mm, .. } = **w else { unreachable!() };
+            assert!((x_mm - x).abs() < 1e-3 && y_mm.abs() < 1e-3 && z_mm.abs() < 1e-9, "{start:?}: {w:?}");
+            assert!(width_mm.is_some_and(|got| (got - d).abs() < 2e-3), "{start:?}: {w:?} against {d}");
+            assert!((tool_mm - 10.0).abs() < 1e-9 && leave_mm == 0.0, "{w:?}");
+            assert!(!w.blocks_post(), "{w:?}: advisory");
+            let text = w.to_string();
+            assert!(text.contains(&format!("at Z0.000 is {d:.3} mm wide, narrower than the 10.000 mm tool; the operation is incomplete there")), "{text}");
         }
     }
 }

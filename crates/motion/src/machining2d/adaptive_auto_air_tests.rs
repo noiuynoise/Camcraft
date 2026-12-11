@@ -446,17 +446,16 @@ fn the_user_case_plans_the_ring_and_names_each_throat_left_uncut() {
         let (t, air) = user_plan(start, leave);
         assert!(air, "{start:?} at {leave}: a zone plan from the air, notes {:?}", t.notes);
         assert!(t.moves.iter().any(|m| m.kind != crate::cl::MoveKind::Rapid && m.to.z < params().top_z), "{start:?}: no cut");
-        let left: Vec<&String> = t.notes.iter().filter(|n| n.contains(crate::machining2d::LEFT_UNCUT)).collect();
+        let left = crate::machining2d::left_uncut_pieces(&t.notes);
         assert_eq!(left.len(), 3, "{start:?} at {leave}: {:?}", t.notes);
-        assert_eq!(crate::machining2d::left_uncut_pieces(&t.notes), 3);
-        let tool = if leave > 0.0 { "against the 11.000 mm the 10.000 mm tool needs with 0.500 mm left on each wall".to_owned() } else { "against the 10.000 mm tool".to_owned() };
-        for ((x, y, d), n) in THROATS.iter().zip(&left) {
-            let at = format!("adaptive: {} ({x:.2}, {y:.2}) at Z0.000: it is ", crate::machining2d::LEFT_UNCUT);
-            let Some(rest) = n.strip_prefix(&at) else { panic!("{start:?}: {n}") };
-            let Some((w, tail)) = rest.split_once(" mm wide ") else { panic!("{n}") };
-            let Ok(w) = w.parse::<f64>() else { panic!("{n}") };
-            assert!((w - d).abs() < 2e-3, "{n}: width {w} against {d}");
-            assert!(tail.starts_with(&tool), "{n}");
+        assert_eq!(t.notes.iter().filter(|n| n.contains(crate::machining2d::LEFT_UNCUT)).count(), 3, "{:?}", t.notes);
+        let narrower = if leave > 0.0 { "narrower than the 11.000 mm the tool needs with 0.500 mm left on each wall" } else { "narrower than the tool" };
+        assert!(t.notes.iter().filter(|n| n.contains(crate::machining2d::LEFT_UNCUT)).all(|n| n.contains(narrower) && n.contains("the operation is incomplete there")), "{:?}", t.notes);
+        for ((x, y, d), piece) in THROATS.iter().zip(&left) {
+            assert!((piece.x - x).abs() < 1e-3 && (piece.y - y).abs() < 1e-3 && piece.z == 0.0, "{start:?}: {piece:?}");
+            let Some(w) = piece.width else { panic!("{piece:?}: no width") };
+            assert!((w - d).abs() < 2e-3, "{piece:?}: width against {d}");
+            assert!(piece.tool == 10.0 && piece.leave == leave, "{piece:?}");
         }
         let p = PocketParams { stock_to_leave: leave, ..params() };
         let (dist, at) = clearance(&t, &keep, p.top_z);
@@ -469,12 +468,14 @@ fn the_user_case_plans_the_ring_and_names_each_throat_left_uncut() {
 #[test]
 fn only_a_piece_no_cutter_reaches_is_named_left_uncut() {
     let Ok((t, _)) = margin_plan(PassStart::Outside, &params()) else { panic!("margin") };
-    let left: Vec<&String> = t.notes.iter().filter(|n| n.contains(crate::machining2d::LEFT_UNCUT)).collect();
+    let left = crate::machining2d::left_uncut_pieces(&t.notes);
     assert_eq!(left.len(), 1, "{:?}", t.notes);
-    assert!(left[0].contains("(42.00, 22.00) at Z0.000: it is 4.000 mm wide against the 10.000 mm tool"), "{}", left[0]);
+    let piece = left[0];
+    assert!(piece.x == 42.0 && piece.y == 22.0 && piece.z == 0.0 && piece.tool == 10.0, "{piece:?}");
+    assert!(piece.width.is_some_and(|w| (w - 4.0).abs() < 1e-3), "{piece:?}");
     for tag in ['A', 'C', 'G'] {
         let (region, stock) = fixture(tag);
         let t = outside(&region, &stock);
-        assert_eq!(crate::machining2d::left_uncut_pieces(&t.notes), 0, "{tag}: {:?}", t.notes);
+        assert!(crate::machining2d::left_uncut_pieces(&t.notes).is_empty(), "{tag}: {:?}", t.notes);
     }
 }

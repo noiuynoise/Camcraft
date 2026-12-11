@@ -690,4 +690,18 @@ mod warning_fold_tests {
         assert_eq!(located[1].1, Some(9));
         assert!(located[1].0.contains("102.5 deg") && located[1].0.contains("90.0 deg"), "{:?}", located[1]);
     }
+
+    /// #6102: each piece a zone plan left uncut is its own line (never
+    /// folded into "repeated on"), each naming its width; none frames a move.
+    #[test]
+    fn each_piece_left_uncut_is_its_own_line() {
+        let piece = |x_mm: f64, w: f64| Warning::AreaLeftUncut { at: 3, x_mm, y_mm: 0.0, z_mm: 0.0, width_mm: Some(w), tool_mm: 10.0, leave_mm: 0.0 };
+        let w = [piece(-29.6, 5.105), piece(0.0, 5.105), piece(29.6, 4.76)];
+        let located = super::fold_warnings_located(&w);
+        assert_eq!(located.len(), 3, "{located:?}");
+        for ((line, at), want) in located.iter().zip(["5.105 mm wide", "5.105 mm wide", "4.760 mm wide"]) {
+            assert!(line.contains(want) && line.contains("the operation is incomplete there") && !line.contains("repeated on"), "{line}");
+            assert_eq!(*at, None, "{line}");
+        }
+    }
 }
