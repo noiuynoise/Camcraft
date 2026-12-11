@@ -22,13 +22,13 @@ fn with_preset(id: &str) -> Harness<'static, ShellUi> {
 fn drag_mode(h: &mut Harness<'static, ShellUi>, b: egui::PointerButton, keys: Modifiers) -> Option<DragMode> {
     let c = vp_center(h.state());
     set_pos(h, c);
-    h.input_mut().modifiers = keys;
+    h.input_mut().events.push(Event::ModifiersChanged(keys));
     button_at(h, b, c, true);
     let to = c + egui::vec2(20.0, 10.0);
     set_pos(h, to);
     let mode = h.state().state.drag;
     button_at(h, b, to, false);
-    h.input_mut().modifiers = Modifiers::NONE;
+    h.input_mut().events.push(Event::ModifiersChanged(Modifiers::NONE));
     h.run();
     assert_eq!(h.state().state.drag, None, "the release ends the drag");
     mode
