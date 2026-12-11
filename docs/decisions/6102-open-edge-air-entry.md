@@ -17,42 +17,43 @@ on it, now posts a different path: the plan from the air in place of the
 bore or helix in the core. Closed pockets, areas round the part, rest
 passes and "Do not touch" keep their output byte for byte.
 
-**Where the logic lives (kernel-first, thin adapters):** #1587 says to build
-this in the path kernel and not to extend the old planner. The kernel does
-not plan 2D Adaptive yet (#4895), so this PR does both:
-- The decisions sit in `crates/pathkernel`, with tests there:
-  `region_air`: the air side, descent area, descent check and narrow
-  mouth.
+**Where the logic lives (old planner now, built to move to the kernel):**
+#1587 says to build this in the path kernel and not to extend the old
+planner. The user decided otherwise for this work (2026-12-10: "I want
+the code to live in the current 2d adaptive code now, and be portable to
+the path kernel in the future"). So:
 - The zone plan is `machining2d/adaptive/zones` (#5568), for both
-  methods. It is
-  written to move into `crates/pathkernel` as it is: it imports only
-  `geo2d` and std, has its own error type, and asks its caller for the
-  load (trait `LoadOracle`) and for the floor links and the crossing law
-  (trait `FloorRouter`). Its adapter is `adaptive/air_zones.rs`: the
-  planner's raster and contact law (`rim_for`, `load_at_rim`), the
-  microlift return law (`LinkLaw`, routed by `route` where the straight
-  return is not legal) and `air_uncross`. It replaces the air-seeded
-  growth, which is removed (`grow_from_air`, `plan_open_air`, the kernel's
-  `region_air_grow`), and the first Trochoidal air entry, which is
-  removed too (`adaptive_troch_air`, the kernel's `entry/air_open` and
-  `load/trochoid_open`, and their lane changes).
-- The old planner calls them through thin adapters only:
-  `machining2d/kernel_air.rs` and `pocket_air_seat.rs` (`seated` for
-  Spiral, `trochoidal` for Trochoidal).
+  methods. It is written to move into `crates/pathkernel` as it is: it
+  imports only `geo2d` and std, has its own error type, and asks its
+  caller for the load (trait `LoadOracle`) and for the floor links and
+  the crossing law (trait `FloorRouter`).
+- Its adapter is `adaptive/air_zones.rs`: the planner's raster and
+  contact law (`rim_for`, `load_at_rim`), the microlift return law
+  (`LinkLaw`, routed by `route` where the straight return is not legal)
+  and `air_uncross`. The hooks are `pocket_air_seat.rs` (`seated` for
+  Spiral, `trochoidal` for Trochoidal) and `adaptive_auto_air.rs` (Auto).
+- The air side (descent area, descent check, narrow mouth) stays in the
+  kernel's `region_air`, read through `machining2d/kernel_air.rs`.
+- It replaces the branch's first attempt, which is removed: the
+  air-seeded growth (`grow_from_air`, `plan_open_air`, the kernel's
+  `region_air_grow`) and the first Trochoidal air entry
+  (`adaptive_troch_air`, the kernel's `entry/air_open` and
+  `load/trochoid_open`, and their lane changes), whose loops swept the
+  air.
 
-This goes against the letter of #1587's "do not extend the old planner",
-on purpose: without the adapters nothing would reach a user before #4895.
-Porting to the kernel planner is then deleting the adapters. The pins on
-the old-planner output are the migration targets. No existing kernel
-stage signature changed; the kernel code is in new sibling files.
+Moving to the kernel planner (#4895) is moving `zones/` and implementing
+its two traits on the kernel's stock and link law; the pins on the
+old-planner output are the migration targets. No existing kernel stage
+signature changed.
 
-**Why:** It respects the maintainer's line (the logic is in the kernel),
-and still ships a visible, pinned behaviour. Both modes share one air-side
-reading. Auto takes it only where it passes every gate of Outside, and
-says so in a note, so the default output changes only where the plan
-from the air is proved (the safety floor of `crates/motion`).
+**Why:** The user approved the zone plan's toolpath (the prototype's
+drawings) and asked for it in the current 2D Adaptive code. Keeping the
+core free of old-planner types keeps the kernel move cheap. Auto takes it
+only where it passes every gate of Outside, and says so in a note, so the
+default output changes only where the plan from the air is proved (the
+safety floor of `crates/motion`).
 
-**Auto** (the user, through the lead, 2026-12-11: "I want auto to default
+**Auto** (the user, 2026-12-11: "I want auto to default
 to outside if possible then inside"; "inside" is the old Auto plan, not
 Pass starts at Inside):
 - Where: the 2D Adaptive operation's plain planners only, Spiral and
@@ -296,12 +297,6 @@ closed pocket is the old path to the byte. `pocket_started_on` under
 Auto with a stock (the Pocket's door) still plans the open bay as the
 plain pocket.
 
-**Seen on drawings, not pinned** (at 39d64bb29, before the zone plan,
-with the first Trochoidal air entry that the zone plan replaced):
-Trochoidal enters from the air on the bay, the corner notch and the 30°
-edge. A 40-wide slot whose lanes run across the slot gets no lane end at
-the open edge, so it keeps its bores and a note.
-
 **Cost to change:**
 - Taking Auto back to the old plan is the two calls in `generate.rs`
   (pass no stock outline) and the Auto pins.
@@ -309,6 +304,6 @@ the open edge, so it keeps its bores and a note.
   keeps the kernel modules and their tests. The Spiral zone plan moves
   into `crates/pathkernel` as it is; its two traits are then implemented
   by the kernel's stock and link law.
-- Trochoidal loops in a Spiral neck, and the two default-load fallbacks
-  above, are each about one worker session. The loops of `zones/troch.rs`
+- Trochoidal loops in a Spiral neck (the narrow mouth's default-load
+  fallback above) is about one worker session. The loops of `zones/troch.rs`
   are general: a whole channel, not only a neck.
