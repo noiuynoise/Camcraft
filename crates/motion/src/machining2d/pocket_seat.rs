@@ -112,21 +112,31 @@ pub(super) fn narrow_seeded(region: &Region, p: &PocketParams, relief: &CornerRe
     })
 }
 
+/// The first words of the refusal of a pocket no legal tool position
+/// reaches; callers that name the band of a stock margin match on them.
+pub const NARROWER_THAN_TOOL: &str = "pocket is narrower than the tool";
+
+/// The words that join why no plan from the air was made to that refusal.
+pub(super) const NO_AIR_PLAN: &str = "; no plan from the air past the open edge: the plan ";
+
 /// The refusal of a pocket no legal tool position reaches: the widest
 /// piece of `region` (twice its largest inscribed radius) at the floor,
-/// against the tool and the stock left on each wall; `air`: why the plan
-/// from the air was not made, where one was tried.
+/// against the width the tool needs (its diameter and the stock left on
+/// each wall); `air`: why the plan from the air was not made, where one
+/// was tried.
 pub(super) fn narrower_than_tool(region: &Region, p: &PocketParams, air: Option<&str>) -> GenError {
-    let leave = if p.stock_to_leave > 0.0 { format!(" with {:.3} mm left on each wall", p.stock_to_leave) } else { String::new() };
-    let widest = match widest_piece(region, 0.5 * p.tool_diameter + p.stock_to_leave.max(0.0)) {
+    let leave = p.stock_to_leave.max(0.0);
+    let widest = match widest_piece(region, 0.5 * p.tool_diameter + leave) {
         Some(w) => format!("{w:.3} mm"),
         None => "not measured".to_owned(),
     };
-    let air = air.map(|why| format!("; no plan from the air past the open edge: the plan {why}")).unwrap_or_default();
-    GenError::Invalid(format!(
-        "pocket is narrower than the tool: the widest piece at Z{:.3} is {widest}, narrower than the {:.3} mm tool{leave}{air}",
-        p.bottom_z, p.tool_diameter
-    ))
+    let needs = if leave > 0.0 {
+        format!("the {:.3} mm the {:.3} mm tool needs with {leave:.3} mm left on each wall", p.tool_diameter + 2.0 * leave, p.tool_diameter)
+    } else {
+        format!("the {:.3} mm tool", p.tool_diameter)
+    };
+    let air = air.map(|why| format!("{NO_AIR_PLAN}{why}")).unwrap_or_default();
+    GenError::Invalid(format!("{NARROWER_THAN_TOOL}: the widest piece at Z{:.3} is {widest}, narrower than {needs}{air}", p.bottom_z))
 }
 
 /// The width (mm) of the widest piece of `region`: twice the largest

@@ -20,7 +20,7 @@ use super::kernel_air::air_side_of;
 use super::pass_start::{PassStart, StartSide};
 use super::pocket::{PocketParams, PocketStrategy, non_sliver_center};
 use super::pocket_air_seat::{air_seeded, gate_reach, trochoidal};
-use super::pocket_seat::{narrow_seeded, narrower_than_tool, pocket_started_opened};
+use super::pocket_seat::{NARROWER_THAN_TOOL, NO_AIR_PLAN, narrow_seeded, pocket_started_opened};
 use super::pocket_hsm::{NO_AIR_START, Planned};
 use super::pocket_hsm_start::hsm_judged;
 use super::predrilled::PreHole;
@@ -91,7 +91,7 @@ pub fn adaptive_op_spiral(
         Ok(planned) => planned,
         // Narrower than the tool inside the stock: the refusal says why
         // the plan from the air was not made either.
-        Err(_) if non_sliver_center(region, 0.5 * p.tool_diameter + p.stock_to_leave)?.is_empty() => return Err(narrower_than_tool(region, p, Some(&why))),
+        Err(GenError::Invalid(m)) if m.starts_with(NARROWER_THAN_TOOL) && !m.contains(NO_AIR_PLAN) => return Err(GenError::Invalid(format!("{m}{NO_AIR_PLAN}{why}"))),
         Err(e) => return Err(e),
     };
     path.notes.insert(0, format!("adaptive: {AUTO_AIR_NOT_USED}{why}; the Auto order stands"));
