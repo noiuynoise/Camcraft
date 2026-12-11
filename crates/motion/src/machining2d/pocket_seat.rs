@@ -68,9 +68,86 @@ fn seated_opened(
     let off = p.tool_diameter * 0.5 + p.stock_to_leave;
     let center = non_sliver_center(region, off)?;
     if center.is_empty() {
-        // Material exists that no legal tool position can reach.
-        return Err(GenError::Invalid("pocket is narrower than the tool".into()));
+        // #6102: an Adaptive area open past the stock edge, narrower than
+        // the tool, may still be planned by zones from the air: the
+        // cutter stands past the stock edge, every edge inside the stock
+        // stays a wall at r + leave. Else no legal tool position reaches
+        // the material.
+        let why = match narrow_from_air(region, p, relief, side)? {
+            Ok((planned, open, reliefs)) => {
+                return super::pocket_over::pocket_over_opened(region, &open, p, Vec::new(), false, &[], &reliefs, side, seam, Some((planned, open.clone())));
+            }
+            Err(why) => why,
+        };
+        return Err(narrower_than_tool(region, p, why.as_deref()));
     }
     let plan = plan_corner_reliefs(region, &center, off, relief)?;
     super::pocket_over::pocket_over_opened(region, &center, p, Vec::new(), false, holes, &plan.reliefs, side, seam, None)
+}
+
+/// The zone plan from the air of an Adaptive `region` under Outside whose
+/// eroded centre is empty (#6102): the plan with its open centre area,
+/// and its corner reliefs read on that area; or why there is none
+/// (`None`: the area has no air side, or the plan is not Adaptive).
+pub(super) type NarrowAir = (super::pocket_hsm::Planned, Region, Vec<super::corner_relief::ResolvedRelief>);
+
+fn narrow_from_air(region: &Region, p: &PocketParams, relief: &CornerRelief, side: &StartSide) -> Result<Result<NarrowAir, Option<String>>, GenError> {
+    if p.strategy != super::pocket::PocketStrategy::Adaptive {
+        return Ok(Err(None));
+    }
+    narrow_seeded(region, p, relief, side, super::pocket_air_seat::AIR_SEEDED)
+}
+
+/// [`narrow_from_air`] for any Adaptive caller, its entry note's first
+/// words `first`.
+pub(super) fn narrow_seeded(region: &Region, p: &PocketParams, relief: &CornerRelief, side: &StartSide, first: &str) -> Result<Result<NarrowAir, Option<String>>, GenError> {
+    Ok(match super::pocket_air_seat::air_seeded(region, p, side, first)? {
+        Some(Ok((planned, open))) => {
+            let off = p.tool_diameter * 0.5 + p.stock_to_leave;
+            let plan = plan_corner_reliefs(region, &open, off, relief)?;
+            Ok((planned, open, plan.reliefs))
+        }
+        Some(Err(why)) => Err(Some(why)),
+        None => Err(None),
+    })
+}
+
+/// The refusal of a pocket no legal tool position reaches: the widest
+/// piece of `region` (twice its largest inscribed radius) at the floor,
+/// against the tool and the stock left on each wall; `air`: why the plan
+/// from the air was not made, where one was tried.
+pub(super) fn narrower_than_tool(region: &Region, p: &PocketParams, air: Option<&str>) -> GenError {
+    let leave = if p.stock_to_leave > 0.0 { format!(" with {:.3} mm left on each wall", p.stock_to_leave) } else { String::new() };
+    let widest = match widest_piece(region, 0.5 * p.tool_diameter + p.stock_to_leave.max(0.0)) {
+        Some(w) => format!("{w:.3} mm"),
+        None => "not measured".to_owned(),
+    };
+    let air = air.map(|why| format!("; no plan from the air past the open edge: the plan {why}")).unwrap_or_default();
+    GenError::Invalid(format!(
+        "pocket is narrower than the tool: the widest piece at Z{:.3} is {widest}, narrower than the {:.3} mm tool{leave}{air}",
+        p.bottom_z, p.tool_diameter
+    ))
+}
+
+/// The width (mm) of the widest piece of `region`: twice the largest
+/// inward offset that leaves any area, found by bisection up to `hi`
+/// (the offset the caller already found empty). `None` where an offset
+/// fails or a bound is not finite.
+fn widest_piece(region: &Region, hi: f64) -> Option<f64> {
+    if !(hi.is_finite() && hi > 0.0) {
+        return None;
+    }
+    let (mut lo, mut hi) = (0.0_f64, hi);
+    for _ in 0..40 {
+        if hi - lo < 1e-4 {
+            break;
+        }
+        let mid = 0.5 * (lo + hi);
+        if region.offset(-mid).ok()?.is_empty() {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    Some(2.0 * lo)
 }

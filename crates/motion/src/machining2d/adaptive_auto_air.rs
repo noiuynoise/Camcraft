@@ -20,7 +20,7 @@ use super::kernel_air::air_side_of;
 use super::pass_start::{PassStart, StartSide};
 use super::pocket::{PocketParams, PocketStrategy, non_sliver_center};
 use super::pocket_air_seat::{air_seeded, gate_reach, trochoidal};
-use super::pocket_seat::pocket_started_opened;
+use super::pocket_seat::{narrow_seeded, narrower_than_tool, pocket_started_opened};
 use super::pocket_hsm::{NO_AIR_START, Planned};
 use super::pocket_hsm_start::hsm_judged;
 use super::predrilled::PreHole;
@@ -87,7 +87,13 @@ pub fn adaptive_op_spiral(
             Err(e) => e.to_string(),
         },
     };
-    let (mut path, air) = plain(region, p, holes, relief, side)?;
+    let (mut path, air) = match plain(region, p, holes, relief, side) {
+        Ok(planned) => planned,
+        // Narrower than the tool inside the stock: the refusal says why
+        // the plan from the air was not made either.
+        Err(_) if non_sliver_center(region, 0.5 * p.tool_diameter + p.stock_to_leave)?.is_empty() => return Err(narrower_than_tool(region, p, Some(&why))),
+        Err(e) => return Err(e),
+    };
     path.notes.insert(0, format!("adaptive: {AUTO_AIR_NOT_USED}{why}; the Auto order stands"));
     Ok((path, air))
 }
@@ -110,8 +116,22 @@ fn spiral_from_air(region: &Region, p: &PocketParams, holes: &[PreHole], relief:
     }
     let off = 0.5 * p.tool_diameter + p.stock_to_leave;
     let center = non_sliver_center(region, off)?;
+    let mut said = vec![format!("adaptive: {AUTO_FROM_AIR}")];
+    if p.links.approach.predrilled && holes.iter().any(PreHole::usable) {
+        said.push(AUTO_AIR_HOLES.to_owned());
+    }
+    let seam = crate::machining3d::LevelSeam::default();
     if center.is_empty() {
-        return Ok(Err("has no room for the tool".into()));
+        // #6102: narrower than the tool inside the stock, but open past
+        // its edge: the zone plan stands the cutter in the air (every
+        // edge inside the stock a wall at r + leave), or why not.
+        return Ok(match narrow_seeded(region, p, relief, outside, AUTO_AIR_SEEDED)? {
+            Ok((planned, open, reliefs)) => {
+                let path = super::pocket_over::pocket_over_planned(region, &open, p, said, false, &[], &reliefs, outside, &seam, Some((planned, open.clone())))?;
+                Ok((path, true))
+            }
+            Err(why) => Err(why.unwrap_or_else(|| "finds no room in the air past the open edge for its descent".into())),
+        });
     }
     let (planned, open) = match from_air(region, &center, p, stock, outside)? {
         Ok(planned) => planned,
@@ -120,13 +140,9 @@ fn spiral_from_air(region: &Region, p: &PocketParams, holes: &[PreHole], relief:
     // The zone plan's moves leave the region past its open edge; the
     // #1950 plan's keep to its centre area.
     let air = open.is_some();
-    let mut said = vec![format!("adaptive: {AUTO_FROM_AIR}")];
-    if p.links.approach.predrilled && holes.iter().any(PreHole::usable) {
-        said.push(AUTO_AIR_HOLES.to_owned());
-    }
     let plan = plan_corner_reliefs(region, &center, off, relief)?;
     let pre = (planned, open.unwrap_or_else(|| center.clone()));
-    let path = super::pocket_over::pocket_over_planned(region, &center, p, said, false, &[], &plan.reliefs, outside, &crate::machining3d::LevelSeam::default(), Some(pre))?;
+    let path = super::pocket_over::pocket_over_planned(region, &center, p, said, false, &[], &plan.reliefs, outside, &seam, Some(pre))?;
     Ok(Ok((path, air)))
 }
 

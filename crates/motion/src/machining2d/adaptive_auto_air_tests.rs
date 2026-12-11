@@ -269,3 +269,114 @@ fn the_catalog_u_pocket_keeps_off_the_part_grown_by_the_leave() {
     assert!(d >= 3.5 - OFFSET_CHORD, "move {at} stands {d:.6} mm off the part");
     assert!(air, "a zone plan comes flagged as from the air");
 }
+
+/// The margin round a part (#6102): a 95.25 x 63.5 stock about a
+/// 88.9 x 50.8 part, so a ring 3.175 mm wide in X and 6.35 mm in Y, open
+/// to the air on all four sides, with a 4 mm hole through the part (an
+/// island of the area: material to keep). Every piece of it inside the
+/// stock is narrower than the 10 mm tool.
+fn margin() -> (Region, Region, Region, Region) {
+    let stock = rect(-3.175, -6.35, 92.075, 57.15);
+    let part = rect(0.0, 0.0, 88.9, 50.8);
+    let hole = rect(40.0, 20.0, 44.0, 24.0);
+    let Ok(area) = stock.difference(&part).and_then(|a| a.union(&hole)) else { panic!("area") };
+    (area, stock, part, hole)
+}
+
+/// The margin planned under `start` (the outline as `generate` hands it:
+/// `side.stock` under Outside, `air_stock` under Auto), at Z0 from a top
+/// at Z10, by 5 mm.
+fn margin_plan(start: PassStart) -> Result<WithAir, GenError> {
+    let (area, stock, _, _) = margin();
+    let (side, air) = match start {
+        PassStart::Auto => (side(PassStart::Auto), Some(&stock)),
+        _ => (StartSide { start, stock: Some(stock.clone()), around_part: false }, None),
+    };
+    adaptive_op_spiral(&area, &params(), &[], &CornerRelief::default(), &side, air)
+}
+
+/// Pins 1 and 2: the margin, narrower than the tool inside the stock, is
+/// planned from the air under Outside and under Auto: every cutting move
+/// keeps r + leave off the part (measured on the part's own polygon, not
+/// on the planner's areas), the hole through the part included, and the
+/// plan is flagged as from the air for the verdicts.
+#[test]
+fn the_margin_round_a_part_narrower_than_the_tool_is_planned_from_the_air() {
+    let (_, _, part, hole) = margin();
+    let p = params();
+    for start in [PassStart::Outside, PassStart::Auto] {
+        let (t, air) = match margin_plan(start) {
+            Ok(planned) => planned,
+            Err(e) => panic!("{start:?}: {e}"),
+        };
+        assert!(air, "{start:?}: a zone plan from the air, notes {:?}", t.notes);
+        assert!(t.moves.iter().any(|m| m.kind != crate::cl::MoveKind::Rapid && m.to.z < p.top_z), "{start:?}: no cut");
+        let (d, at) = clearance(&t, &part, p.top_z);
+        assert!(d >= 0.5 * p.tool_diameter + p.stock_to_leave - OFFSET_CHORD, "{start:?}: move {at} stands {d:.6} mm off the part");
+        // The hole through the part is no place for the cutter.
+        let (dh, ath) = clearance(&t, &hole, p.top_z);
+        assert!(dh >= 0.5 * p.tool_diameter - OFFSET_CHORD, "{start:?}: move {ath} stands {dh:.6} mm off the hole");
+        if start == PassStart::Auto {
+            assert!(t.notes.first().is_some_and(|n| n.contains(AUTO_FROM_AIR)), "{:?}", t.notes);
+            assert!(t.notes.iter().any(|n| n.starts_with(AUTO_AIR_SEEDED)), "{:?}", t.notes);
+        } else {
+            assert!(t.notes.iter().any(|n| n.starts_with(AIR_SEEDED)), "{:?}", t.notes);
+        }
+    }
+}
+
+/// Pin 3: a closed pocket narrower than the tool (8 mm in a 70 mm stock)
+/// is still refused, under Auto, Outside and Inside, by a message that
+/// names the level and the widest piece against the tool.
+#[test]
+fn a_closed_pocket_narrower_than_the_tool_is_refused_with_its_width() {
+    let (stock, area) = (stock(), rect(-4.0, -4.0, 4.0, 4.0));
+    let outside = StartSide { start: PassStart::Outside, stock: Some(stock.clone()), around_part: false };
+    for (s, air) in [(side(PassStart::Auto), Some(&stock)), (outside, None), (side(PassStart::Inside), Some(&stock))] {
+        let e = match adaptive_op_spiral(&area, &params(), &[], &CornerRelief::default(), &s, air) {
+            Ok((t, _)) => panic!("{s:?}: planned {} moves", t.moves.len()),
+            Err(e) => e.to_string(),
+        };
+        assert!(e.contains("pocket is narrower than the tool: the widest piece at Z0.000 is 8.000 mm, narrower than the 10.000 mm tool"), "{s:?}: {e}");
+    }
+}
+
+/// The refusal of a margin under Inside (no plan from the air) names the
+/// widest piece: the 6.35 mm of its Y sides.
+#[test]
+fn the_margin_under_inside_is_refused_with_its_widest_piece() {
+    let e = match margin_plan(PassStart::Inside) {
+        Ok((t, _)) => panic!("planned {} moves", t.moves.len()),
+        Err(e) => e.to_string(),
+    };
+    assert!(e.contains("the widest piece at Z0.000 is 6.350 mm, narrower than the 10.000 mm tool"), "{e}");
+}
+
+/// Pin 4: with the air of the margin's plan read
+/// (`zone_verify_region`), the part's walls (inside the stock, beside the
+/// open edge) stay walls: a cutter 0.1 mm past one is not inside the
+/// region the verdicts read, while the air past the stock edge is.
+#[test]
+fn a_wall_beside_the_open_edge_stays_a_wall_in_the_verified_region() {
+    let (area, stock, _, _) = margin();
+    let r = 5.0;
+    let Ok(verified) = crate::machining2d::zone_verify_region(area, Some(&stock), true, r, 0.0) else { panic!("verify region") };
+    // The cutter's disc must lie in the verified region (law (b) at the
+    // gouge tolerance): its centre at least r from its boundary.
+    let room = |c: Point2| if verified.contains(c) { crate::machining2d::adaptive::boundary_dist(&verified, c) } else { -1.0 };
+    let tol = 0.01;
+    // 0.1 mm past the part's walls: -Y side, +Y side, -X end, +X end,
+    // each beside the stock edge 3.175 or 6.35 mm away.
+    for (what, c) in [
+        ("wall y=0", Point2::new(44.0, -r + 0.1)),
+        ("wall y=50.8", Point2::new(44.0, 50.8 + r - 0.1)),
+        ("wall x=0", Point2::new(-r + 0.1, 25.0)),
+        ("wall x=88.9", Point2::new(88.9 + r - 0.1, 25.0)),
+    ] {
+        assert!(room(c) < r - tol, "{what}: a cutter 0.1 mm past the wall reads clear ({:.4})", room(c));
+    }
+    // The same cutters a hair outside r of the wall stand clear in the air.
+    for (what, c) in [("wall y=0", Point2::new(44.0, -r - 0.01)), ("wall x=0", Point2::new(-r - 0.01, 25.0))] {
+        assert!(room(c) >= r - tol, "{what}: a legal cutter reads as a gouge ({:.4})", room(c));
+    }
+}

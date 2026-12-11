@@ -184,3 +184,66 @@ fn the_trochoidal_zone_plan_verifies_against_the_air() {
     let verified = zone_verify_region(pocket(), Some(&stock()), air, R, LEAVE).expect("region");
     assert_eq!(gouges(&path, &verified), Vec::<usize>::new(), "gouges with the air read");
 }
+
+/// The margin round a part (#6102): a 95.25 x 63.5 stock about a
+/// 88.9 x 50.8 part, a ring 3.175 mm wide in X and 6.35 mm in Y, open to
+/// the air all round, narrower than the 10 mm tool inside the stock.
+fn margin() -> (Region, Region) {
+    let stock = rect(-3.175, -6.35, 92.075, 57.15);
+    let area = stock.difference(&rect(0.0, 0.0, 88.9, 50.8)).expect("area");
+    (area, stock)
+}
+
+/// Law (b) on the margin's plan: a 10 mm tool, no leave, Z10 to Z0.
+fn margin_gouges(path: &Toolpath, region: &Region, stock: &Region) -> Vec<usize> {
+    let tool = ToolGeom { radius: 5.0, nose_radius: 0.0, flute_len: 30.0, shank_radius: 5.0, shank_len: 40.0, holder_radius: 20.0, holder_len: 60.0 };
+    let cx = VerifyContext {
+        region,
+        stock: Some(stock),
+        model: None,
+        tool: &tool,
+        mode: Mode::Area,
+        stock_top_z: 10.0,
+        clearance_z: 40.0,
+        stock_to_leave: 0.0,
+        gouge_tol: TOL,
+        z_tol: 1e-6,
+        ..Default::default()
+    };
+    verify(path, &cx).into_iter().filter_map(|w| if let Warning::Gouge { at } = w { Some(at) } else { None }).collect()
+}
+
+/// The margin, refused before as narrower than the tool, is planned from
+/// the air under Auto and Outside, and verifies clean against the region
+/// joined with its air; a move 0.1 mm past the part's wall (inside the
+/// stock, beside the open edge) is still a gouge.
+#[test]
+fn the_margin_round_a_part_verifies_against_its_air_and_its_walls_stay() {
+    let (area, stock) = margin();
+    let p = PocketParams {
+        tool_diameter: 10.0,
+        stock_to_leave: 0.0,
+        top_z: 10.0,
+        bottom_z: 0.0,
+        stepdown: 5.0,
+        clearance_z: 40.0,
+        helix_radius: 2.0,
+        ..params()
+    };
+    for start in [PassStart::Auto, PassStart::Outside] {
+        let (side, air_stock) = match start {
+            PassStart::Auto => (StartSide::from(PassStart::Auto), Some(stock.clone())),
+            _ => (StartSide { start, stock: Some(stock.clone()), around_part: false }, None),
+        };
+        let (path, air) = adaptive_op_spiral(&area, &p, &[], &CornerRelief::default(), &side, air_stock.as_ref()).expect("plans");
+        assert!(air, "{start:?}: a zone plan from the air, notes {:?}", path.notes);
+        let verified = zone_verify_region(area.clone(), Some(&stock), air, 5.0, 0.0).expect("verify region");
+        assert_eq!(margin_gouges(&path, &verified, &stock), Vec::<usize>::new(), "{start:?}: gouges with the air read");
+        for (what, a, b) in [("wall y=0", (44.0, -10.0), (44.0, -4.9)), ("wall x=88.9", (95.0, 25.0), (93.8, 25.0))] {
+            let mut bad = path.clone();
+            bad.moves.push(Move::new(MoveKind::Feed, Point3::new(a.0, a.1, 2.0), Point3::new(b.0, b.1, 2.0), Some(800.0)));
+            let at = bad.moves.len() - 1;
+            assert!(margin_gouges(&bad, &verified, &stock).contains(&at), "{start:?} {what}: a move 0.1 mm past the wall is not convicted");
+        }
+    }
+}
