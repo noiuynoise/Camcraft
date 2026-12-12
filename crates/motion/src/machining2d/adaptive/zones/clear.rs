@@ -42,6 +42,24 @@ const SEG: f64 = 1.0;
 /// Caps: passes a zone, spots held off a zone (never hang).
 const MAX_PASSES: usize = 400;
 const MAX_HOLDS: usize = 120;
+/// A zone's clearing rate is read over this many passes of one fillet
+/// stage; a zone whose projected passes stay over [`OVER_CAP`] times the
+/// cap for this many passes in a row is refused then, not walked to the
+/// cap (a ring round an island entered from one side clears a sliver a
+/// pass: it ran for minutes, projected to leave 40 to 60% of the ring at
+/// the cap, #6102).
+const RATE_PASSES: usize = 8;
+/// The projection is the passes so far plus the material standing over
+/// the rate. Measured (4 mm tool, default load): a 15 x 100 mm channel
+/// entered from its end peaks at 1.18 x the cap and is cleared within
+/// it; a 15 x 200 mm channel stays over 2.28 x and leaves 58% at the
+/// cap; the ring round an island reads 1.9 to 3.6 x once the front is in
+/// its arms (1.9 to 2.2 x in the app's run). A projection is not a
+/// bound: the bar sits about 25 to 30% from the readings on each side.
+const OVER_CAP: f64 = 1.5;
+/// ... and not where less than this share of the zone stands (the
+/// crumbs of its corners, which no pass takes).
+const LEFT_SHARE: f64 = 0.02;
 /// A held spot's radius, in tool radii.
 const HOLD_PER_R: f64 = 0.3;
 /// Material under this (mm^2) is cleared; a pass taking less makes no
@@ -304,6 +322,11 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         // Spots held are the zone's own: its crumbs, left to the zones
         // after it (a spot held at a neck's end would close the neck).
         self.holds = Region::empty();
+        let area = z.area();
+        // The material each pass of this fillet stage took (mm^2).
+        let mut taken: Vec<f64> = Vec::new();
+        // The passes in a row whose projection was over the cap.
+        let mut over = 0usize;
         for _ in 0..MAX_PASSES {
             let m = z.intersect(&self.standing)?;
             let before = m.area();
@@ -312,12 +335,28 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             }
             let Some((sts, t)) = self.choose(&m, FILLETS[fi] * r)? else {
                 fi += 1;
+                (taken, over) = (Vec::new(), 0);
                 continue;
             };
             passes += 1;
             links += self.commit(sts, t, label)?;
-            if before - z.intersect(&self.standing)?.area() < PROGRESS {
+            let after = z.intersect(&self.standing)?.area();
+            if before - after < PROGRESS {
                 fi += 1;
+                (taken, over) = (Vec::new(), 0);
+                continue;
+            }
+            taken.push(before - after);
+            over = match projected(&taken, after, area, passes) {
+                Some(p) if p.0 > OVER_CAP * MAX_PASSES as f64 => over + 1,
+                _ => 0,
+            };
+            if over >= RATE_PASSES
+                && let Some((total, rate)) = projected(&taken, after, area, passes)
+            {
+                return refuse(format!(
+                    "would need about {total:.0} passes to clear {label}, over {OVER_CAP} x its cap of {MAX_PASSES} ({after:.0} mm^2 stands after {passes} passes, at {rate:.1} mm^2 a pass over the last {RATE_PASSES})"
+                ));
             }
         }
         self.notes.push(format!("{label}: {passes} passes, {links} floor links between them"));
@@ -358,6 +397,16 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     }
 }
 
+/// The passes a zone of `area` would take in all, after `passes` with
+/// `left` (mm^2) standing, at the mean material a pass took over the
+/// last [`RATE_PASSES`] of `taken`, with that rate; `None` before that
+/// many passes, or with less than [`LEFT_SHARE`] of the zone standing.
+fn projected(taken: &[f64], left: f64, area: f64, passes: usize) -> Option<(f64, f64)> {
+    let last = taken.get(taken.len().checked_sub(RATE_PASSES)?..)?;
+    let rate = last.iter().sum::<f64>() / RATE_PASSES as f64;
+    (left > LEFT_SHARE * area && rate > 0.0).then(|| (passes as f64 + left / rate, rate))
+}
+
 /// Does `pts` come within the bite region anywhere?
 fn bites(bite: &Region, pts: &[Point2]) -> Result<bool, ZoneError> {
     if pts.iter().any(|&p| bite.contains(p)) {
@@ -393,4 +442,25 @@ fn trim(w: &mut Walk, marks: &[(f64, Point2)], bite: f64) -> bool {
     }
     w.pts = w.pts[a..=b].to_vec();
     true
+}
+
+#[cfg(test)]
+mod projection_tests {
+    use super::*;
+
+    /// The readings of #6102 (a 4 mm tool at the default load): the
+    /// 15 x 100 mm channel at pass 8, near its peak (it is cleared within
+    /// the cap), is under the bar; the 15 x 200 mm channel (58% standing
+    /// at the cap) and the ring round an island in the app's run are
+    /// over it.
+    #[test]
+    fn the_projection_bar_sits_between_the_cleared_and_the_stranded_zones() {
+        let bar = OVER_CAP * MAX_PASSES as f64;
+        let read = |rate: f64, left: f64, area: f64, passes: usize| projected(&[rate; RATE_PASSES], left, area, passes).map(|p| p.0);
+        assert!(read(3.2, 1471.0, 1500.0, 8).is_some_and(|p| p < bar), "the cleared channel");
+        assert!(read(3.15, 2974.2, 3000.0, 8).is_some_and(|p| p > bar), "the stranded channel");
+        assert!(read(5.7, 4300.0, 5694.0, 85).is_some_and(|p| p > bar), "the ring");
+        assert_eq!(read(0.01, 10.0, 5694.0, 300), None, "corner crumbs");
+        assert_eq!(projected(&[3.2; RATE_PASSES - 1], 1471.0, 1500.0, 7), None, "too few passes");
+    }
 }
