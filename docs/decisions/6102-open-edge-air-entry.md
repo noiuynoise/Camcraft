@@ -199,6 +199,24 @@ catalog's `2d/adaptive-pocket`, a U pocket open on the stock edge):
     fixture leaves one now). The lead chose this lenient reading;
     dropped: refusing the plan there (it refuses the narrow mouth at 0.5
     and the default-load slot, bay and plunge).
+  - A zone is cleared in at most 400 passes. A zone that a narrow front
+    clears a sliver a pass is refused early, by name. The trigger is the
+    projected passes (passes so far, plus the material standing divided
+    by the mean that a pass took over the last 8) staying over 1.5 times
+    the cap for 8 passes in a row. Under Auto the old Auto plan then
+    stands with its note; under Outside the named fallback stands.
+    Found on a DXF ring round an island whose outer edge lies on the
+    stock edge (`contour_dxf_sketch`). It ran for minutes (most of that
+    in floor links) and was projected to leave roughly 40 to 60% of the
+    ring at the cap, far over the 2% the rest gate allows. Measured with a 4 mm tool at the default
+    load: a 15 x 100 mm channel entered from its end peaks at 1.18 times
+    the cap and is cleared, so it still plans. A 15 x 200 mm channel
+    stays over 2.28 times and leaves 58%. The ring reads 1.9 to 3.6
+    times once the front is in its arms. The existing fixtures peak at
+    0.30. Dropped: refusing at 1 times the cap (it refused the 100 mm
+    channel, which clears); a wall-clock budget (machine-dependent
+    output); faster floor links (a router change, and the ring needs
+    more than the cap anyway).
   - Dropped: the prototype's grid and its Dijkstra links (the planner's
     raster and `route` are used); its trochoidal loops in a Spiral neck
     (Spiral clears a neck with the same load-held passes, or refuses); the

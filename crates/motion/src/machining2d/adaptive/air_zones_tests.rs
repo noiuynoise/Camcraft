@@ -207,6 +207,22 @@ fn a_closed_pocket_is_refused() {
     }
 }
 
+/// A 15 mm channel 200 mm long, open to the air at one end only: the
+/// zone plan's front (a 4 mm tool at the default load) takes a sliver a
+/// pass, so the 400-pass cap would leave over half of it (58%, read
+/// without the projection; the rest gate refuses that). It is refused by
+/// name after a few passes, not walked to the cap (the plan of a ring
+/// round an island on a DXF drawing ran for minutes, #6102).
+#[test]
+fn a_channel_entered_from_its_end_that_would_outlast_the_pass_cap_is_refused_by_name() {
+    let (area, stock) = (rect(0.0, -7.5, 200.0, 7.5), rect(0.0, -50.0, 250.0, 50.0));
+    let a = Ask { r: 2.0, step: crate::load::load_step(4.0, DEFAULT_OPTIMAL_LOAD), limit: DEFAULT_OPTIMAL_LOAD * (1.0 + PLAN_TOL_ZONES), helix_r: 1.0, min_cut: 6.0, ..ask() };
+    match air_zones(&area, &stock, &a) {
+        Err(e) => assert!(e.contains("passes to clear spiral zone 1, over 1.5 x its cap of 400"), "{e}"),
+        Ok(z) => panic!("the channel planned: rest {:.4}, {} walks", z.rest, z.walks.len()),
+    }
+}
+
 #[test]
 #[ignore = "scratch readings"]
 fn readings() {
