@@ -18,7 +18,7 @@
 //! - the user case of #6102 (a block part cut at its bottom, three
 //!   through holes narrower than the tool) generates the margin ring
 //!   from the air and carries one advisory `AreaLeftUncut` warning for
-//!   each hole: the operation says it is incomplete there.
+//!   each hole: the warning says no legal cutter position reaches it.
 //!
 //! Gate map: covers motion::machining2d (adaptive_auto_air, pocket_air_seat,
 //! pocket_over), sim::verify (law (b), Area mode).
@@ -293,7 +293,7 @@ fn holed_world() -> flecs_ecs::prelude::World {
 /// The user case as an operation: 2D Adaptive Spiral over the whole
 /// model, Z10 to Z0 by 5 mm, under `start`: the ring is cut, and each
 /// hole is one advisory warning that names its place, Z, width and the
-/// tool and says the operation is incomplete there.
+/// tool and says no legal cutter position of the zone plan reaches it.
 #[test]
 fn the_user_case_op_cuts_the_ring_and_warns_of_each_hole_left_uncut() {
     use area_support::{OpParams, OpType, SrcRef, operation};
@@ -318,7 +318,7 @@ fn the_user_case_op_cuts_the_ring_and_warns_of_each_hole_left_uncut() {
             assert!((tool_mm - 10.0).abs() < 1e-9 && leave_mm == 0.0, "{w:?}");
             assert!(!w.blocks_post(), "{w:?}: advisory");
             let text = w.to_string();
-            assert!(text.contains(&format!("at Z0.000 is {d:.3} mm wide, narrower than the 10.000 mm tool; the operation is incomplete there")), "{text}");
+            assert!(text.contains(&format!("at Z0.000 is {d:.3} mm wide, narrower than the 10.000 mm tool; no legal cutter position of the zone plan reaches it")), "{text}");
         }
     }
 }

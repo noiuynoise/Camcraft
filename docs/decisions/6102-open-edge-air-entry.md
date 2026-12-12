@@ -287,7 +287,7 @@ the part, 3.175 / 6.35 mm, and three hole throats, under a 10 mm tool):
 - A piece the zone plan does not reach (a through hole narrower than the
   tool, a closed piece) is left uncut. It is never silent: each piece is a
   note and an advisory `Warning::AreaLeftUncut` (crates/sim), naming its
-  place, Z, width and the tool, saying the operation is incomplete there.
+  place, Z, width and the tool, saying no legal cutter position of the zone plan reaches it.
   It does not hold the post: nothing gouges. Dropped: holding the post
   (the margin cut is right and safe), and a new operation status (the
   app has none for "incomplete"; a warning is the existing channel).

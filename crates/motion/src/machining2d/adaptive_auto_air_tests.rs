@@ -450,7 +450,7 @@ fn the_user_case_plans_the_ring_and_names_each_throat_left_uncut() {
         assert_eq!(left.len(), 3, "{start:?} at {leave}: {:?}", t.notes);
         assert_eq!(t.notes.iter().filter(|n| n.contains(crate::machining2d::LEFT_UNCUT)).count(), 3, "{:?}", t.notes);
         let narrower = if leave > 0.0 { "narrower than the 11.000 mm the tool needs with 0.500 mm left on each wall" } else { "narrower than the tool" };
-        assert!(t.notes.iter().filter(|n| n.contains(crate::machining2d::LEFT_UNCUT)).all(|n| n.contains(narrower) && n.contains("the operation is incomplete there")), "{:?}", t.notes);
+        assert!(t.notes.iter().filter(|n| n.contains(crate::machining2d::LEFT_UNCUT)).all(|n| n.contains(narrower) && n.contains("no legal cutter position of the zone plan reaches it")), "{:?}", t.notes);
         for ((x, y, d), piece) in THROATS.iter().zip(&left) {
             assert!((piece.x - x).abs() < 1e-3 && (piece.y - y).abs() < 1e-3 && piece.z == 0.0, "{start:?}: {piece:?}");
             let Some(w) = piece.width else { panic!("{piece:?}: no width") };

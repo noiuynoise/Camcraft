@@ -12,10 +12,10 @@ use super::pocket::PocketParams;
 
 /// The words, after the planner's name, of the note of each piece of the
 /// area a zone plan leaves uncut.
-pub const LEFT_UNCUT: &str = "left uncut - the zone plan from the air reaches no part of the piece at";
+pub const LEFT_UNCUT: &str = "left uncut - the zone plan has no legal cutter position that reaches the piece at";
 
-/// The words after the piece's figures: the operation is incomplete.
-const INCOMPLETE: &str = "the operation is incomplete there - cut it with a smaller tool or another operation";
+/// The words after the piece's figures: what the check proved.
+const INCOMPLETE: &str = "no legal cutter position of the zone plan reaches it";
 
 /// The least overlap (mm2) of a piece with the cutter's reach that reads
 /// as a cut.
@@ -112,7 +112,7 @@ mod tests {
         ] {
             let note = format!("adaptive: {}", piece.note());
             assert_eq!(left_uncut_pieces(std::slice::from_ref(&note)), vec![piece], "{note}");
-            assert!(note.contains("the operation is incomplete there"), "{note}");
+            assert!(note.contains("no legal cutter position of the zone plan reaches it"), "{note}");
         }
         assert!(left_uncut_pieces(&["adaptive: something else".to_owned()]).is_empty());
     }

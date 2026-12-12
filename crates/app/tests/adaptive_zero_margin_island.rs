@@ -112,7 +112,10 @@ fn binding(ver: &Value) -> Vec<&Value> {
 fn zero_margin_adaptive_inside_around_island_names_uncut_stock_corners() {
     let (mut s, mut id, dir) = setup_mcp("inside");
     add_adaptive_mcp(&mut s, &mut id, "flange");
-    call(&mut s, &mut id, "edit_operation", json!({ "name": "Rough", "params": { "pass_start": "inside" } }));
+    let edit = call(&mut s, &mut id, "edit_operation", json!({ "name": "Rough", "params": { "pass_start": "inside" } }));
+    assert!(edit.to_string().contains("\"pass_start\":\"inside\""), "edit did not take: {edit}");
+    let job = call(&mut s, &mut id, "get_job", json!({})).to_string();
+    assert!(job.contains("\"pass_start\":\"inside\""), "pass_start reads back: {job}");
     let generated = call(&mut s, &mut id, "generate", json!({}));
     let ver = call(&mut s, &mut id, "verify", json!({}));
     assert_eq!(ver["ok"], json!(true), "{ver}");

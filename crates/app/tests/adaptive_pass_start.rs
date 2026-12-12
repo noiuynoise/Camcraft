@@ -227,13 +227,11 @@ fn trochoidal_adaptive_refuses_a_forced_pass_start_by_name() {
 #[ignore = "heavy lane: app heavy: adaptive_pass_start (about 19 min in debug on the fig8 band, #6102)"]
 fn trochoidal_adaptive_under_outside_names_its_entry() {
     let (world, _h, name, stock) = fig8_world();
-    match adaptive_op(&world, &name, stock, PassStart::Outside, AdaptiveMethod::Trochoidal) {
-        Ok((path, warnings)) => {
-            let said = path.notes.iter().chain(&warnings).any(|n| n.contains("Pass starts at Outside") && n.contains("bore helix"));
-            assert!(said, "notes {:?} warnings {warnings:?}", path.notes);
-        }
-        Err(err) => assert!(!err.contains("is not available with the Trochoidal method"), "{err}"),
-    }
+    // One outcome (release run: Ok, 15254 moves, 62 lanes, no warnings).
+    let (path, warnings) = adaptive_op(&world, &name, stock, PassStart::Outside, AdaptiveMethod::Trochoidal)
+        .unwrap_or_else(|err| panic!("Outside on the fig8 band must generate, not refuse: {err}"));
+    let said = path.notes.iter().chain(&warnings).any(|n| n.contains("Pass starts at Outside") && n.contains("bore helix"));
+    assert!(said, "notes {:?} warnings {warnings:?}", path.notes);
 }
 
 fn call(s: &mut Server, id: i64, name: &str, args: Value) -> Value {

@@ -700,7 +700,7 @@ mod warning_fold_tests {
         let located = super::fold_warnings_located(&w);
         assert_eq!(located.len(), 3, "{located:?}");
         for ((line, at), want) in located.iter().zip(["5.105 mm wide", "5.105 mm wide", "4.760 mm wide"]) {
-            assert!(line.contains(want) && line.contains("the operation is incomplete there") && !line.contains("repeated on"), "{line}");
+            assert!(line.contains(want) && line.contains("no legal cutter position of the zone plan reaches it") && !line.contains("repeated on"), "{line}");
             assert_eq!(*at, None, "{line}");
         }
     }

@@ -45,9 +45,9 @@ pub fn strategy_fallback(path: &Toolpath) -> Option<Warning> {
 }
 
 /// #6102: each piece of the area a 2D Adaptive zone plan from the air
-/// left uncut (no cutter position of the plan reaches it) - one advisory
-/// warning per piece, named by its place, Z, width and the tool: the
-/// operation is incomplete there, never silently.
+/// left uncut (no legal cutter position of the plan reaches it) - one advisory
+/// warning per piece, named by its place, Z, width and the tool: never
+/// silently.
 #[must_use]
 pub fn area_left_uncut(path: &Toolpath) -> Vec<Warning> {
     let at = path.moves.iter().position(|m| m.kind != crate::cl::MoveKind::Rapid).unwrap_or(0);

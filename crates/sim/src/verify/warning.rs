@@ -203,13 +203,15 @@ pub enum Warning {
     /// post.
     EngagementExceeded { at: usize, measured_deg: f64, limit_deg: f64 },
     /// #6102: a 2D Adaptive zone plan from the air left a whole piece of
-    /// the area uncut - no cutter position of the plan reaches it (a
+    /// the area uncut - no legal cutter position of the plan reaches it (a
     /// through hole narrower than the tool, a closed piece with no open
     /// edge). One per piece: the centre of its bounds (`x_mm`, `y_mm`),
     /// the floor level `z_mm`, its width (`None` where not measured), the
     /// tool's diameter and the stock left on each wall; `at` is the first
-    /// cut. Advisory: nothing gouges, so the post is not held, but the
-    /// operation is incomplete there and says so.
+    /// cut. Advisory: it does not hold the post. It claims only that
+    /// a piece of the area, at that place and Z, about that wide, is narrower
+    /// than the tool (or has no open edge) and that no pass of the plan
+    /// reaches it.
     AreaLeftUncut { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, width_mm: Option<f64>, tool_mm: f64, leave_mm: f64 },
 }
 
