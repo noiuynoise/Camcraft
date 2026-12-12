@@ -36,7 +36,12 @@ commits.
   side from the air as Outside does, move for move, and keep the old Auto
   plan everywhere else. The default output changes for an area that runs
   past or ends on the stock outline. Closed pockets, areas round the part,
-  rest passes and "Do not touch" keep their output byte for byte.
+  rest passes, "Do not touch" and an open-edge band or blind slot (#1735)
+  keep their output byte for byte.
+- A band or blind slot says so (`ADAPTIVE_AUTO_IN_BAND`): its edges and the
+  stock outline plus the extension bound the cut, and a plan from the air
+  enters and sweeps past them (found by the gate: `blind_slot`,
+  `open_band`). Those moves were in the air, not on a wall.
 - Notes say "Pass starts at Auto", never "Outside", and carry
   `AUTO_FROM_AIR`. Any failure falls back to the old Auto plan with one
   note, `AUTO_AIR_NOT_USED`, which says why. In this operation Auto now
@@ -111,6 +116,27 @@ commits.
   wall-clock budget (machine-dependent output); faster floor links (the
   ring needs more than the cap anyway).
 
+**8a. A floor-link route budget.**
+- Chosen: a level's zone plan is refused by name, and the fallbacks of
+  decision 8 apply, when its routed floor links have missed 256 times
+  (`ROUTE_MISSES_MAX`), or have missed at least 64 times and 12 times for
+  every link that landed, plus one (`ROUTE_MISSES_PER_LINK`).
+- Measured on every zone-plan fixture (motion `machining2d`, and the app's
+  air-verify, part-out-of-stock, zero-margin-island and DXF suites): the
+  most misses is 160, on the neighbour past the stock (19 landed, the plan
+  is made), and its rate never passes 8.0 a link. Every other plan misses
+  at most 39 times, at 2.1 a link or less. The band under Outside reads 10
+  to 16 a link from its 32nd miss on.
+- Why: on the band under Outside, nearly every link of every pass failed.
+  Each miss is an A* search on a fresh clearance map at D / 120 cells,
+  about 1 minute a pass in debug, and the zone cleared about 4 mm^2 a pass,
+  so the pass-cap projection never fired. It ran for hours.
+- Dropped: a wall-clock budget (machine-dependent output); a cap on misses
+  in a row (on the band a direct link lands every 13 to 26 misses, so the
+  run never grows, while the neighbour's longest run is 36); skipping A*
+  between disconnected parts (measured: no gain, because the routes are
+  found and then fail the return's legal-path checks).
+
 **9. A narrow open area is planned from the air; the rest is a warning.**
 - Chosen (found by the user's test: the part's bottom face at Z0, so the
   area was the stock margin round the part): where the centre area (the
@@ -142,6 +168,10 @@ commits.
   r + leave erosion, so it keeps 2r + leave off).
 
 **11. Found, not fixed (on `main` too).**
+- Under Auto, the zone plan rounds a part corner with G1 chords 5.007 off
+  it (R 5), not a G2 at R. It is gouge-clean. `whole_model_pocket` pins the
+  default Auto path as gouge-clean, and pins its chord-conviction law on
+  Inside (the ring plan's G2).
 - The shelf face with "bottom of selection" and no stock area extra is
   refused as "loop crosses itself" (the region carries two zero-area
   loops). Not caused by this work; left for its own issue.

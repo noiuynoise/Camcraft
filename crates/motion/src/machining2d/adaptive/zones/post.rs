@@ -9,7 +9,7 @@ use crate::geo2d::{Point2, Region};
 
 use super::clear::{Shop, Stretch, Trial, Walk};
 use super::path::{dist, simplify};
-use super::{FloorRouter, LoadOracle, ZoneError};
+use super::{FloorRouter, LoadOracle, ZoneError, refuse};
 
 /// Material thinner than this (mm) along a pass is a sliver, not standing.
 const SLIVER: f64 = 0.01;
@@ -39,6 +39,9 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         }
         for Walk { pts, on, lead, tail, .. } in t.walks {
             links += self.post_runs(pts, on, &lead, &tail)?;
+        }
+        if let Some(why) = self.router.spent() {
+            return refuse(format!("{label}: {why}"));
         }
         // A walk ending on a whole ring: the next ring may morph out of it.
         self.prev = last.and_then(|i| sts.get_mut(i)).and_then(|st| st.ring.take());

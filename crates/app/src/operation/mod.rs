@@ -198,6 +198,7 @@ use stitch::*;
 mod stitch_cross;
 use stitch_cross::*;
 mod open_band;
+pub use open_band::ADAPTIVE_AUTO_IN_BAND;
 mod open_edge;
 mod adaptive_part_air;
 mod run_out;

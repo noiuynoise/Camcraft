@@ -21,6 +21,22 @@ use super::{BITE_LOAD, GRID_PER_D};
 /// A routed return's extra clearance off the walls, in grid cells.
 const ROUTE_MARGIN_CELLS: f64 = 2.0;
 
+/// The routed returns a level's plan may search for in vain (#6102). Each
+/// is an A* search on a fresh clearance map (cells D / 120): a plan whose
+/// links find no route pass after pass (a band cut from its open ends
+/// under Outside) ran for hours. The fixtures' most is 160 (the neighbour
+/// past the stock: 19 links landed, the plan made).
+pub(super) const ROUTE_MISSES_MAX: usize = 256;
+
+/// From [`ROUTE_MISSES_EARLY`] misses on, a plan whose misses reach this
+/// many for each link that landed (plus one) is refused early: its links
+/// do not reach the floor. The fixtures' most is 8.0 a link; the band
+/// under Outside reads 10 to 16 from its 32nd miss on.
+pub(super) const ROUTE_MISSES_PER_LINK: usize = 12;
+
+/// See [`ROUTE_MISSES_PER_LINK`].
+pub(super) const ROUTE_MISSES_EARLY: usize = 64;
+
 /// The planner stock as the zone plan's load oracle.
 #[derive(Clone)]
 pub(super) struct Stock {
@@ -53,6 +69,10 @@ pub(super) struct Links<'a> {
     orbit: (Point2, f64),
     /// The walks posted: the crossing law's.
     kept: Kept,
+    /// The routed returns searched for in vain ([`ROUTE_MISSES_MAX`]).
+    misses: std::cell::Cell<usize>,
+    /// The links that landed ([`ROUTE_MISSES_PER_LINK`]).
+    landed: usize,
     /// The link calls refused, by their count (a test's knob: a run no
     /// link reaches).
     #[cfg(test)]
@@ -79,6 +99,9 @@ impl FloorRouter<Stock> for Links<'_> {
         // walls (the cells are read off a stock with the walls widened),
         // so they are legal centres exactly; its legs are proved on the
         // stock itself.
+        if self.spent().is_some() {
+            return None;
+        }
         let find = |tail: &[Point2], p: &Piece| {
             law.find(from, tail, p, None).or_else(|| {
                 let map = wide.get_or_init(|| {
@@ -86,7 +109,11 @@ impl FloorRouter<Stock> for Links<'_> {
                     w.close(&self.band);
                     free_map(&w)
                 });
-                law.find(from, tail, p, Some(map))
+                let routed = law.find(from, tail, p, Some(map));
+                if routed.is_none() {
+                    self.misses.set(self.misses.get().saturating_add(1));
+                }
+                routed
             })
         };
         let along = find(tail, &p);
@@ -98,7 +125,16 @@ impl FloorRouter<Stock> for Links<'_> {
             (a, b) => a.or(b)?,
         };
         self.legs.push(legs(from, &ret));
+        self.landed = self.landed.saturating_add(1);
         Some(ret)
+    }
+
+    fn spent(&self) -> Option<String> {
+        let (n, landed) = (self.misses.get(), self.landed);
+        let rate = n >= ROUTE_MISSES_EARLY && n >= ROUTE_MISSES_PER_LINK.saturating_mul(landed.saturating_add(1));
+        (n >= ROUTE_MISSES_MAX || rate).then(|| {
+            format!("its floor links found no route through the cleared floor {n} times ({landed} landed) - over the most a level's plan may search in vain, so the zone plan from the air is not made")
+        })
     }
 
     fn entered(&mut self, spot: Point2, helix_r: f64) {
@@ -193,7 +229,7 @@ pub(super) fn air_zones_with(area: &Region, stock: &Region, ask: &Ask, #[cfg(tes
     let ras0 = ras.clone();
     let mut st = Stock { ras, r, rim, step };
     let band = map.keep.offset(ask.leave + ROUTE_MARGIN_CELLS * ras0.h).map_err(|e| e.to_string())?;
-    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), bite, orbit: (Point2::default(), 0.0), kept: Kept::default(), #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
+    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), bite, orbit: (Point2::default(), 0.0), kept: Kept::default(), misses: std::cell::Cell::new(0), landed: 0, #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
     let plan = zones::plan(&map, ask, &mut st, &mut links).map_err(|e| e.to_string())?;
     let travel = travel(&ras0, &plan.walks, &plan.joins, (r, rim, step, bite));
     // The gates' own reading: the walks on a fresh stock.

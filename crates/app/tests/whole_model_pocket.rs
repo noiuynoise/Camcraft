@@ -210,10 +210,42 @@ fn a_feed_chorded_across_the_parts_corner_reads_a_gouge() {
     let shallow = feed(p(-20.0, 15.0 + c), p(-15.0 - c, 20.0));
     assert_eq!(gouges(&around(shallow)), vec![1], "a 0.30 mm intrusion mid-move convicts");
 
-    // The generated path itself: clean, and with its corner G2 swapped
-    // for the straight chord, convicted at exactly that move.
+    // #6102: under the default Auto the stock round the part is planned
+    // from the air (the zone plan rounds the corner on G1 chords, no G2):
+    // gouge-clean, one outcome.
     let world = world(block_with_boss(), 50.0);
     let o = op(SrcRef::Entity("part".into()), adaptive(), AreaControls::default());
+    let (auto, _) = run(&world, &o).expect("generates");
+    assert_eq!(gouges(&auto), Vec::<usize>::new(), "the default Auto path keeps R off the part");
+    // Read on every whole feed (a chord comes closest mid-chord, an arc on
+    // the arc), sampled every micron: R + leave (0) less that micron.
+    let mut least = f64::INFINITY;
+    for m in auto.moves.iter().filter(|m| m.kind == MoveKind::Feed) {
+        let len = (m.to.x - m.from.x).hypot(m.to.y - m.from.y) + (m.to.z - m.from.z).abs();
+        let span = m.arc.map_or(len, |a| 2.0 * std::f64::consts::PI * (m.from.x - a.center.x).hypot(m.from.y - a.center.y));
+        let n = ((span / 1e-3).ceil() as usize).clamp(1, 2_000_000);
+        for k in 0..=n {
+            let t = k as f64 / n as f64;
+            let q = match m.arc.and_then(|a| a.point_at(m.from, m.to, t)) {
+                Some(q) => q,
+                None => Point3::new(m.from.x + (m.to.x - m.from.x) * t, m.from.y + (m.to.y - m.from.y) * t, m.from.z + (m.to.z - m.from.z) * t),
+            };
+            if q.z >= 20.0 - EPS {
+                continue;
+            }
+            let half = if q.z < 10.0 - EPS { 15.0 } else { 6.0 };
+            least = least.min(to_square(q.x, q.y, half));
+        }
+    }
+    eprintln!("the default Auto path: least feed distance to the part section {least:.4} mm (R {R}, leave 0)");
+    assert!(least >= R - 1e-3, "the default Auto path comes {least:.4} mm from the part (R {R})");
+
+    // The generated path itself: clean, and with its corner G2 swapped
+    // for the straight chord, convicted at exactly that move. The band
+    // round the part (containment Outside) keeps the Auto plan, which
+    // rounds the corner on a G2 about it.
+    let band = AreaControls { containment: Some(Containment::Outside), ..Default::default() };
+    let o = op(SrcRef::Entity("part".into()), adaptive(), band);
     let (path, _) = run(&world, &o).expect("generates");
     assert_eq!(gouges(&path), Vec::<usize>::new(), "the generated path keeps R off the part");
     let at = path

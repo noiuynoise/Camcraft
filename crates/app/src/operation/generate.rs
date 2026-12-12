@@ -137,6 +137,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         rotary_axis,
         part_solid,
         around_part,
+        open_band,
         mut keep_parts,
         mut neighbour_parts,
         mut area,
@@ -1358,7 +1359,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // from the air, as Outside does, where that plan passes every
             // gate; the outline is read for that only, and `side` stays
             // Auto with no stock, so every other plan is the Auto one.
-            let air_stock = (rest.is_none() && *pass_start == machining2d::PassStart::Auto && !around_band && avoid_spec.is_none())
+            // An open-edge band or blind slot (#1735) keeps the Auto plan:
+            // its walls and the stock plus the extension bound the cut,
+            // and a plan from the air leaves them past the stock edge.
+            let air_stock = (rest.is_none() && *pass_start == machining2d::PassStart::Auto && !around_band && !open_band && avoid_spec.is_none())
                 .then(|| super::pass_start_stock::footprint(stock_region.as_ref(), frame.as_ref(), stock_facets.as_deref(), &src, &params, &material))
                 .flatten();
             // #6102 review: a part that stands past the stock outline is
@@ -1446,6 +1450,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 super::predrilled_entry::say(&mut path, vec![machining2d::PASS_START_REST_NOTE.to_owned()]);
             }
             super::predrilled_entry::say(&mut path, hole_notes);
+            if open_band && rest.is_none() && *pass_start == machining2d::PassStart::Auto {
+                super::predrilled_entry::say(&mut path, vec![format!("adaptive: {}", super::open_band::ADAPTIVE_AUTO_IN_BAND)]);
+            }
             relief_zones = zones;
             // #6102: the verdicts read the air a zone plan sweeps past the
             // stock as open beside the region; its open edge is no wall.

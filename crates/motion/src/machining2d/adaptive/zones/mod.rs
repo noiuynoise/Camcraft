@@ -130,6 +130,13 @@ pub trait FloorRouter<O> {
 
     /// Keep the posted `walk`: no later walk may cross it.
     fn keep(&mut self, walk: &[Point2]);
+
+    /// Why the router's work budget is spent, if it is: the plan is then
+    /// refused by name (the caller keeps its fallback), never left to run
+    /// on. A router with no budget never spends it.
+    fn spent(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The plan of one level.
