@@ -1,9 +1,10 @@
 //! Issue #2438: a whole-model 2D Adaptive in a zero-margin stock around
 //! an island on a plate:
-//! 1. With default area controls (tool kept inside the sharp stock
+//! 1. With `pass_start: inside` (tool kept inside the sharp stock
 //!    outline), the four sharp stock corners are left uncut; the op
 //!    names that unreached material in its notes (and MCP `generate` /
-//!    `verify` expose those notes).
+//!    `verify` expose those notes). Default Auto plans from the air
+//!    (#6102) and clears them.
 //! 2. With `Boundary` `extension` (e.g. `extension: 6`), only the
 //!    exterior boundary grows past the stock - the island stays
 //!    untouched, the four stock corners are cleared to Bottom Z, and
@@ -105,10 +106,13 @@ fn binding(ver: &Value) -> Vec<&Value> {
     all.iter().filter(|x| x["kind"] != json!("strategy_fallback")).collect()
 }
 
+/// The old Auto plan: the tool stays inside the sharp stock outline, so the
+/// four stock corners are left uncut and named in the notes.
 #[test]
-fn zero_margin_adaptive_around_island_names_uncut_stock_corners() {
-    let (mut s, mut id, dir) = setup_mcp("default");
+fn zero_margin_adaptive_inside_around_island_names_uncut_stock_corners() {
+    let (mut s, mut id, dir) = setup_mcp("inside");
     add_adaptive_mcp(&mut s, &mut id, "flange");
+    call(&mut s, &mut id, "edit_operation", json!({ "name": "Rough", "params": { "pass_start": "inside" } }));
     let generated = call(&mut s, &mut id, "generate", json!({}));
     let ver = call(&mut s, &mut id, "verify", json!({}));
     assert_eq!(ver["ok"], json!(true), "{ver}");
@@ -117,7 +121,7 @@ fn zero_margin_adaptive_around_island_names_uncut_stock_corners() {
     let rendered = call(&mut s, &mut id, "render_stock", json!({ "width": 160, "height": 120 }));
     assert!(
         rendered["rest"]["max"].as_f64().is_some_and(|v| v > 4.0),
-        "default keeps tool inside stock corners: {rendered}"
+        "inside keeps tool inside stock corners: {rendered}"
     );
 
     let gen_notes = generated["generated"][0]["notes"].as_array().expect("generate exposes op notes");
@@ -129,6 +133,43 @@ fn zero_margin_adaptive_around_island_names_uncut_stock_corners() {
     assert!(
         ver_notes.iter().any(|n| n.as_str().is_some_and(|t| t.contains("corner"))),
         "verify notes missing corner warning: {ver}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #6102: Auto plans the open-edge area from the air like Outside, so the
+/// stock corners are cleared with no gouge and no corner warning.
+#[test]
+fn zero_margin_adaptive_auto_around_island_clears_stock_corners_from_the_air() {
+    let (mut s, mut id, dir) = setup_mcp("default");
+    add_adaptive_mcp(&mut s, &mut id, "flange");
+    let generated = call(&mut s, &mut id, "generate", json!({}));
+    let ver = call(&mut s, &mut id, "verify", json!({}));
+    assert_eq!(ver["ok"], json!(true), "{ver}");
+    assert_eq!(binding(&ver), Vec::<&Value>::new(), "{ver}");
+
+    let rendered = call(&mut s, &mut id, "render_stock", json!({ "width": 160, "height": 120 }));
+    assert_eq!(rendered["gouge"]["cells"], json!(0), "zero gouge cells: {rendered}");
+    // Measured rest max is 0.0; < 0.05 is the bound the extension tests use
+    // (grid tolerance 0.01), so any real corner remnant (> 4 mm) still fails.
+    assert!(
+        rendered["rest"]["max"].as_f64().is_some_and(|v| v < 0.05),
+        "Auto clears the stock corners from the air: {rendered}"
+    );
+
+    let gen_notes = generated["generated"][0]["notes"].as_array().expect("generate exposes op notes");
+    assert!(
+        gen_notes.iter().any(|n| n.as_str().is_some_and(|t| t.contains("Pass starts at Auto enters this area from the air"))),
+        "generate notes missing the from-the-air note: {generated}"
+    );
+    assert!(
+        gen_notes.iter().all(|n| n.as_str().is_none_or(|t| !t.contains("10.000 mm tool"))),
+        "no uncut-corner warning expected: {generated}"
+    );
+    let ver_notes = ver["operations"][0]["notes"].as_array().expect("verify exposes op notes");
+    assert!(
+        ver_notes.iter().any(|n| n.as_str().is_some_and(|t| t.contains("from the air"))),
+        "verify notes missing the from-the-air note: {ver}"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
