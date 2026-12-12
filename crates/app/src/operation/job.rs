@@ -137,6 +137,11 @@ pub struct GenJob {
     /// around the part" (#12, `area::whole_model_pocket`). False with no
     /// stock set up, where the model stays the volume to remove.
     pub(super) around_part: bool,
+    /// #1735 / #6102: a 2D Adaptive selection that spells an open-edge
+    /// band or a blind slot (`open_band::spells_band`): its walls and the
+    /// stock (plus the extension) bound the cut, so no plan from the air
+    /// past them is taken under Auto.
+    pub(super) open_band: bool,
     /// #1603: the setup's parts a pocket-family op on the stock must
     /// keep (`keep_law::parts_in_stock`); empty for every other job.
     pub(super) keep_parts: Vec<Triangle>,
@@ -620,6 +625,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         rotary_axis,
         part_solid,
         around_part,
+        open_band: matches!(op.params, OpParams::Adaptive2D { .. }) && super::open_band::spells_band(world, op),
         keep_parts: super::keep_law::parts_in_stock(world, setup, &op.params, part_solid),
         neighbour_parts: super::keep_law::neighbour_parts(world, setup, &op.params, &op.src, part_solid),
         area,

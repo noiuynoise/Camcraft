@@ -202,13 +202,25 @@ pub enum Warning {
     /// gouge): shown on the operation and status line; does not hold the
     /// post.
     EngagementExceeded { at: usize, measured_deg: f64, limit_deg: f64 },
+    /// #6102: a 2D Adaptive zone plan from the air left a whole piece of
+    /// the area uncut - no legal cutter position of the plan reaches it (a
+    /// through hole narrower than the tool, a closed piece with no open
+    /// edge). One per piece: the centre of its bounds (`x_mm`, `y_mm`),
+    /// the floor level `z_mm`, its width (`None` where not measured), the
+    /// tool's diameter and the stock left on each wall; `at` is the first
+    /// cut. Advisory: it does not hold the post. It claims only that
+    /// a piece of the area, at that place and Z, about that wide, is narrower
+    /// than the tool (or has no open edge) and that no pass of the plan
+    /// reaches it.
+    AreaLeftUncut { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, width_mm: Option<f64>, tool_mm: f64, leave_mm: f64 },
 }
 
 impl Warning {
     /// Whether this warning holds the post: every kind but the advisory
     /// readings - the scallop (M13.9), the probe search, the sinker
     /// order, the undersize drill, the strategy fallback, the flute
-    /// reach (#3525) and the plunge depth (#3679) - which name a risk
+    /// reach (#3525), the plunge depth (#3679) and a piece left uncut
+    /// (#6102) - which name a risk
     /// the collision laws alone decide.
     #[must_use]
     pub fn blocks_post(&self) -> bool {
@@ -223,7 +235,8 @@ impl Warning {
                 | Warning::EntryStandIn { .. }
                 | Warning::PlungeIntoStock { .. }
                 | Warning::StandInDive { .. }
-                | Warning::EngagementExceeded { .. })
+                | Warning::EngagementExceeded { .. }
+                | Warning::AreaLeftUncut { .. })
     }
 
     /// The envelope report's unjudged hidden half, as the warning that

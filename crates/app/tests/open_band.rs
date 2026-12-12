@@ -251,3 +251,30 @@ fn a_band_pass_that_cuts_another_part_blocks_the_post() {
     assert!(err.contains("gouge") && err.contains("cuts below the model"), "{err}");
     assert!(!out.exists(), "blocked output is never written");
 }
+
+/// #6102: under "Pass starts at" Auto a 2D Adaptive band keeps the Auto
+/// plan and says so - never the plan from the air past its open ends.
+#[test]
+fn an_adaptive_band_at_auto_keeps_the_auto_plan_and_says_so() {
+    let world = slot_world();
+    let (path, warnings) = run(&world, &op(walls(&world), kind(OpType::Adaptive2D, 20.0, 10.0), AreaControls::default())).expect("generates");
+    assert_eq!(warnings, 0);
+    assert!(path.notes.iter().any(|n| n.contains(operation::ADAPTIVE_AUTO_IN_BAND)), "{:?}", path.notes);
+    assert!(!path.notes.iter().any(|n| n.contains(camcraft_app::machining2d::AUTO_FROM_AIR)), "{:?}", path.notes);
+}
+
+/// #6102: Outside on the band, extended past the stock, asks the zone
+/// plan from the air, whose floor links find no route pass after pass.
+/// It ran for hours; its router's budget now refuses it by name and the
+/// named fallback stands.
+#[test]
+fn an_adaptive_band_at_outside_ends_with_the_route_budget_named() {
+    let world = slot_world();
+    let mut p = kind(OpType::Adaptive2D, 20.0, 10.0);
+    if let OpParams::Adaptive2D { pass_start, .. } = &mut p {
+        *pass_start = camcraft_app::machining2d::PassStart::Outside;
+    }
+    let area = AreaControls { extension: 7.0, ..Default::default() };
+    let (path, _) = run(&world, &op(walls(&world), p, area)).expect("generates");
+    assert!(path.notes.iter().any(|n| n.contains("found no route through the cleared floor")), "{:?}", path.notes);
+}

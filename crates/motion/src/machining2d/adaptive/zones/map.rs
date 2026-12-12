@@ -1,0 +1,153 @@
+//! The map of one level (`zones`): the stock to keep (stock less the
+//! picked area; the tool never enters it), the stock to remove (stock
+//! and area), the air (outside the stock), the legal cutter centres
+//! (outside the keep grown by the tool radius) and the zones the remove
+//! splits into - spiral zones where a cut of the min-cut width fits, the
+//! necks between them - each edge typed wall, open or bridge.
+//! Provenance: morphological opening (Serra 1982) for the width test;
+//! our own design.
+
+use crate::geo2d::{Loop, Point2, Region};
+
+use super::{Ask, ZoneError, refuse};
+
+/// The window past the remove's bounds (in tool radii): room for the
+/// descent in the air and the links round the zones.
+pub(crate) const WINDOW_PER_R: f64 = 5.0;
+
+/// The keep is grown this much (mm) past the tool for the legal centres:
+/// past the offsets' arc tolerance (5 um).
+const ARC_MARGIN: f64 = 0.006;
+/// A piece of the remove smaller than this (mm^2) is no zone.
+const MIN_ZONE: f64 = 1.0;
+
+/// The level's regions and zones.
+#[derive(Clone, Debug)]
+pub struct Map {
+    pub keep: Region,
+    /// The window less the stock.
+    pub air: Region,
+    /// Cutter centres whose disc stays out of the keep (and its leave).
+    pub legal: Region,
+    /// The remove a legal disc reaches.
+    pub reach: Region,
+    /// The legal centres where a cut of the min-cut width fits (their
+    /// opening); the rest of them are necks' lanes.
+    pub wide: Region,
+    pub spiral: Vec<Region>,
+    pub troch: Vec<Region>,
+}
+
+/// One zone's edges, as segments: keep across, air across, another zone
+/// across (read by the plan dump).
+#[cfg(test)]
+#[derive(Clone, Debug, Default)]
+pub struct Edges {
+    pub troch: bool,
+    pub wall: Vec<[Point2; 2]>,
+    pub open: Vec<[Point2; 2]>,
+    pub bridge: Vec<[Point2; 2]>,
+}
+
+fn rect(lo: Point2, hi: Point2) -> Result<Region, ZoneError> {
+    let pts = vec![Point2::new(lo.x, lo.y), Point2::new(hi.x, lo.y), Point2::new(hi.x, hi.y), Point2::new(lo.x, hi.y)];
+    Ok(Region::new(vec![Loop::new(pts)?])?)
+}
+
+/// The connected pieces of `reg`: each outer loop with the holes inside it.
+pub fn pieces(reg: &Region) -> Result<Vec<Region>, ZoneError> {
+    let (outers, holes): (Vec<&Loop>, Vec<&Loop>) = reg.loops().iter().partition(|l| l.area() > 0.0);
+    let mut out = Vec::with_capacity(outers.len());
+    for o in outers {
+        let shell = Region::new(vec![o.clone()])?;
+        let mut loops = vec![o.clone()];
+        loops.extend(holes.iter().filter(|h| h.points().first().is_some_and(|&p| shell.contains(p))).map(|h| (*h).clone()));
+        out.push(Region::new(loops)?);
+    }
+    Ok(out)
+}
+
+impl Map {
+    /// The map of `area` picked on `stock` for the tool of `ask`.
+    pub fn new(area: &Region, stock: &Region, ask: &Ask) -> Result<Map, ZoneError> {
+        ask.check()?;
+        let r = ask.r;
+        let keep = stock.difference(area)?;
+        let remove = stock.intersect(area)?;
+        let Some((lo, hi)) = remove.bounds() else { return refuse("the area holds no stock to remove") };
+        let m = WINDOW_PER_R * r;
+        let window = rect(Point2::new(lo.x - m, lo.y - m), Point2::new(hi.x + m, hi.y + m))?;
+        let air = window.difference(stock)?;
+        // Grown past the offset's arc tolerance: its chords cut inside
+        // the true arcs, so the legal centres keep the tool radius.
+        let legal = window.difference(&keep.offset(r + ask.leave + ARC_MARGIN)?)?;
+        let reach = remove.intersect(&legal.offset(r)?)?;
+        // Spiral zones: where a disc of the min-cut width fits the legal
+        // centres grown by the tool; the rest is necks and slivers.
+        let k = (0.5 * ask.min_cut - r).max(0.0);
+        let wide = if k > 0.0 { legal.offset(-k)?.offset(k)? } else { legal.clone() };
+        let spiral_all = reach.intersect(&wide.offset(r)?)?;
+        let rest = reach.difference(&spiral_all)?;
+        let mut troch = Vec::new();
+        for p in pieces(&rest)? {
+            // A neck has its own centre lane: the tool passes through it.
+            let lane = legal.intersect(&p.offset(0.98 * r)?)?.intersect(&p.offset(-0.01)?.offset(r)?)?;
+            if p.area() > 2.0 * r * r && lane.area() > 0.5 {
+                troch.push(p);
+            }
+        }
+        let mut necks = Region::empty();
+        for t in &troch {
+            necks = necks.union(t)?;
+        }
+        let spiral = pieces(&reach.difference(&necks)?)?.into_iter().filter(|z| z.area() > MIN_ZONE).collect();
+        Ok(Map { keep, air, legal, reach, wide, spiral, troch })
+    }
+
+    /// Every zone, spiral first: (is a neck, zone).
+    pub fn zones(&self) -> Vec<(bool, &Region)> {
+        self.spiral.iter().map(|z| (false, z)).chain(self.troch.iter().map(|z| (true, z))).collect()
+    }
+
+    /// Each zone's edges typed by what lies across them (`stock`: the
+    /// stock the map was made on).
+    #[cfg(test)]
+    pub fn edges(&self, stock: &Region) -> Result<Vec<Edges>, ZoneError> {
+        let zones = self.zones();
+        let mut out = Vec::with_capacity(zones.len());
+        for (i, (troch, z)) in zones.iter().enumerate() {
+            let mut e = Edges { troch: *troch, ..Edges::default() };
+            let mut others = Region::empty();
+            for (j, (_, o)) in zones.iter().enumerate() {
+                if j != i {
+                    others = others.union(o)?;
+                }
+            }
+            let others = others.offset(0.06)?;
+            for l in z.loops() {
+                let pts = l.points();
+                for (k, &a) in pts.iter().enumerate() {
+                    let b = pts[(k + 1) % pts.len()];
+                    let len = (b.x - a.x).hypot(b.y - a.y);
+                    if len < 1e-9 {
+                        continue;
+                    }
+                    let (mx, my) = (0.5 * (a.x + b.x), 0.5 * (a.y + b.y));
+                    let (nx, ny) = (-(b.y - a.y) / len * 0.05, (b.x - a.x) / len * 0.05);
+                    let p1 = Point2::new(mx + nx, my + ny);
+                    let across = if z.contains(p1) { Point2::new(mx - nx, my - ny) } else { p1 };
+                    let seg = [a, b];
+                    if !stock.contains(across) {
+                        e.open.push(seg);
+                    } else if others.contains(across) {
+                        e.bridge.push(seg);
+                    } else {
+                        e.wall.push(seg);
+                    }
+                }
+            }
+            out.push(e);
+        }
+        Ok(out)
+    }
+}

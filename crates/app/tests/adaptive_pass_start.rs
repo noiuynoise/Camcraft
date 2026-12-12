@@ -6,9 +6,13 @@
 //! edge (the #3316 ring law cuts each connected piece on its own, so the
 //! last vertex is one piece's last cut, not always the edge). (The
 //! air plan path is pinned in `motion::machining2d::pocket_hsm_start`.) The
-//! Trochoidal method refuses both by name. The option rides the undoable
+//! Trochoidal method refuses Inside by name; Outside enters an open edge
+//! from the air (#6102). The option rides the undoable
 //! EditOperationParams through MCP `edit_operation` and the project
-//! file, and Auto is absent from both.
+//! file, and Auto is absent from both. Under Auto an area with an open
+//! edge of its own is planned from the air as Outside plans it (#6102,
+//! pinned in `motion::machining2d::adaptive_auto_air`); the band round
+//! the part has none, so Auto keeps its plan there.
 //!
 //! Gate map: covers app::operation (generate, params digest, sane),
 //! app::mcp (edit_operation, undo), app::project (params, params_impl),
@@ -20,7 +24,7 @@ mod area_support;
 mod common;
 
 use area_support::*;
-use camcraft_app::machining2d::{AdaptiveMethod, PassStart};
+use camcraft_app::machining2d::{self, AdaptiveMethod, PassStart};
 use camcraft_app::mcp::Server;
 use camcraft_app::operation::HeightReference;
 use serde_json::{Value, json};
@@ -181,24 +185,53 @@ fn fig8_inside_adaptive_starts_on_the_part_wall_and_cuts_out_to_the_edge() {
     assert!(edges.iter().any(|p| p.x > 0.0), "no stock-edge cut on the right ({} edge cut(s))", edges.len());
 }
 
-/// The Trochoidal method has no ring order: it refuses Inside and
-/// Outside by name, never ignores them.
+/// #6102: the band of an Outside containment surrounds the part, so it
+/// has no open edge of its own: Auto keeps the Auto plan and says
+/// nothing of an entry from the air.
+#[test]
+fn fig8_auto_adaptive_round_the_part_keeps_the_auto_plan() {
+    let (world, _h, name, stock) = fig8_world();
+    let (path, warnings) = adaptive_op(&world, &name, stock, PassStart::Auto, AdaptiveMethod::Spiral).expect("generates");
+    let air = |n: &String| n.contains(machining2d::AUTO_FROM_AIR) || n.contains(machining2d::AUTO_AIR_NOT_USED);
+    assert!(!path.notes.iter().chain(&warnings).any(air), "notes {:?} warnings {warnings:?}", path.notes);
+}
+
+/// The Trochoidal method has no ring order: it refuses Inside by name,
+/// never ignores it. Outside (#6102) enters an open edge from the air; it
+/// is not refused at either door.
 #[test]
 fn trochoidal_adaptive_refuses_a_forced_pass_start_by_name() {
-    for start in [PassStart::Inside, PassStart::Outside] {
-        let (world, _h, name, stock) = fig8_world();
-        let Err(err) = adaptive_op(&world, &name, stock, start, AdaptiveMethod::Trochoidal) else {
-            panic!("{start:?}: the Trochoidal method cut a forced order instead of a refusal");
-        };
-        assert!(err.contains("Pass starts at") && err.contains("Trochoidal"), "{start:?}: {err}");
-    }
-    // The command door says it first (validate early).
-    let mut p = operation::retype_params(&pocket(20.0, 0.0), OpType::Adaptive2D.ordinal());
-    if let OpParams::Adaptive2D { method, pass_start, .. } = &mut p {
-        (*method, *pass_start) = (AdaptiveMethod::Trochoidal, PassStart::Outside);
-    }
-    let why = p.named_refusal().expect("the command door refuses");
-    assert!(why.contains("Pass starts at Outside"), "{why}");
+    let (world, _h, name, stock) = fig8_world();
+    let Err(err) = adaptive_op(&world, &name, stock, PassStart::Inside, AdaptiveMethod::Trochoidal) else {
+        panic!("Inside: the Trochoidal method cut a forced order instead of a refusal");
+    };
+    assert!(err.contains("Pass starts at Inside") && err.contains("Trochoidal"), "{err}");
+    // The command door says it first (validate early); Outside passes it.
+    let door = |start| {
+        let mut p = operation::retype_params(&pocket(20.0, 0.0), OpType::Adaptive2D.ordinal());
+        if let OpParams::Adaptive2D { method, pass_start, .. } = &mut p {
+            (*method, *pass_start) = (AdaptiveMethod::Trochoidal, start);
+        }
+        p.named_refusal()
+    };
+    let why = door(PassStart::Inside).expect("the command door refuses Inside");
+    assert!(why.contains("Pass starts at Inside"), "{why}");
+    assert_eq!(door(PassStart::Outside), None, "Outside is not refused (#6102)");
+}
+
+/// #6102: Outside reaches the Trochoidal planner through `generate` with
+/// the stock outline. The fig8 band surrounds the part (an Outside
+/// containment), so it has no open edge of its own: the lanes keep their
+/// bore helix and the note says why - never the old refusal.
+#[test]
+#[ignore = "heavy lane: app heavy: adaptive_pass_start (about 19 min in debug on the fig8 band, #6102)"]
+fn trochoidal_adaptive_under_outside_names_its_entry() {
+    let (world, _h, name, stock) = fig8_world();
+    // One outcome (release run: Ok, 15254 moves, 62 lanes, no warnings).
+    let (path, warnings) = adaptive_op(&world, &name, stock, PassStart::Outside, AdaptiveMethod::Trochoidal)
+        .unwrap_or_else(|err| panic!("Outside on the fig8 band must generate, not refuse: {err}"));
+    let said = path.notes.iter().chain(&warnings).any(|n| n.contains("Pass starts at Outside") && n.contains("bore helix"));
+    assert!(said, "notes {:?} warnings {warnings:?}", path.notes);
 }
 
 fn call(s: &mut Server, id: i64, name: &str, args: Value) -> Value {

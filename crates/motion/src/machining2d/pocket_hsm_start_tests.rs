@@ -149,6 +149,8 @@ fn an_adaptive_ring_fallback_with_a_guard_fallback_counts_one_area() {
 fn trochoidal_refuses_a_forced_start_by_name() {
     assert_eq!(trochoidal_pass_start_refusal(AdaptiveMethod::Spiral, PassStart::Outside), None);
     assert_eq!(trochoidal_pass_start_refusal(AdaptiveMethod::Trochoidal, PassStart::Auto), None);
+    // #6102: Outside enters an open edge from the air, else keeps its bore by name.
+    assert_eq!(trochoidal_pass_start_refusal(AdaptiveMethod::Trochoidal, PassStart::Outside), None);
     let Some(why) = trochoidal_pass_start_refusal(AdaptiveMethod::Trochoidal, PassStart::Inside) else { panic!("refused") };
     assert!(why.contains("Pass starts at Inside") && why.contains("Trochoidal"), "{why}");
 }
