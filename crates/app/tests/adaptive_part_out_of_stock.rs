@@ -17,10 +17,18 @@
 //!   block leaves (one descent above the block, X37.08 Y7.48), with its
 //!   Auto note; no fallback.
 //!
+//! - end to end (`operation::generate` on a world, the whole model as the
+//!   source, a stock box too small for it): under Auto and Outside every
+//!   tool centre of the cached path stays r + leave off the part that
+//!   sticks out past the stock, and off a neighbour part standing past a
+//!   stock too small to hold it; the operation verifies clean.
+//!
 //! Gate map: covers motion::machining2d (part_air, adaptive_auto_air,
 //! pocket_air_seat, zones), sim::verify (law (b), Area mode).
 //! Provenance: our own regression of the review finding; no vendor
 //! material consulted.
+
+mod area_support;
 
 use camcraft_app::cl::{Move, MoveKind, Toolpath};
 use camcraft_app::geo2d::{Loop, Point2, Region};
@@ -210,4 +218,78 @@ fn auto_plans_from_the_air_the_part_leaves_open() {
     // side it leaves (the block's top edge is Y-2).
     let entry = path.notes.iter().find(|n| n.starts_with(AUTO_AIR_SEEDED)).unwrap_or_else(|| panic!("the zone plan's entry note: {:?}", path.notes));
     assert_eq!(entry, &format!("{AUTO_AIR_SEEDED} (37.08, 7.48), past the open edge of the stock"));
+}
+
+/// A world: `parts` (name, box) imported, an 80 x 62 x 10 stock box about
+/// the origin (X -40..40, Y -31..31), the 10 mm tool.
+fn world_of(parts: &[(&str, Point3, Point3)]) -> flecs_ecs::prelude::World {
+    use area_support::{History, ImportModel, Location, SetStock, StockShape};
+    let (name, lo, hi) = parts[0];
+    let world = area_support::world_with(Some(ImportModel::from_mesh(name, camcraft_app::geometry::cube(lo, hi))), 0.0, 10.0);
+    let mut h = History::default();
+    for &(name, lo, hi) in &parts[1..] {
+        h.execute(&world, ImportModel::from_mesh(name, camcraft_app::geometry::cube(lo, hi)));
+    }
+    let loc = Location { pos: Point3::new(0.0, 0.0, 0.0), ..Default::default() };
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 80.0, dy: 62.0, dz: 10.0 }, loc).expect("stock"));
+    world
+}
+
+/// 2D Adaptive Spiral over the whole model "part", Z10 to Z0 by 5 mm,
+/// 0.5 mm to leave, under `start`: the cached path and its warnings.
+fn generated(world: &flecs_ecs::prelude::World, start: PassStart) -> (Toolpath, Vec<Warning>) {
+    use area_support::{OpParams, OpType, SrcRef, operation};
+    let mut p = operation::retype_params(&area_support::pocket(10.0, 0.0), OpType::Adaptive2D as usize);
+    if let OpParams::Adaptive2D { top_z, bottom_z, stepdown, pass_start, stock_to_leave, .. } = &mut p {
+        *top_z = area_support::Height::fixed(10.0);
+        *bottom_z = area_support::Height::fixed(0.0);
+        *stepdown = 5.0;
+        *pass_start = start;
+        *stock_to_leave = LEAVE;
+    }
+    let o = area_support::op(SrcRef::Entity("part".into()), p, Default::default());
+    operation::generate(world, &o, "").unwrap_or_else(|e| panic!("{start:?}: {e}"))
+}
+
+/// The world tool's radius (`area_support::TOOL`, 10 mm).
+const WR: f64 = area_support::R;
+
+/// Every tool centre of `start`'s cached path on `world` stays r + leave
+/// off `keep` (the footprint of the part or neighbour past the stock), and
+/// the operation verifies clean; the least distance is printed.
+fn holds_off(world: &flecs_ecs::prelude::World, keep: &Region, what: &str) {
+    for start in [PassStart::Outside, PassStart::Auto] {
+        let (path, warnings) = generated(world, start);
+        assert!(path.moves.iter().any(|m| m.kind == MoveKind::Feed && m.to.z < 10.0), "{what} {start:?}: cuts");
+        assert!(path.notes.iter().any(|n| n.contains("enters from the air") || n.contains("zone plan enters from the air")), "{what} {start:?}: a plan from the air, notes {:?}", path.notes);
+        let (d, at) = nearest(&path, keep);
+        println!("{what} {start:?}: nearest centre {d:.4} mm off the body (r + leave {:.1}) at {at:?}", WR + LEAVE);
+        assert!(d >= WR + LEAVE - CHORD, "{what} {start:?}: a centre {d:.4} mm off the body at {at:?}");
+        let gouges: Vec<&Warning> = warnings.iter().filter(|w| matches!(w, Warning::Gouge { .. })).collect();
+        println!("{what} {start:?}: {} gouge warning(s)", gouges.len());
+        assert!(gouges.is_empty(), "{what} {start:?}: verifies clean, got {gouges:?}");
+    }
+}
+
+/// The part (X -37..55, Y -25..25) sticks 15 mm out past the stock's +X
+/// face; the area is the stock less the part, a margin (3 mm in X, 6 mm in
+/// Y) open past the other three stock faces.
+#[test]
+fn end_to_end_the_part_past_the_stock_is_kept() {
+    let world = world_of(&[("part", Point3::new(-37.0, -25.0, 0.0), Point3::new(55.0, 25.0, 10.0))]);
+    // The piece past the stock face X40 (the walls in the stock keep the
+    // old law, and hold r + leave too).
+    holds_off(&world, &rect(40.0, -25.0, 55.0, 25.0), "part");
+}
+
+/// The part (X -37..37, Y -25..25) sits in the stock with a margin round
+/// it (3 mm in X, 6 mm in Y); a neighbour part stands 2 mm past the stock's +X face
+/// (X 42..55, Y -10..10), in front of the margin's open edge.
+#[test]
+fn end_to_end_a_neighbour_past_the_stock_is_kept() {
+    let world = world_of(&[
+        ("part", Point3::new(-37.0, -25.0, 0.0), Point3::new(37.0, 25.0, 10.0)),
+        ("neighbour", Point3::new(42.0, -10.0, 0.0), Point3::new(55.0, 10.0, 10.0)),
+    ]);
+    holds_off(&world, &rect(42.0, -10.0, 55.0, 10.0), "neighbour");
 }

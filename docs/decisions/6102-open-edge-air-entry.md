@@ -323,13 +323,18 @@ the part, 3.175 / 6.35 mm, and three hole throats, under a 10 mm tool):
   centre 3.502 mm off it (3.5 asked) and verify clean. Auto descends
   above the block, at (37.08, 7.48). Law (b) convicts a move across
   the block.
+- Pinned end to end, through `generate` on a world (whole model, 10 mm
+  tool, 0.5 mm leave): a part 15 mm past a too-small stock, and a
+  neighbour part 2 mm past it. Under Auto and Outside the centres stay
+  5.502 and 5.507 mm off the body (5.5 asked) and verify clean. With
+  the fold bypassed they ran into it (0.000 mm, 352 and 134 gouge
+  warnings).
 - Dropped: the kernel's `keep_out` input, which grows by r before the
   r + leave erosion and so keeps 2r + leave off.
 
 **Not verified:**
 - fixtures and clamps;
-- a part that reaches out of the stock (#4241), beyond the pins above
-  (no pin drives it through `generate` on a world);
+- a part that reaches out of the stock (#4241), beyond the pins above;
 - the stock simulation of the post;
 - stock to leave above 0 beyond the pins above (the fixtures and the
   catalog pocket at 0.5 mm);
