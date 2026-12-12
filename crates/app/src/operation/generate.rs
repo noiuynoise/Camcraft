@@ -1361,6 +1361,28 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let air_stock = (rest.is_none() && *pass_start == machining2d::PassStart::Auto && !around_band && avoid_spec.is_none())
                 .then(|| super::pass_start_stock::footprint(stock_region.as_ref(), frame.as_ref(), stock_facets.as_deref(), &src, &params, &material))
                 .flatten();
+            // #6102 review: a part that stands past the stock outline is
+            // no air. Its shadow from the floor up joins the outline the
+            // air plans read (Outside's `side.stock`, Auto's `air_stock`)
+            // and leaves the area; the verdicts read it grown by the stock
+            // to leave. No part past the stock: everything as it was.
+            let part_fold = match side.stock.as_ref().or(air_stock.as_ref()).filter(|_| !around_band) {
+                Some(outline) => {
+                    let own = part_solid.then_some(&m_gen.facets[..]);
+                    let shadow = super::adaptive_part_air::shadow(own, &keep_parts, &neighbour_parts, frame.as_ref(), pp.bottom_z)?;
+                    machining2d::part_air(&region, outline, &shadow)?
+                }
+                None => None,
+            };
+            let (region, side, air_stock, relieved_region) = match &part_fold {
+                Some(fold) => (
+                    fold.region.clone(),
+                    machining2d::StartSide { stock: side.stock.as_ref().map(|_| fold.outline.clone()), ..side },
+                    air_stock.as_ref().map(|_| fold.outline.clone()),
+                    relieved_region.difference(&fold.out)?,
+                ),
+                None => (region, side, air_stock, relieved_region),
+            };
             // #1509 / #1588: the method picks the planner; both cut the same
             // region, the one the op's source and boundary settings give.
             // #1446: a rest pass reads the stock that the earlier
@@ -1431,8 +1453,12 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // The air is built from the inputs only (the region and the
             // stock outline), never from the planner's own areas: the
             // region grown by the zone plan's reach, outside the stock.
-            let outline = side.stock.as_ref().or(air_stock.as_ref());
-            let verified = machining2d::zone_verify_region(relieved_region, outline, air, d * 0.5, *stock_to_leave)?;
+            // A part past the stock is read grown by the stock to leave.
+            let outline = match &part_fold {
+                Some(fold) => Some(fold.verify_outline(*stock_to_leave)?),
+                None => side.stock.clone().or_else(|| air_stock.clone()),
+            };
+            let verified = machining2d::zone_verify_region(relieved_region, outline.as_ref(), air, d * 0.5, *stock_to_leave)?;
             (verified, path)
         }
         OpParams::Offset2D {

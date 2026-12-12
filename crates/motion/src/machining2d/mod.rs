@@ -134,6 +134,8 @@ mod pocket_air_seat;
 mod zone_left;
 pub use zone_left::{LEFT_UNCUT, LeftPiece, left_uncut_pieces};
 pub use pocket_air_seat::zone_verify_region;
+mod part_fold;
+pub use part_fold::{PartAir, part_air};
 pub use pocket_seat::NARROWER_THAN_TOOL;
 mod pocket_strategy;
 mod pocket_troch;
