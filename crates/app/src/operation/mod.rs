@@ -199,6 +199,7 @@ mod stitch_cross;
 use stitch_cross::*;
 mod open_band;
 mod open_edge;
+mod adaptive_part_air;
 mod run_out;
 use run_out::*;
 mod area;

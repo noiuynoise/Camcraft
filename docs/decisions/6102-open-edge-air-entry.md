@@ -305,9 +305,31 @@ the part, 3.175 / 6.35 mm, and three hole throats, under a 10 mm tool):
   selection" and no stock area extra is refused as "loop crosses itself"
   (the region carries two zero-area loops).
 
+**A part that stands past the stock is not air** (review finding):
+- Decided: `generate` reads the shadow of every part the operation keeps
+  (its own part, the setup's parts on a stock source, its neighbours)
+  from the floor up, by the open-edge law's reading
+  (`open_edge::standing`), in the area's frame. `machining2d::part_air`
+  joins the piece outside the stock to the outline the air plans read
+  (Outside's `side.stock`, Auto's `air_stock`) and takes it out of the
+  area. So the kernel air side, the zone map's keep and legal centres,
+  the descent checks and the #1950 plan all hold every centre r + leave
+  off it. The verdicts read it grown by the stock to leave.
+- No part past the stock: the outline and the area are unchanged, byte
+  for byte. A failed slice fails the operation by name.
+- Pinned (`app/tests/adaptive_part_out_of_stock.rs`, a block past the
+  catalog pocket's mouth): on the bare outline the plans ran through
+  the block (0.000 mm). With the fold, Outside and Auto keep every
+  centre 3.502 mm off it (3.5 asked) and verify clean. Auto descends
+  above the block, at (37.08, 7.48). Law (b) convicts a move across
+  the block.
+- Dropped: the kernel's `keep_out` input, which grows by r before the
+  r + leave erosion and so keeps 2r + leave off.
+
 **Not verified:**
 - fixtures and clamps;
-- a part that reaches out of the stock (#4241);
+- a part that reaches out of the stock (#4241), beyond the pins above
+  (no pin drives it through `generate` on a world);
 - the stock simulation of the post;
 - stock to leave above 0 beyond the pins above (the fixtures and the
   catalog pocket at 0.5 mm);
