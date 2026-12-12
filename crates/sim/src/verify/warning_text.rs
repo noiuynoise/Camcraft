@@ -182,7 +182,7 @@ impl core::fmt::Display for Warning {
                 };
                 write!(
                     f,
-                    "left uncut: the piece at ({x_mm:.3}, {y_mm:.3}) at Z{z_mm:.3} is {width}, {why}; no legal cutter position of the zone plan reaches it \
+                    "left uncut: the piece at ({x_mm:.3}, {y_mm:.3}) at Z{z_mm:.3} is {width}, {why}; no legal cutter position of the zone plan reaches it, so the operation is incomplete there \
                      (the first cut is move {at}; this finding does not hold the post)"
                 )
             }
@@ -195,16 +195,16 @@ mod tests {
     use super::Warning;
 
     /// #6102: a piece left uncut names its place, Z, width and the tool,
-    /// says no legal cutter position of the zone plan reaches it, and does not hold the post.
+    /// says no legal cutter position of the zone plan reaches it, so the operation is incomplete there, and does not hold the post.
     #[test]
     fn a_piece_left_uncut_names_its_width_and_the_tool_and_is_advisory() {
         let w = Warning::AreaLeftUncut { at: 4, x_mm: 20.0, y_mm: 25.4, z_mm: 0.0, width_mm: Some(5.105), tool_mm: 10.0, leave_mm: 0.0 };
         let t = w.to_string();
-        assert!(t.contains("the piece at (20.000, 25.400) at Z0.000 is 5.105 mm wide, narrower than the 10.000 mm tool; no legal cutter position of the zone plan reaches it"), "{t}");
+        assert!(t.contains("the piece at (20.000, 25.400) at Z0.000 is 5.105 mm wide, narrower than the 10.000 mm tool; no legal cutter position of the zone plan reaches it, so the operation is incomplete there"), "{t}");
         assert!(!w.blocks_post());
         let leave = Warning::AreaLeftUncut { at: 4, x_mm: 0.0, y_mm: 0.0, z_mm: -2.0, width_mm: Some(4.76), tool_mm: 10.0, leave_mm: 0.5 }.to_string();
         assert!(leave.contains("is 4.760 mm wide, narrower than the 11.000 mm the 10.000 mm tool needs with 0.500 mm left on each wall"), "{leave}");
         let wide = Warning::AreaLeftUncut { at: 0, x_mm: 0.0, y_mm: 0.0, z_mm: 0.0, width_mm: Some(30.0), tool_mm: 10.0, leave_mm: 0.0 }.to_string();
-        assert!(wide.contains("30.000 mm wide, wide enough for the tool; no legal cutter position of the zone plan reaches it"), "{wide}");
+        assert!(wide.contains("30.000 mm wide, wide enough for the tool; no legal cutter position of the zone plan reaches it, so the operation is incomplete there"), "{wide}");
     }
 }

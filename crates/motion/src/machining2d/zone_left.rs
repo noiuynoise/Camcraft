@@ -15,7 +15,7 @@ use super::pocket::PocketParams;
 pub const LEFT_UNCUT: &str = "left uncut - the zone plan has no legal cutter position that reaches the piece at";
 
 /// The words after the piece's figures: what the check proved.
-const INCOMPLETE: &str = "no legal cutter position of the zone plan reaches it";
+const INCOMPLETE: &str = "no legal cutter position of the zone plan reaches it, so the operation is incomplete there";
 
 /// The least overlap (mm2) of a piece with the cutter's reach that reads
 /// as a cut.
@@ -112,7 +112,7 @@ mod tests {
         ] {
             let note = format!("adaptive: {}", piece.note());
             assert_eq!(left_uncut_pieces(std::slice::from_ref(&note)), vec![piece], "{note}");
-            assert!(note.contains("no legal cutter position of the zone plan reaches it"), "{note}");
+            assert!(note.contains("no legal cutter position of the zone plan reaches it, so the operation is incomplete there"), "{note}");
         }
         assert!(left_uncut_pieces(&["adaptive: something else".to_owned()]).is_empty());
     }
