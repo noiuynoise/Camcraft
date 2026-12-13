@@ -366,3 +366,7 @@ mod troch_tests;
 mod air_zones_tests;
 #[cfg(test)]
 mod air_zones_dump;
+#[cfg(test)]
+mod air_zones_fixtures;
+#[cfg(test)]
+mod air_zones_pins;
