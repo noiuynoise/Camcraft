@@ -235,7 +235,7 @@ fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketPa
     let p3 = |q: Point2, z: f64| Point3::new(lattice(q.x), lattice(q.y), lattice(z));
     let first_entry = planned.layouts.first().map_or(Point2::new(0.0, 0.0), |l| l.entry);
     let mut bld = PathBuilder::approached(p3(first_entry, p.clearance_z));
-    bld.push(MoveKind::Rapid, p3(first_entry, p.clearance_z), None);
+    super::move_role::rapid(&mut bld, p3(first_entry, p.clearance_z));
     // #1559: over stock carried above the top of the cut, the first
     // level's entry starts at its plunge height and feeds down.
     let mut above = p.links.approach.entry_top(p.top_z);
@@ -245,19 +245,22 @@ fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketPa
             if zi > 0 || li > 0 {
                 let at = bld.at();
                 if (at.z - hop).abs() > 1e-6 {
-                    bld.push(MoveKind::Rapid, Point3::new(at.x, at.y, hop), None);
+                    super::move_role::rapid(&mut bld, Point3::new(at.x, at.y, hop));
                 }
-                bld.push(MoveKind::Rapid, p3(start, hop), None);
+                super::move_role::rapid(&mut bld, p3(start, hop));
             }
-            let from = (above + crate::approach::DEFAULT_PLUNGE_HEIGHT).min(hop).max(above);
-            bld.push(MoveKind::Rapid, p3(start, from), None);
-            emit_level(&mut bld, &lay.lay, &lay.tp, z, from, true, lay.open).map_err(|e| renamed(e).with_ghost_moves(bld.moves()))?;
+            let from = (above + crate::approach::DEFAULT_PLUNGE_HEIGHT)
+                .min(hop)
+                .max(above);
+            super::move_role::rapid(&mut bld, p3(start, from));
+            emit_level(&mut bld, &lay.lay, &lay.tp, z, from, true, lay.open)
+                .map_err(|e| renamed(e).with_ghost_moves(bld.moves()))?;
         }
         emit_cleanup(&mut bld, &clean.chains, p, z, above, hop);
         above = z;
     }
     let at = bld.at();
-    bld.push(MoveKind::Rapid, Point3::new(at.x, at.y, p.clearance_z), None);
+    super::move_role::rapid(&mut bld, Point3::new(at.x, at.y, p.clearance_z));
 
     let mut total_loops = 0usize;
     let mut max_deg = 0.0_f64;

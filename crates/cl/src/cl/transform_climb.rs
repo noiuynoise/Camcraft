@@ -226,7 +226,7 @@ pub(super) fn reverse_passes(tp: Toolpath) -> Result<Toolpath, TransformError> {
         }
     }
     let comps = tp.comps.iter().map(|c| reverse_comp(c, &index)).collect::<Result<_, _>>()?;
-    let out = Toolpath { moves: out, comps, ..tp };
+    let out = Toolpath { moves: out, comps, roles: Vec::new(), ..tp };
     if !out.is_chained() || !out.comps.iter().all(|c| c.is_sane(&out.moves)) {
         return refuse("the reversed path does not chain");
     }

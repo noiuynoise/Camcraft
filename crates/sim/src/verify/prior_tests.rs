@@ -18,7 +18,7 @@ fn dive(z0: f64, z1: f64) -> Toolpath {
         arc: None,
         axis: None,
     };
-    Toolpath {
+    Toolpath { roles: Vec::new(),
         moves: vec![mv(MoveKind::Rapid, z0, z1), mv(MoveKind::Plunge, z1, z1 - 4.0)],
         cycles: Vec::new(),
         notes: Vec::new(),
@@ -86,7 +86,7 @@ fn feed_dive(z0: f64, z1: f64) -> Toolpath {
         arc: None,
         axis: None,
     };
-    Toolpath {
+    Toolpath { roles: Vec::new(),
         moves: vec![mv(MoveKind::Rapid, 35.0, z0), mv(MoveKind::Plunge, z0, z1)],
         cycles: Vec::new(),
         notes: Vec::new(),
@@ -179,7 +179,7 @@ fn faced(z: f64) -> Dexel {
 /// holder from 10 mm over its tip: bottom at Z 18, rim 5 mm over
 /// the block at the move's end.
 fn pass_in_front(x0: f64) -> Toolpath {
-    Toolpath {
+    Toolpath { roles: Vec::new(),
         moves: vec![Move {
             rotary: None,
             kind: MoveKind::Feed,

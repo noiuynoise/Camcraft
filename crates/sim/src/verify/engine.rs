@@ -141,6 +141,9 @@ pub fn verify_bodies_with_prior<'a>(
     super::fine_bore::acquit(path, cx.tool.radius, cx.tool.shank_radius, &mut rapid_warns);
     warns.extend(rapid_warns);
 
+    // (d1) Feed links through standing stock (V1) - [`super::feed_link`].
+    super::feed_link::feed_link(path, cx, &rest, &cutter, &mut warns);
+
     // (d2) Rapids against fixtures (M3.2 stage B) - the law lives in
     // [`rapids_vs_fixtures`] so the post gate can run it without a
     // region.
@@ -156,6 +159,10 @@ pub fn verify_bodies_with_prior<'a>(
     // (d4) Descents into the thin stock the prism misses (#5681) -
     // [`super::thin_stock`]: silent unless the context names that stock.
     super::thin_stock::thin_stock(path, cx, &rest, &cutter, &mut warns);
+
+    // (d5) A plunge into standing stock by a tool that is not
+    // centre-cutting, anywhere (V2) - [`super::centre_cut`].
+    super::centre_cut::centre_cut(path, cx, &rest, &cutter, &mut warns);
 
     // (e) Cycle reach - [`reach::cycle_reach`].
     reach::cycle_reach(path, cx, &mut warns);

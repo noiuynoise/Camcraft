@@ -22,7 +22,7 @@
 //! `entry_arc`). No vendor material consulted.
 
 use crate::approach::{CENTER_CUT_REFUSAL, NOT_CENTER_CUTTING, RAMP_ENTRY_REFUSAL};
-use crate::cl::{MoveKind, PathBuilder};
+use crate::cl::PathBuilder;
 use crate::entry::{Entry3D, helix_about};
 use crate::entry_arc::{ArcLead, arc_lead_swept, pts_dir, push_arc_lead, seg_dir};
 use crate::geo2d::Point2;
@@ -315,9 +315,7 @@ pub(super) fn push(b: &mut PathBuilder, d: &Descent, l: &Lvl, z: f64, tz: f64, m
     match d {
         Descent::Plunge(dp) => {
             let cur = b.at();
-            if cur.x != dp.x || cur.y != dp.y {
-                b.push(MoveKind::Rapid, Point3::new(dp.x, dp.y, tz), None);
-            }
+            if cur.x != dp.x || cur.y != dp.y { super::move_role::rapid(b, Point3::new(dp.x, dp.y, tz)); }
             feed_down(b, *dp, z, l.mat_top, m, a.plunge(m.plunge_feed));
             link(dive_link(b, l, *dp, e, z, m))
         }
@@ -327,23 +325,21 @@ pub(super) fn push(b: &mut PathBuilder, d: &Descent, l: &Lvl, z: f64, tz: f64, m
                 // The leg limit moved the start onto the chord: over to
                 // it on the plane the tool stands at (at or above the
                 // chord's own start, so air by the same superset law).
-                b.push(MoveKind::Rapid, Point3::new(s.x, s.y, cur.z), None);
+                super::move_role::rapid(b, Point3::new(s.x, s.y, cur.z));
             }
-            crate::fed_retract::lift_approach(b, *zf, l.lift_mat_top, m.hop_z, a);
-            b.push(MoveKind::Feed, Point3::new(e.x, e.y, z), Some(fd));
+            super::move_role::away_lift(b, *zf, l.lift_mat_top, m.hop_z, a);
+            super::move_role::descent_feed(b, Point3::new(e.x, e.y, z), fd);
             Vec::new()
         }
         Descent::Zig(pre, n, zf) => {
             let cur = b.at();
-            if cur.x != e.x || cur.y != e.y {
-                b.push(MoveKind::Rapid, Point3::new(e.x, e.y, tz), None);
-            }
-            crate::fed_retract::lift_approach(b, *zf, l.lift_mat_top, m.hop_z, a);
+            if cur.x != e.x || cur.y != e.y { super::move_role::rapid(b, Point3::new(e.x, e.y, tz)); }
+            super::move_role::away_lift(b, *zf, l.lift_mat_top, m.hop_z, a);
             // #1558: a ring's ramp rides the ring's own arcs.
-            match l.walk.and_then(<[Seg]>::first) {
+            super::move_role::tagged(b, super::move_role::DESCENT, |b| match l.walk.and_then(<[Seg]>::first) {
                 Some(Seg::Arc { center, ccw, .. }) if m.ring_zig => push_zig_ring(b, pre, *center, *ccw, *n, *zf, z, fd),
                 _ => push_zig(b, pre, *n, *zf, z, fd),
-            }
+            });
             Vec::new()
         }
         Descent::Helix(h) => {
@@ -365,12 +361,12 @@ pub(super) fn push(b: &mut PathBuilder, d: &Descent, l: &Lvl, z: f64, tz: f64, m
             let cur = b.at();
             if cur.x != start.x || cur.y != start.y {
                 let hop = if tz < m.hop_z - 1e-9 {
-                    crate::fed_retract::lift_approach(b, m.hop_z, l.lift_mat_top, m.hop_z, a);
+                    super::move_role::away_lift(b, m.hop_z, l.lift_mat_top, m.hop_z, a);
                     m.hop_z
                 } else {
                     tz
                 };
-                b.push(MoveKind::Rapid, Point3::new(start.x, start.y, hop), None);
+                super::move_role::rapid(b, Point3::new(start.x, start.y, hop));
             }
             if r < m.helix_radius {
                 b.note_once(&format!(
@@ -378,17 +374,19 @@ pub(super) fn push(b: &mut PathBuilder, d: &Descent, l: &Lvl, z: f64, tz: f64, m
                     r
                 ));
             }
-            crate::fed_retract::lift_approach(b, h.from, l.lift_mat_top, m.hop_z, a);
-            helix_about(b, start, center, h.from, z, turns, fd, !a.helix_cw);
+            super::move_role::away_lift(b, h.from, l.lift_mat_top, m.hop_z, a);
+            super::move_role::tagged(b, super::move_role::DESCENT, |b| {
+                helix_about(b, start, center, h.from, z, turns, fd, !a.helix_cw)
+            });
             match use_link_arc {
                 Some((arc_c, arc_ccw)) => {
-                    super::circular::circular_flat::push_helix_link(b, start, e, arc_c, arc_ccw, z, a.lead_feed(m.feed))
+                    super::move_role::tagged(b, crate::cl::MoveRole::Lead, |b| super::circular::circular_flat::push_helix_link(b, start, e, arc_c, arc_ccw, z, a.lead_feed(m.feed)))
                 }
                 None => link(dive_link(b, l, start, e, z, m)),
             }
         }
         Descent::Arc(lead, zf) => {
-            push_arc_lead(b, lead, tz, *zf, fd, a.plunge(m.plunge_feed));
+            super::move_role::tagged(b, super::move_role::DESCENT, |b| push_arc_lead(b, lead, tz, *zf, fd, a.plunge(m.plunge_feed)));
             Vec::new()
         }
         Descent::Sub(why) => link(substituted_dive(b, l, e, z, m, why, tz)),

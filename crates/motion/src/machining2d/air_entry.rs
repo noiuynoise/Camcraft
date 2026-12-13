@@ -18,7 +18,7 @@
 //! material consulted.
 
 use crate::approach::AIR_ENTRY_REFUSAL;
-use crate::cl::{MoveKind, PathBuilder, lattice};
+use crate::cl::{MoveKind, MoveRole, PathBuilder, lattice};
 use crate::entry::{Entry3D, chord_hits_plan};
 use crate::entry_arc::{pts_dir, seg_dir};
 use crate::geo2d::{Loop, Point2, Region};
@@ -116,6 +116,12 @@ impl Motion {
     /// start-side plan's link law).
     pub(super) fn with_cleared_links(mut self, on: bool) -> Self {
         self.cleared_links = on;
+        self
+    }
+
+    /// The Adaptive plan's keep-down links are FloorLinks (`move_role::link_feed`).
+    pub(super) fn with_floor_links(mut self, on: bool) -> Self {
+        self.floor_links = on;
         self
     }
 
@@ -271,26 +277,47 @@ pub(super) fn push(b: &mut PathBuilder, a: &AirLead, l: &Lvl, z: f64, tz: f64, m
     let (p, x) = (a.plunge, &a.arc);
     let cur = b.at();
     if cur.x != p.x || cur.y != p.y {
-        b.push(MoveKind::Rapid, Point3::new(p.x, p.y, tz), None);
+        super::move_role::rapid(b, Point3::new(p.x, p.y, tz));
     }
     // The plunge stands `grow` off the stock box: no material under the
     // disc, so no centre-cutting law applies. It keeps the plunge
     // height's shape (a rapid to just over the material, then the feed).
     let hz = (l.mat_top + ap.plunge_height).min(m.hop_z.max(l.mat_top));
     if ap.plunge_height > 0.0 && hz.is_finite() && hz < b.at().z && hz > z {
-        b.push(MoveKind::Rapid, Point3::new(p.x, p.y, hz), None);
+        super::move_role::rapid(b, Point3::new(p.x, p.y, hz));
     }
-    b.push(MoveKind::Plunge, Point3::new(p.x, p.y, z), Some(ap.plunge(m.plunge_feed)));
+    // The only descent here proved to run in free air (the zone plan's air seat).
+    super::move_role::tagged(b, MoveRole::Descent { in_air: true }, |b| {
+        b.push(
+            MoveKind::Plunge,
+            Point3::new(p.x, p.y, z),
+            Some(ap.plunge(m.plunge_feed)),
+        )
+    });
     let lf = ap.lead_feed(m.feed);
     let mut cuts: Cuts = Vec::new();
     if p != x.start {
-        b.push(MoveKind::Feed, Point3::new(x.start.x, x.start.y, z), Some(lf));
+        super::move_role::tagged(b, MoveRole::Lead, |b| {
+            b.push(
+                MoveKind::Feed,
+                Point3::new(x.start.x, x.start.y, z),
+                Some(lf),
+            )
+        });
         cuts.push(vec![p, x.start]);
     }
     if x.radius < ap.arc_nominal(m.arc_radius) {
         b.note_once(&format!("entry: the arc onto the first ring fits only under its radius - flown at {:.3} mm", x.radius));
     }
-    b.push_arc(MoveKind::Feed, Point3::new(e.x, e.y, z), Some(lf), x.center, x.ccw);
+    super::move_role::tagged(b, MoveRole::Lead, |b| {
+        b.push_arc(
+            MoveKind::Feed,
+            Point3::new(e.x, e.y, z),
+            Some(lf),
+            x.center,
+            x.ccw,
+        )
+    });
     cuts.extend(x.cuts(l.pass.len()));
     cuts
 }

@@ -107,6 +107,9 @@ pub struct PathDto {
     /// before the option. The same additive law as the notes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub comps: Vec<CompSpanDto>,
+    /// The per-move roles (`crate::cl::RoleSpan`): absent is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub roles: Vec<super::role_dto::RoleSpanDto>,
     /// The threading-cycle records (issue #34): the same additive law.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub threads: Vec<super::thread_dto::ThreadCycleDto>,
@@ -574,6 +577,7 @@ impl PathDto {
             cycles: t.path.cycles.iter().map(CycleDto::from_cycle).collect(),
             notes: t.path.notes.clone(),
             comps: t.path.comps.iter().map(CompSpanDto::from_span).collect(),
+            roles: t.path.roles.iter().map(super::role_dto::RoleSpanDto::from_span).collect(),
             threads: t.path.threads.iter().map(super::thread_dto::ThreadCycleDto::from_cycle).collect(),
             probes: t.path.probes.iter().map(super::touch_dto::ProbeTouchDto::from_touch).collect(),
             breaks: t.path.breaks.iter().map(super::break_dto::EdgeBreakDto::from_break).collect(),
@@ -599,6 +603,7 @@ impl PathDto {
             .map(CompSpanDto::to_span)
             .filter(|c| c.is_sane(&path.moves))
             .collect();
+        path.roles = super::role_dto::load(&self.roles, path.moves.len());
         path.probes = super::touch_dto::load(&self.probes, &path.moves);
         path.threads = self.threads.iter().filter_map(|t| t.to_cycle(&path.moves)).collect();
         path.breaks = super::break_dto::load(&self.breaks);

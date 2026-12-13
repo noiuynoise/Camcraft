@@ -21,7 +21,7 @@
 //! Prime Directive: every refusal is by name and nothing is posted on a
 //! refusal. No vendor material.
 
-use crate::cl::{Move, MoveKind, PathBuilder, Toolpath, lattice};
+use crate::cl::{Move, PathBuilder, Toolpath, lattice};
 use crate::geo2d::{Point2, Region};
 use crate::geometry::Point3;
 
@@ -165,10 +165,10 @@ impl TrochLevel {
         for lay in &self.layouts {
             let at = b.at();
             if at.z < hop - 1e-6 {
-                b.push(MoveKind::Rapid, Point3::new(at.x, at.y, hop), None);
+                super::move_role::rapid(b, Point3::new(at.x, at.y, hop));
             }
             let tz = b.at().z;
-            b.push(MoveKind::Rapid, p3(lay.entry, tz), None);
+            super::move_role::rapid(b, p3(lay.entry, tz));
             // On its way down the bore sweeps its helix's disc; the
             // opening to the band is a cut on the plane, like the loops.
             // The disc is read [`PROOF_TOL`] short: two levels with one
@@ -178,8 +178,9 @@ impl TrochLevel {
                 Some(zk) => zk.max(z),
                 None => near(stock_top.max(z)),
             };
-            b.push(MoveKind::Rapid, p3(lay.entry, from), None);
-            emit_level(b, &lay.lay, &lay.tp, z, from, true, lay.open).map_err(|e| GenError::Invalid(refusal_text(&e)))?;
+            super::move_role::rapid(b, p3(lay.entry, from));
+            emit_level(b, &lay.lay, &lay.tp, z, from, true, lay.open)
+                .map_err(|e| GenError::Invalid(refusal_text(&e)))?;
         }
         for ch in &self.clean {
             let Some(&q) = ch.pts.first() else { continue };

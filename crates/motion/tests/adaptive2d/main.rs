@@ -20,6 +20,7 @@ mod avoid_contour;
 mod avoid_engrave;
 mod avoid_pocket;
 mod helix_entry_lap;
+mod move_roles;
 mod optimal_load;
 mod radial_step;
 mod shape_masks;

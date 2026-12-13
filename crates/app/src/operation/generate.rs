@@ -4769,6 +4769,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     missed,
                     center_cutting: tool.center_cutting,
                 }),
+                // V2, law (d5): the tool's own centre-cut state arms the
+                // plunge check everywhere, not only in the thin zone.
+                center_cutting: Some(tool.center_cutting),
             };
             // The picks' touching bodies, read as their union
             // (M13.11); empty for one body.
@@ -5173,6 +5176,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 // here.
                 plunge_stepdown: None,
                 thin_stock: None,
+                center_cutting: Some(tool.center_cutting),
             };
             let mut warns = verify::verify_bodies(&path, &ctx_plane, &m_gen.bodies);
             // #1091: the dive re-read under the tool, in the plane's frame.

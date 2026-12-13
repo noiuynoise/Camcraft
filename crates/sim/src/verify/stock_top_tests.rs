@@ -47,7 +47,7 @@ fn stepped() -> Vec<Triangle> {
 }
 
 fn dive_at(x: f64, z1: f64, axis: Option<[f64; 3]>) -> Toolpath {
-    Toolpath {
+    Toolpath { roles: Vec::new(),
         moves: vec![Move {
             rotary: None,
             kind: MoveKind::Rapid,

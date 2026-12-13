@@ -154,6 +154,7 @@ pub fn optimize_feed(
     }
     let out = Toolpath {
         moves,
+        roles: path.roles.clone(),
         cycles: path.cycles.clone(),
         notes: path.notes.clone(),
         comps: path.comps.clone(),
