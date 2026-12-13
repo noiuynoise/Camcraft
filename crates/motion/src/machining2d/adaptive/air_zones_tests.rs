@@ -279,10 +279,25 @@ fn readings() {
 /// Qt, Q5t. Covered: A-G, N, P, Q, T, E5, H5, P5, Et, E5t, P5t.
 #[test]
 fn every_planned_sheet_fixture_is_safe() {
-    const SLOW: [&str; 16] = ["J", "K", "O", "R", "Rt", "Jt", "H", "I", "L", "M", "S", "U", "Pt", "Mt", "Qt", "Q5t"];
+    planned_sheet_fixtures_are_safe(|id| !SLOW_SHEET.contains(&id));
+}
+
+/// The fixtures [`every_planned_sheet_fixture_is_safe`] skips for time.
+const SLOW_SHEET: [&str; 16] = ["J", "K", "O", "R", "Rt", "Jt", "H", "I", "L", "M", "S", "U", "Pt", "Mt", "Qt", "Q5t"];
+
+/// The same law on the slow fixtures (S plans and passes every caller
+/// gate, so it would ship). About 25 min in debug; run it in release:
+/// `cargo test -p camcraft-motion --lib --release slow_planned_sheet -- --ignored`.
+#[test]
+#[ignore = "slow in debug (router-cap fixtures); run in release"]
+fn every_slow_planned_sheet_fixture_is_safe() {
+    planned_sheet_fixtures_are_safe(|id| SLOW_SHEET.contains(&id));
+}
+
+fn planned_sheet_fixtures_are_safe(pick: impl Fn(&str) -> bool) {
     use super::air_zones_fixtures::sheet_fixtures;
     for f in sheet_fixtures() {
-        if SLOW.contains(&f.id.as_str()) {
+        if !pick(f.id.as_str()) {
             continue;
         }
         let a = Ask { loops: f.troch().then_some(Loops { width: None }), ..ask_at(f.load) };
