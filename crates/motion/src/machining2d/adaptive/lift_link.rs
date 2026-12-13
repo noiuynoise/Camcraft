@@ -124,6 +124,12 @@ impl LinkLaw<'_> {
         dist(a, b) < ZERO_LEG || (chord_clears(self.center, a, b) && self.off_orbit(a, b) && self.ras.capsule_clear(a, b, self.r - GRAZE))
     }
 
+    /// May a descent down the chord plunge onto `t`? Its whole rim reads
+    /// no stock (the hop's landing law, `landing`).
+    fn plunge_clear(&self, t: Point2) -> bool {
+        self.ras.stock_clear(t, self.rim + self.ras.h)
+    }
+
     fn off_orbit(&self, a: Point2, b: Point2) -> bool {
         self.orbit.1 <= 1e-6 || seg_dist(self.orbit.0, a, b) > self.orbit.1 + ORBIT_GAP
     }
@@ -147,7 +153,7 @@ impl LinkLaw<'_> {
         // A descent down the chord ends in a plunge onto the piece's
         // first point: the whole rim there must read nothing (the hop's
         // landing law, `landing`), not only the half facing the traverse.
-        let plunge_clear = lead > 0 || self.ras.stock_clear(t, self.rim + self.ras.h);
+        let plunge_clear = lead > 0 || self.plunge_clear(t);
         plunge_clear
             && lg.iter().all(|l| self.off_orbit(l.0, l.1))
             && self.ras.peek(&down, self.rim, self.step) <= self.bite
@@ -163,6 +169,12 @@ impl LinkLaw<'_> {
         let climbs: Vec<Vec<Point2>> = if climb.is_empty() { vec![climb] } else { vec![climb, Vec::new()] };
         for up in &climbs {
             for down in ramps_of(p) {
+                // A descent down the chord plunges onto the piece's first
+                // point whatever the traverse: where `legal_xy` refuses
+                // that plunge, no route is searched for (bug 3, #6102).
+                if down.len() == 1 && !self.plunge_clear(down[0]) {
+                    continue;
+                }
                 // The route (when asked) is the same at every lift.
                 let via = match routed {
                     Some(clear) => {
