@@ -8,7 +8,7 @@
 //!
 //! Gate map: covers camcraft_sim::verify (feed_link, engine, warning).
 
-use camcraft_sim::cl::{Move, MoveKind, MoveRole, RoleSpan, Toolpath};
+use camcraft_sim::cl::{ArcMove, ArcPlane, Move, MoveKind, MoveRole, RoleSpan, Toolpath};
 use camcraft_sim::geo2d::{Loop, Point2, Region};
 use camcraft_sim::geometry::Point3;
 use camcraft_sim::verify::{Mode, ToolGeom, VerifyContext, Warning, verify};
@@ -81,4 +81,28 @@ fn untagged_link_is_never_judged() {
 fn tagged_link_above_the_stock_is_clean() {
     let w = judged(vec![feed((-10.0, 0.0, 30.0), (10.0, 0.0, 30.0))], vec![span(0, 0, MoveRole::AwayLink)]);
     assert!(w.is_empty(), "{w:?}");
+}
+
+/// A link arc whose chord lies in a cleared band but whose bulge crosses
+/// standing stock is convicted: an arc is not read by its chord.
+#[test]
+fn arc_link_bulging_into_stock_blocks_the_post() {
+    let mut arc = feed((-10.0, 0.0, 10.0), (10.0, 0.0, 10.0));
+    arc.arc = Some(ArcMove { center: Point2::new(0.0, 0.0), ccw: true, plane: ArcPlane::Xy });
+    let moves = vec![feed((-12.0, 0.0, 10.0), (12.0, 0.0, 10.0)), arc];
+    let w = judged(moves, vec![span(0, 0, MoveRole::Cut), span(1, 1, MoveRole::FloorLink)]);
+    assert_eq!(w.len(), 1, "{w:?}");
+    assert!(w[0].blocks_post());
+}
+
+/// A move too long to march fails closed with a finite `mm`, and the
+/// record round-trips through JSON (`Warning` is persisted).
+#[test]
+fn unmarchable_link_convicts_with_a_finite_mm_that_round_trips() {
+    let w = judged(vec![feed((-1.0e9, 0.0, 10.0), (1.0e9, 0.0, 10.0))], vec![span(0, 0, MoveRole::FloorLink)]);
+    assert_eq!(w.len(), 1, "{w:?}");
+    let Warning::FeedLinkInStock { mm, .. } = w[0] else { panic!("{w:?}") };
+    assert!(mm.is_finite(), "{mm}");
+    let back = serde_json::to_string(&w[0]).and_then(|j| serde_json::from_str::<Warning>(&j));
+    assert!(matches!(back, Ok(Warning::FeedLinkInStock { at: 0, .. })), "{back:?}");
 }

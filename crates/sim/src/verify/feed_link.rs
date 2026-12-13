@@ -13,7 +13,7 @@
 //! the move is named once, at its worst sample, when that depth is past
 //! [`FEED_LINK_FILM`]. `Mode::Revolve`, `Mode::Rotary` and `Mode::Radial`
 //! stand the law down with law (d)'s words: the XY column is not their
-//! geometry. An arc move is read by its chord.
+//! geometry. An arc move is marched along its own chords.
 
 use super::probe::Cutter;
 use super::rapids::footprint;
@@ -31,6 +31,8 @@ pub(super) const FEED_LINK_FILM: f64 = 0.02;
 /// The march step floor and the station cap, as law (d)'s.
 const MIN_STEP: f64 = 0.01;
 const MAX_STATIONS: usize = 1 << 18;
+/// Arc chord sagitta, mm: well under [`FEED_LINK_FILM`].
+const ARC_TOL: f64 = 0.005;
 
 /// (V1) Feed links through standing stock, one finding per move.
 pub(super) fn feed_link(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutter: &Cutter, warns: &mut Vec<Warning>) {
@@ -46,30 +48,46 @@ pub(super) fn feed_link(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutter
         {
             continue;
         }
-        let (a, b) = (Point2::new(m.from.x, m.from.y), Point2::new(m.to.x, m.to.y));
-        let len = ((b.x - a.x).powi(2) + (b.y - a.y).powi(2)).sqrt();
-        let n = (len / step).ceil();
-        if !len.is_finite() || n > MAX_STATIONS as f64 {
-            warns.push(Warning::FeedLinkInStock { at: i, mm: f64::INFINITY }); // fail closed
-            continue;
-        }
-        let n = (n as usize).max(1);
+        // The arc's own chords (`Move::segments3`), not its chord: a link
+        // arc can bulge into stock its chord misses. The sagitta stays
+        // well under the film.
+        let mut stations = 0usize;
         let mut worst: Option<f64> = None;
-        for k in 0..=n {
-            let t = k as f64 / n as f64;
-            let c = Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-            let z = m.from.z + (m.to.z - m.from.z) * t;
-            for (q, rho) in footprint(c, d) {
-                if !rest.in_stock(q) {
-                    continue;
-                }
-                let depth = rest.surface_before(q, i) - (z + cutter.lift_at(rho));
-                if depth.partial_cmp(&FEED_LINK_FILM).is_none_or(|o| o.is_gt()) && worst.is_none_or(|w| depth > w || depth.is_nan()) {
-                    worst = Some(depth);
+        let mut refused = false;
+        'march: for (pa, pb) in m.segments3(ARC_TOL) {
+            let len = ((pb.x - pa.x).powi(2) + (pb.y - pa.y).powi(2)).sqrt();
+            let n = (len / step).ceil();
+            stations = stations.saturating_add(if n.is_finite() { n as usize } else { MAX_STATIONS });
+            if !len.is_finite() || !n.is_finite() || stations > MAX_STATIONS {
+                refused = true; // too long to march: fail closed
+                break 'march;
+            }
+            let n = (n as usize).max(1);
+            for k in 0..=n {
+                let t = k as f64 / n as f64;
+                let c = Point2::new(pa.x + (pb.x - pa.x) * t, pa.y + (pb.y - pa.y) * t);
+                let z = pa.z + (pb.z - pa.z) * t;
+                for (q, rho) in footprint(c, d) {
+                    if !rest.in_stock(q) {
+                        continue;
+                    }
+                    let depth = rest.surface_before(q, i) - (z + cutter.lift_at(rho));
+                    // A NaN depth convicts (fail closed).
+                    if depth.partial_cmp(&FEED_LINK_FILM).is_none_or(|o| o.is_gt()) && worst.is_none_or(|w| depth.is_nan() || depth > w) {
+                        worst = Some(depth);
+                    }
                 }
             }
         }
+        // `Warning` is persisted: `mm` must be finite for JSON. A refused
+        // or NaN case reports the stock top over the move's lowest Z.
+        let fallback = (cx.stock_top_z - m.from.z.min(m.to.z)).max(0.0);
+        let fallback = if fallback.is_finite() { fallback } else { 0.0 };
+        if refused {
+            worst = Some(f64::NAN);
+        }
         if let Some(mm) = worst {
+            let mm = if mm.is_finite() { mm } else { fallback };
             warns.push(Warning::FeedLinkInStock { at: i, mm });
         }
     }
