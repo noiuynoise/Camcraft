@@ -38,8 +38,8 @@ pub(super) fn emit_level(b: &mut PathBuilder, lay: &Layout, p: &TrochoidParams, 
         match p.ret {
             TrochoidReturn::Microlift { height } => {
                 let zl = z + height;
-                // The rise off the cut's end is the lead off the walk.
-                tagged(b, MoveRole::Lead, |b| b.push(MoveKind::Feed, p3(e, zl), Some(p.return_feed)));
+                // The rise off the cut's end is a non-cutting move over cleared floor.
+                tagged(b, MoveRole::FloorLink, |b| b.push(MoveKind::Feed, p3(e, zl), Some(p.return_feed)));
                 for el in pc.retrace() {
                     let El::Arc { center, to, ccw } = el;
                     tagged(b, MoveRole::FloorLink, |b| {

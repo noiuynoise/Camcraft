@@ -82,7 +82,7 @@ pub(super) fn link_at_depth(
     m: &Motion,
 ) {
     if cen.chord_ok(d, e) && !chord_hits_plan(d, e, passes) {
-        super::move_role::tagged(b, MoveRole::Lead, |b| b.push(MoveKind::Feed, Point3::new(e.x, e.y, z), Some(m.links.approach.lead_feed(m.feed))));
+        super::move_role::tagged(b, MoveRole::Cut, |b| b.push(MoveKind::Feed, Point3::new(e.x, e.y, z), Some(m.links.approach.lead_feed(m.feed))));
     } else {
         // A second dive into solid refuses a tool that is not
         // centre-cutting, by the one plunge law.

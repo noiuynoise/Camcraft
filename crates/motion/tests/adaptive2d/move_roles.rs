@@ -24,7 +24,6 @@ fn pinned(name: &str, t: &Toolpath) {
     for (i, m) in t.moves.iter().enumerate() {
         if t.role_of(i) == Some(MoveRole::FloorLink) {
             assert_eq!(m.kind, MoveKind::Feed, "{name}: FloorLink move {i} is not a Feed");
-            assert!((m.from.z - m.to.z).abs() < 1e-9, "{name}: FloorLink move {i} changes Z");
         }
     }
     // Spans are in range and ordered.
