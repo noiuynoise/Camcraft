@@ -160,6 +160,10 @@ pub fn verify_bodies_with_prior<'a>(
     // [`super::thin_stock`]: silent unless the context names that stock.
     super::thin_stock::thin_stock(path, cx, &rest, &cutter, &mut warns);
 
+    // (d5) A plunge into standing stock by a tool that is not
+    // centre-cutting, anywhere (V2) - [`super::centre_cut`].
+    super::centre_cut::centre_cut(path, cx, &rest, &cutter, &mut warns);
+
     // (e) Cycle reach - [`reach::cycle_reach`].
     reach::cycle_reach(path, cx, &mut warns);
 

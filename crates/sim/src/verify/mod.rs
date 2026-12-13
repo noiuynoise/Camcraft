@@ -277,6 +277,7 @@ mod undercut;
 // #3679: the feed plunge depth law (d3).
 mod plunge_depth;
 // #5681: law (d4), descents into thin stock the prism footprint misses.
+mod centre_cut;
 mod thin_stock;
 pub use thin_stock::ThinStock;
 mod upright;
