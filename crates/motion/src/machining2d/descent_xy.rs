@@ -244,7 +244,15 @@ pub(super) fn push_xy(b: &mut PathBuilder, inner: &Descent, x: &XyArc, l: &Lvl, 
     // Every posted descent ends on its pass start - the arc's start; a
     // refused one posts nothing (the op is refused), and no arc follows.
     if at.x == x.start.x && at.y == x.start.y && at.z == z {
-        b.push_arc(MoveKind::Feed, Point3::new(e.x, e.y, z), Some(a.lead_feed(m.feed)), x.center, x.ccw);
+        super::move_role::tagged(b, crate::cl::MoveRole::Lead, |b| {
+            b.push_arc(
+                MoveKind::Feed,
+                Point3::new(e.x, e.y, z),
+                Some(a.lead_feed(m.feed)),
+                x.center,
+                x.ccw,
+            )
+        });
         cuts.extend(x.cuts(l.pass.len()));
     }
     cuts

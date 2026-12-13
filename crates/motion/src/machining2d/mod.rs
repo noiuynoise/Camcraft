@@ -115,6 +115,7 @@ mod level_order;
 mod level_rings;
 mod levels;
 mod microlift;
+mod move_role;
 mod pass_start;
 mod kernel_air;
 mod kernel_region;

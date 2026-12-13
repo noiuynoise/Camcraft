@@ -413,22 +413,20 @@ pub(super) fn walk_one_level(
         let entered = ws.last_cut_z != Some(z);
         let scale = m.links.approach.engagement_scale();
         ws.first = false;
-        if entered && scale < 1.0 && m.arc_radius > 0.0 {
-            let segs = match walk {
-                Some(w) => w.to_vec(),
-                None => vec![Seg::Line(rest.to_vec())],
-            };
-            push_settling(b, &segs, z, m.feed, m.feed * scale, m.arc_radius);
-        } else {
-            match walk {
-                Some(w) => push_segs(b, w, z, m.feed),
-                None => {
-                    for q in rest {
-                        b.push(MoveKind::Feed, Point3::new(q.x, q.y, z), Some(m.feed));
-                    }
+        super::move_role::tagged(b, crate::cl::MoveRole::Cut, |b| {
+            if entered && scale < 1.0 && m.arc_radius > 0.0 {
+                let segs = match walk {
+                    Some(w) => w.to_vec(),
+                    None => vec![Seg::Line(rest.to_vec())],
+                };
+                push_settling(b, &segs, z, m.feed, m.feed * scale, m.arc_radius);
+            } else {
+                match walk {
+                    Some(w) => push_segs(b, w, z, m.feed),
+                    None => super::move_role::feed_line(b, rest, z, m.feed),
                 }
             }
-        }
+        });
         ws.last_cut_z = Some(z);
     }
 }

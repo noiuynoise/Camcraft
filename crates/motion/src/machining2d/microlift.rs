@@ -12,7 +12,7 @@
 //! clearing (Otkur & Lazoglu 2007, Int. J. Mach. Tools Manuf. 47). The
 //! ramp's run is ours.
 
-use crate::cl::{MoveKind, PathBuilder, lattice};
+use crate::cl::{MoveKind, MoveRole, PathBuilder, lattice};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
@@ -111,13 +111,15 @@ fn push_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, fe
         // Up, across and down to the lift (fed to switch height if retract_feed is set, #4719).
         let Some(&(top, hz)) = prof.first() else { return };
         let hop = hop_z.max(z + hz);
-        crate::fed_retract::lift_up(b, hop, ret_lift.0, ret_lift.1);
-        b.push(MoveKind::Rapid, Point3::new(top.x, top.y, hop), None);
-        b.push(MoveKind::Rapid, Point3::new(top.x, top.y, lattice(z + hz)), None);
+        super::move_role::tagged(b, MoveRole::AwayLink, |b| {
+            crate::fed_retract::lift_up(b, hop, ret_lift.0, ret_lift.1)
+        });
+        super::move_role::rapid(b, Point3::new(top.x, top.y, hop));
+        super::move_role::rapid(b, Point3::new(top.x, top.y, lattice(z + hz)));
     }
     for &(p, dz) in prof.iter().skip(1) {
         let zz = if dz > 0.0 { lattice(z + dz) } else { z };
-        b.push(MoveKind::Feed, Point3::new(p.x, p.y, zz), Some(feed));
+        super::move_role::floor_feed(b, Point3::new(p.x, p.y, zz), feed);
     }
 }
 
@@ -158,9 +160,13 @@ fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: 
         && g <= 0.02
     {
         let hop = hop_z.max(z + 0.1);
-        crate::fed_retract::lift_up(b, hop, hz, retract_feed);
-        b.push(MoveKind::Rapid, Point3::new(end.x, end.y, hop), None);
-        b.push(MoveKind::Plunge, Point3::new(end.x, end.y, z), Some(feed));
+        super::move_role::tagged(b, MoveRole::AwayLink, |b| {
+            crate::fed_retract::lift_up(b, hop, hz, retract_feed)
+        });
+        super::move_role::rapid(b, Point3::new(end.x, end.y, hop));
+        super::move_role::tagged(b, super::move_role::DESCENT, |b| {
+            b.push(MoveKind::Plunge, Point3::new(end.x, end.y, z), Some(feed))
+        });
         return;
     }
     let lift = match gap {
@@ -185,9 +191,13 @@ fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: 
         return;
     }
     let hop = hop_z.max(z + lift);
-    crate::fed_retract::lift_up(b, hop, hz, retract_feed);
-    b.push(MoveKind::Rapid, Point3::new(end.x, end.y, hop), None);
-    b.push(MoveKind::Plunge, Point3::new(end.x, end.y, z), Some(feed));
+    super::move_role::tagged(b, MoveRole::AwayLink, |b| {
+        crate::fed_retract::lift_up(b, hop, hz, retract_feed)
+    });
+    super::move_role::rapid(b, Point3::new(end.x, end.y, hop));
+    super::move_role::tagged(b, super::move_role::DESCENT, |b| {
+        b.push(MoveKind::Plunge, Point3::new(end.x, end.y, z), Some(feed))
+    });
 }
 
 #[cfg(test)]

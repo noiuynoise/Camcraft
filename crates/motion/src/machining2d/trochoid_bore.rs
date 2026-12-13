@@ -96,10 +96,14 @@ pub(super) fn bore(b: &mut PathBuilder, lay: &Layout, p: &TrochoidParams, z: f64
     for k in 1..=halves {
         let zz = from - (from - z) * k as f64 / halves as f64;
         let to = if k % 2 == 1 { far } else { near };
-        b.push_arc(MoveKind::Feed, p3(to, zz), Some(p.plunge_feed), lay.c0, ccw);
+        super::move_role::tagged(b, super::move_role::DESCENT, |b| {
+            b.push_arc(MoveKind::Feed, p3(to, zz), Some(p.plunge_feed), lay.c0, ccw)
+        });
     }
-    b.push_arc(MoveKind::Feed, p3(far, z), Some(p.feed), lay.c0, ccw);
-    b.push_arc(MoveKind::Feed, p3(near, z), Some(p.feed), lay.c0, ccw);
+    super::move_role::tagged(b, crate::cl::MoveRole::Cut, |b| {
+        b.push_arc(MoveKind::Feed, p3(far, z), Some(p.feed), lay.c0, ccw);
+        b.push_arc(MoveKind::Feed, p3(near, z), Some(p.feed), lay.c0, ccw);
+    });
     if !narrowed {
         return Ok(());
     }
@@ -118,12 +122,28 @@ pub(super) fn bore(b: &mut PathBuilder, lay: &Layout, p: &TrochoidParams, z: f64
     let n = n + n % 2;
     let d = (lay.b - h) / n as f64;
     let mut v = -(h + d);
-    b.push(MoveKind::Feed, p3(axis(lay, v), z), Some(p.feed));
+    super::move_role::tagged(b, crate::cl::MoveRole::Cut, |b| {
+        b.push(MoveKind::Feed, p3(axis(lay, v), z), Some(p.feed))
+    });
     for k in 1..n {
-        let next = if k + 1 == n { lay.b } else { h + (k + 1) as f64 * d } * -v.signum();
-        b.push_arc(MoveKind::Feed, p3(axis(lay, next), z), Some(p.feed), axis(lay, 0.5 * (v + next)), ccw);
+        let next = if k + 1 == n {
+            lay.b
+        } else {
+            h + (k + 1) as f64 * d
+        } * -v.signum();
+        super::move_role::tagged(b, crate::cl::MoveRole::Cut, |b| {
+            b.push_arc(
+                MoveKind::Feed,
+                p3(axis(lay, next), z),
+                Some(p.feed),
+                axis(lay, 0.5 * (v + next)),
+                ccw,
+            )
+        });
         v = next;
     }
-    b.push_arc(MoveKind::Feed, p3(lay.entry, z), Some(p.feed), lay.c0, ccw);
+    super::move_role::tagged(b, crate::cl::MoveRole::Cut, |b| {
+        b.push_arc(MoveKind::Feed, p3(lay.entry, z), Some(p.feed), lay.c0, ccw)
+    });
     Ok(())
 }

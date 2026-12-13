@@ -158,7 +158,7 @@ pub(super) fn emit_pocket_passes(
                 Some(&Cert::Region(links_center)),
             )
         };
-        crate::fed_retract::lift_approach(b, p.clearance_z, last_mat_top, motion.hop_z, &p.links.approach);
+        super::move_role::away_lift(b, p.clearance_z, last_mat_top, motion.hop_z, &p.links.approach);
     };
     // #2240: enforce the crossing law on every arc-fitted pocket pass,
     // including Offset rings (used directly or as Adaptive's fallback) and
