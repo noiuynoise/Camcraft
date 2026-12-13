@@ -54,11 +54,9 @@ fn floor_links(t: &Toolpath) -> usize {
 }
 
 #[test]
-fn only_the_adaptive_plan_claims_a_keep_down_link_runs_over_cleared_floor() {
+fn a_classic_pockets_keep_down_link_is_not_a_floor_link() {
     let links = Links { level: Link::KeepDown, pass: Link::KeepDown, ..Links::PLANAR };
     let keep = |strategy| PocketParams { strategy, links, ..two_levels() };
-    let Ok(adaptive) = pocket(&face(), &keep(PocketStrategy::Adaptive)) else { panic!("adaptive refused") };
-    assert!(floor_links(&adaptive) > 0, "the Adaptive plan states FloorLink spans");
     // A classic pocket's keep-down link is a move meant to cut: a Cut, never a FloorLink.
     let Ok(classic) = pocket(&face(), &keep(PocketStrategy::Zigzag)) else { panic!("zigzag refused") };
     assert_eq!(floor_links(&classic), 0, "a classic keep-down link is not a FloorLink");

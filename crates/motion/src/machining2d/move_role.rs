@@ -68,3 +68,22 @@ pub(super) fn away_lift(
         crate::fed_retract::lift_approach(b, target_z, mat_top, hop_z, a)
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::machining2d::levels::Motion;
+
+    /// Only the Adaptive plan claims a keep-down link runs over cleared floor.
+    #[test]
+    fn only_the_adaptive_plan_states_a_floor_link() {
+        let role_of = |floor: bool| {
+            let m = Motion::new(10.0, None, 800.0, 300.0).with_floor_links(floor);
+            let mut b = PathBuilder::new(Point3::new(0.0, 0.0, -1.0));
+            link_feed(&mut b, Point3::new(5.0, 0.0, -1.0), &m);
+            b.finish().role_of(0)
+        };
+        assert_eq!(role_of(true), Some(MoveRole::FloorLink));
+        assert_eq!(role_of(false), Some(MoveRole::Cut));
+    }
+}
