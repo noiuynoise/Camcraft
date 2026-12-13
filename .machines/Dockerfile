@@ -14,6 +14,11 @@ RUN apt-get update \
       xvfb xauth mesa-vulkan-drivers libgl1-mesa-dri \
  && rm -rf /var/lib/apt/lists/*
 
+# Python plot tools of tools/zone-plots (matplotlib renders, shapely scans).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends python3-matplotlib python3-shapely \
+ && rm -rf /var/lib/apt/lists/*
+
 # GitHub CLI (the swarm skills drive issues and PRs through gh).
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       -o /usr/share/keyrings/githubcli-archive-keyring.gpg \

@@ -18,9 +18,13 @@ time; J, K, O take minutes to refuse and R, Rt about 20 minutes, debug build):
 tools/zone-plots/run.sh /tmp/zone-plots
 ```
 
-It writes `sheet1.png` .. `sheet6.png` and `sheet.json` there. Set
+It writes `sheet1.png` .. `sheet6.png`, the zoom crops, `sheet.json`,
+`scan.txt`, `times.txt` and `parts/<id>.{json,log}` there. Set
 `CARGO_TARGET_DIR` for a private target, `ONLY="E5t Q5t"` for some
-fixtures, `PY=...` for the python.
+fixtures, `JOBS=8` for the parallel processes, `PROFILE=release` for a
+release test binary (much faster for J, K, O, R, Rt), `TIMEOUT=<s>` to kill
+a fixture after that many seconds (drawn "did not finish"), `PY=...` for the
+python.
 
 By hand: `SHEET_ONLY=E5t SHEET_JSON=/tmp/x/E5t.json cargo test -p
 camcraft-motion --lib dump_sheet_plans -- --ignored`, then `merge.py
