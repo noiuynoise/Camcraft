@@ -31,6 +31,10 @@ retagged without a path change.
 
 **Findings:** lead into material (bore exit to pass start): gouge judged by laws (b)/(b2) like any feed; engagement not verified (A3 measures posted Spiral engagement later; until then unverified).
 
+The horizontal arc entry (`descent_xy.rs` `push_xy`) descends inside the pocket, then arcs through material onto the first pass: a Cut, not a Lead.
+
+**Findings:** horizontal arc entry: gouge judged by (b)/(b2); engagement unverified until A3.
+
 ## Keep-down links: FloorLink only for the Adaptive plan
 
 A FloorLink claims "runs over floor already cleared"; only the Adaptive
