@@ -1,0 +1,37 @@
+#!/bin/sh
+# RUSTC_WRAPPER for the CamCraft machines: run every rustc call through sccache.
+# Each worktree has its own target dir, so that worktrees do not share Fresh state.
+# sccache keys every compile on the absolute paths in its arguments (--out-dir, -L,
+# --extern), so without this wrapper no worktree ever hits the cache of another one.
+# Here the checkout root is taken from --out-dir (everything before the first
+# "/target/"), and sccache (>= 0.21) is told to strip it from the key with
+# SCCACHE_BASEDIRS for this one compile.
+# CARGO_MANIFEST_DIR and CARGO_MANIFEST_PATH stay in the key verbatim, so a crate
+# that bakes env!("CARGO_MANIFEST_DIR") into its output (test fixture paths) never
+# gets another worktree's path. Release packaging clears RUSTC_WRAPPER itself
+# (xtask, #935), so the shipped binary never goes through the cache.
+# Opt out per command with RUSTC_WRAPPER= (empty) or CAMCRAFT_NO_SCCACHE=1.
+
+# $1 is rustc itself (cargo's wrapper protocol); the rest are its arguments.
+if [ "${CAMCRAFT_NO_SCCACHE:-}" = "1" ] || ! command -v sccache >/dev/null 2>&1; then
+    exec "$@"
+fi
+
+if [ -z "${SCCACHE_BASEDIRS+set}" ]; then
+    prev=""
+    out=""
+    for a in "$@"; do
+        if [ "$prev" = "--out-dir" ]; then out="$a"; fi
+        case "$a" in --out-dir=*) out="${a#--out-dir=}" ;; esac
+        prev="$a"
+    done
+    case "$out" in
+        /*/target/*)
+            SCCACHE_BASEDIRS="${out%%/target/*}"
+            export SCCACHE_BASEDIRS
+            ;;
+    esac
+fi
+: "${SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS:=CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH}"
+export SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS
+exec sccache "$@"
