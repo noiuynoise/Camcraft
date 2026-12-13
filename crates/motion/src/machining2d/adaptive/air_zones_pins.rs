@@ -71,7 +71,7 @@ fn j_two_islands_6_mm_gap() {
 }
 
 #[test]
-#[ignore = "bug 5 class: refused, cannot reach trochoidal zone 2 from cleared space"]
+#[ignore = "refused: cannot reach trochoidal zone 2 from cleared space (cause not traced)"]
 fn k_two_islands_14_mm_gap() {
     good("K");
 }
@@ -96,7 +96,7 @@ fn n_d_ended_bar_72_gon_loopdiag() {
 }
 
 #[test]
-#[ignore = "bug 2: plans, but runs no floor link reaches leave 9% standing"]
+#[ignore = "bug 2: plans, but 5 runs no floor link reaches leave 9% standing"]
 fn o_round_boss_96_gon_off_centre() {
     good("O");
 }

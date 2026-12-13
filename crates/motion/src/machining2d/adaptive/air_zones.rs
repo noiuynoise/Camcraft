@@ -26,7 +26,7 @@ const ROUTE_MARGIN_CELLS: f64 = 2.0;
 /// links find no route pass after pass (a band cut from its open ends
 /// under Outside) ran for hours. The fixtures' most is 160 (the neighbour
 /// past the stock: 19 links landed, the plan made).
-/// On the plot sheet (bug 3) the most in a plan made is 71 (I).
+/// On the plot sheet (bug 3) the most in a plan made is 75 (M).
 pub(super) const ROUTE_MISSES_MAX: usize = 256;
 
 /// From [`ROUTE_MISSES_EARLY`] misses on, a plan whose misses reach this
