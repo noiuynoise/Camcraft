@@ -20,6 +20,9 @@ pub(crate) const WINDOW_PER_R: f64 = 5.0;
 const ARC_MARGIN: f64 = 0.006;
 /// A piece of the remove smaller than this (mm^2) is no zone.
 const MIN_ZONE: f64 = 1.0;
+/// A material loop or lobe of a boolean smaller than this (mm^2) is
+/// sliver noise (#2766, #6102): far below `MIN_ZONE` and a neck's 2 r^2.
+const SLIVER: f64 = 1e-4;
 
 /// The level's regions and zones.
 #[derive(Clone, Debug)]
@@ -55,7 +58,10 @@ fn rect(lo: Point2, hi: Point2) -> Result<Region, ZoneError> {
 }
 
 /// The connected pieces of `reg`: each outer loop with the holes inside it.
+/// A sliver lobe pinched into an outer loop is cut off first (#6102); a
+/// loop that still crosses itself is refused.
 pub fn pieces(reg: &Region) -> Result<Vec<Region>, ZoneError> {
+    let reg = reg.without_pinched_slivers(SLIVER)?;
     let (outers, holes): (Vec<&Loop>, Vec<&Loop>) = reg.loops().iter().partition(|l| l.area() > 0.0);
     let mut out = Vec::with_capacity(outers.len());
     for o in outers {
@@ -87,7 +93,9 @@ impl Map {
         let k = (0.5 * ask.min_cut - r).max(0.0);
         let wide = if k > 0.0 { legal.offset(-k)?.offset(k)? } else { legal.clone() };
         let spiral_all = reach.intersect(&wide.offset(r)?)?;
-        let rest = reach.difference(&spiral_all)?;
+        // The two follow a curved wall with differently rounded arc
+        // polygons: their difference is mostly material slivers (#6102).
+        let rest = reach.difference(&spiral_all)?.without_outer_slivers(SLIVER)?;
         let mut troch = Vec::new();
         for p in pieces(&rest)? {
             // A neck has its own centre lane: the tool passes through it.

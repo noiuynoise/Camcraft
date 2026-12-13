@@ -135,9 +135,9 @@ fn minus_standing(
     if standing.area().abs() < ISLAND_AREA_MIN {
         return Ok(None);
     }
-    // #2766: the two tessellations of a shared wall leave loops of about
-    // 1e-8 mm2 in the difference. They are noise by the same measure.
-    Ok(Some(enclosed.difference(&standing)?.without_slivers(ISLAND_AREA_MIN)))
+    // #2766, #6102: the two tessellations of a shared wall leave loops, and lobes
+    // pinched into a loop, of about 1e-8 mm2 in the difference: noise by the same measure.
+    Ok(Some(enclosed.difference(&standing)?.without_slivers(ISLAND_AREA_MIN).without_pinched_slivers(ISLAND_AREA_MIN)?))
 }
 
 /// The pocket family on a WHOLE PART source (issue #12): the part is

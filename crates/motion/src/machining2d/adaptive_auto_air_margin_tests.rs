@@ -213,3 +213,41 @@ fn only_a_piece_no_cutter_reaches_is_named_left_uncut() {
         assert!(crate::machining2d::left_uncut_pieces(&t.notes).is_empty(), "{tag}: {:?}", t.notes);
     }
 }
+
+/// A bar standing in a stock, its -X end a tessellated half round (a
+/// 72-gon of R 7.5 united with a rectangle): the zone map's `rest`
+/// (`reach` less the spiral reach) holds nm lobes pinched into a loop
+/// on the curved wall. Before the lobe pass that loop read as one that
+/// crosses itself, and the zone plan fell back (#6102).
+fn d_bar() -> (Region, Region) {
+    let pts = (0..72)
+        .map(|k| {
+            let a = f64::from(k) * std::f64::consts::TAU / 72.0;
+            crate::geo2d::Point2::new(35.0 + 7.5 * a.cos(), 30.0 + 7.5 * a.sin())
+        })
+        .collect();
+    let stock = rect(0.0, 0.0, 100.0, 60.0);
+    let Ok(ngon) = crate::geo2d::Loop::new(pts).and_then(|l| Region::new(vec![l])) else { panic!("72-gon") };
+    let Ok(area) = ngon.union(&rect(35.0, 22.5, 80.0, 37.5)).and_then(|keep| stock.difference(&keep)) else { panic!("area") };
+    (area, stock)
+}
+
+/// The D bar plans from the air under Outside and Auto, leaves none of
+/// the reachable stock, and no note names a loop that crosses itself.
+#[test]
+fn a_tessellated_round_end_plans_from_the_air_with_no_crossing_loop() {
+    let (area, stock) = d_bar();
+    for start in [PassStart::Outside, PassStart::Auto] {
+        let (side, air) = match start {
+            PassStart::Auto => (side(PassStart::Auto), Some(&stock)),
+            _ => (StartSide { start, stock: Some(stock.clone()), around_part: false }, None),
+        };
+        let (t, from_air) = match adaptive_op_spiral(&area, &params(), &[], &CornerRelief::default(), &side, air) {
+            Ok(planned) => planned,
+            Err(e) => panic!("{start:?}: {e}"),
+        };
+        assert!(t.notes.iter().all(|n| !n.contains("crosses itself")), "{start:?}: {:?}", t.notes);
+        assert!(from_air, "{start:?}: a zone plan from the air, notes {:?}", t.notes);
+        assert!(t.notes.iter().any(|n| n.contains("leaves 0.00% of the reachable stock")), "{start:?}: {:?}", t.notes);
+    }
+}

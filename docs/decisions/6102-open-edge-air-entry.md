@@ -172,9 +172,26 @@ commits.
   it (R 5), not a G2 at R. It is gouge-clean. `whole_model_pocket` pins the
   default Auto path as gouge-clean, and pins its chord-conviction law on
   Inside (the ring plan's G2).
-- The shelf face with "bottom of selection" and no stock area extra is
-  refused as "loop crosses itself" (the region carries two zero-area
-  loops). Not caused by this work; left for its own issue.
+- The shelf face with "bottom of selection" and no stock area extra was
+  refused as "loop crosses itself". Fixed by item 12.
+
+**12. Sliver lobes pinched into a loop are cut off.**
+- Chosen: `Region::without_pinched_slivers(min)` (`geo2d/slivers.rs`). It
+  splits a CCW loop that crosses itself by the even-odd rule, drops its CCW
+  lobes under `min`, and repeats (16 rounds at most) until the loop is
+  simple. It keeps the result only if each loop ends as one simple CCW loop
+  and the region stands nowhere past the original; else it returns the
+  region as it is, so the refusal stands. It runs after `without_slivers`
+  in `minus_standing` (the shelf, no extra) and at the top of the zone
+  map's `pieces()`. The zone map's `rest` also drops its CCW loops under
+  1e-4 mm2 (`without_outer_slivers`), far below the 2r2 neck and 1 mm2
+  zone gates that come next.
+- Why: a boolean of two regions that follow one curved, tessellated wall
+  leaves nm needles. Re-read alone through `Region::new`, such a loop
+  splits and is refused. The #2766 law dropped whole loops only.
+- Dropped: loosening the check in `Region::new` (it would accept a real
+  crossing); `without_slivers` at `rest` (it also drops tiny holes, which
+  grows the region).
 
 **Not verified:** fixtures and clamps; a part that reaches out of the stock
 (#4241) beyond the pins; the stock simulation of the post; "Do not touch"

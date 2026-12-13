@@ -307,6 +307,8 @@ mod rest_op_tests;
 mod predrilled_entry_tests;
 #[cfg(test)]
 mod authored_law_tests;
+#[cfg(test)]
+mod area_sliver_tests;
 mod rotary_law;
 mod rotary_window;
 pub(crate) mod spindle_law;
