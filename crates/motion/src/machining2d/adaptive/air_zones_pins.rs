@@ -65,13 +65,13 @@ fn i_t_part_from_the_plus_y_stock_edge() {
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
+#[ignore = "bug 2: plans, but 5 runs no floor link reaches leave 11% standing"]
 fn j_two_islands_6_mm_gap() {
     good("J");
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
+#[ignore = "bug 5 class: refused, cannot reach trochoidal zone 2 from cleared space"]
 fn k_two_islands_14_mm_gap() {
     good("K");
 }
@@ -96,7 +96,7 @@ fn n_d_ended_bar_72_gon_loopdiag() {
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
+#[ignore = "bug 2: plans, but runs no floor link reaches leave 9% standing"]
 fn o_round_boss_96_gon_off_centre() {
     good("O");
 }
@@ -114,7 +114,6 @@ fn q_long_14_wide_channel_open_at_both_ends() {
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
 fn r_40_wide_slot_open_at_plus_y_and_minus_y() {
     good("R");
 }
@@ -178,13 +177,13 @@ fn mt_ring_trochoidal() {
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
+#[ignore = "bug 1: plans clean, but its lane loop 0 lies outside the stock"]
 fn rt_slot_trochoidal() {
     good("Rt");
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
+#[ignore = "bug 2: plans, but 5 runs no floor link reaches leave 11% standing"]
 fn jt_two_islands_trochoidal() {
     good("Jt");
 }

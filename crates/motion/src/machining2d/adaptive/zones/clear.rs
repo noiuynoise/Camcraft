@@ -6,7 +6,9 @@
 //! and it is tried again; where no depth holds, the tool centre is held
 //! off the spot (the corner crumb is left, never overloaded). Closed
 //! rings morph into one spiral; every other pass is reached by a floor
-//! link. Offset pocketing from the in-process stock (Held 1991; Stori &
+//! link. A pass keeps to the tool's front: a stretch the tool reaches
+//! only round standing material or out of the legal centres stands for a
+//! later pass. Offset pocketing from the in-process stock (Held 1991; Stori &
 //! Wright 2000), the opening of Serra 1982; our own design.
 
 use crate::geo2d::{Point2, Region, RingClip};
@@ -41,6 +43,8 @@ const PAD: f64 = 0.5;
 const SNAP: f64 = 0.02;
 /// The longest segment of a pass (mm).
 const SEG: f64 = 1.0;
+/// A straight running this far (mm) over standing material crosses it.
+const OVER_STANDING: f64 = 0.01;
 /// Caps: passes a zone, spots held off a zone (never hang).
 const MAX_PASSES: usize = 400;
 const MAX_HOLDS: usize = 120;
@@ -264,6 +268,19 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         Ok(None)
     }
 
+    /// Is the stretch starting at `p` on another front than the tool at
+    /// `h`: the straight between them leaves the legal centres or runs
+    /// over standing material? Its floor link would be routed round
+    /// (bug 3, #6102).
+    fn far(&self, h: Point2, p: Point2) -> Result<bool, ZoneError> {
+        let chord = [h, p];
+        if !entry::within(&self.map.legal, &chord)? {
+            return Ok(true);
+        }
+        let over = self.standing.clip_polyline(&chord, true)?;
+        Ok(over.iter().any(|s| length(s) > OVER_STANDING))
+    }
+
     /// Walk the stretches on a clone of the stock, nearest first.
     fn trial(&self, sts: &[Stretch]) -> Result<Trial, ZoneError> {
         let mut fork = self.stock.clone();
@@ -283,7 +300,25 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                     None => nearest_on(&self.room, p0).map_or(f64::INFINITY, |q| dist(q, p0)),
                 }
             };
-            let k = (0..todo.len()).min_by(|&a, &b| key(todo[a]).total_cmp(&key(todo[b]))).unwrap_or(0);
+            // A stretch on another front than the tool (`far`) is taken
+            // only as a pass's first walk, when no stretch near the tool
+            // is left; else it stands for a later pass (bug 3, #6102).
+            let mut near_ks = Vec::with_capacity(todo.len());
+            for (k, &i) in todo.iter().enumerate() {
+                let far = match here {
+                    Some(h) if sts[i].ring.is_none() => self.far(h, sts[i].pts[0])?,
+                    _ => false,
+                };
+                if !far {
+                    near_ks.push(k);
+                }
+            }
+            let pick = |ks: &mut dyn Iterator<Item = usize>| ks.min_by(|&a, &b| key(todo[a]).total_cmp(&key(todo[b])));
+            let k = match pick(&mut near_ks.iter().copied()) {
+                Some(k) => k,
+                None if t.walks.is_empty() => pick(&mut (0..todo.len())).unwrap_or(0),
+                None => break,
+            };
             let i = todo.remove(k);
             let Some((mut pts, on)) = self.walk_of(&sts[i], here, prev, near.as_ref())? else { continue };
             if self.spot.is_none() && t.entry.is_none() {
