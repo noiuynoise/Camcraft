@@ -91,6 +91,14 @@ impl Region {
 
     /// `candidate` where it stands nowhere past `self` (by more than
     /// [`GROW_TOL`]) and has no more counterclockwise loops; else `self`.
+    ///
+    /// The growth is measured with `Region::difference` (non-zero fill),
+    /// while the lobe split reads even-odd like `Region::new`. On a pinched
+    /// loop the two rules can disagree about a clockwise needle lobe, so
+    /// this guard may under-report growth there. That is acceptable: every
+    /// candidate is an even-odd sub-piece of `self` (loops dropped, never
+    /// added or moved), so it cannot stand outside `self` under either
+    /// rule. This check is a second guard, not the safety argument.
     fn shrunk_or_self(&self, candidate: Region) -> Result<Region, GeoError> {
         let grown = candidate.difference(self)?.loops.iter().map(|l| l.area().abs()).sum::<f64>();
         let outers = |r: &Region| r.loops.iter().filter(|l| l.is_ccw()).count();

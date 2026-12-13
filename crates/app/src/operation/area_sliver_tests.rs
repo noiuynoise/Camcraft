@@ -6,8 +6,9 @@
 //! reads alone (no loop crosses itself) and the region is the shelf less
 //! the bar's footprint. A guard of the path, not a red case: this mesh
 //! does not pinch the shelf outline the way the user's part did, so it
-//! held before the lobe pass too (the lobe pass itself is pinned in
-//! `geo2d::slivers`). Ours; no vendor material consulted.
+//! holds without the lobe pass (`Region::without_pinched_slivers`, pinned
+//! in `geo2d::slivers` and held out of `minus_standing` until a synthetic
+//! shelf pinches). Ours; no vendor material consulted.
 
 use super::area::pocket_region_on_part;
 use super::*;

@@ -58,10 +58,11 @@ fn rect(lo: Point2, hi: Point2) -> Result<Region, ZoneError> {
 }
 
 /// The connected pieces of `reg`: each outer loop with the holes inside it.
-/// A sliver lobe pinched into an outer loop is cut off first (#6102); a
-/// loop that still crosses itself is refused.
+/// A loop that crosses itself is refused. (The lobe pass
+/// `Region::without_pinched_slivers` is held out of here until a synthetic
+/// boolean needs it: N is fixed by the outer-sliver drop on `rest` in
+/// [`Map::new`], #6102.)
 pub fn pieces(reg: &Region) -> Result<Vec<Region>, ZoneError> {
-    let reg = reg.without_pinched_slivers(SLIVER)?;
     let (outers, holes): (Vec<&Loop>, Vec<&Loop>) = reg.loops().iter().partition(|l| l.area() > 0.0);
     let mut out = Vec::with_capacity(outers.len());
     for o in outers {

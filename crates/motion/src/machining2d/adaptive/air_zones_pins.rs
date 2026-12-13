@@ -88,8 +88,9 @@ fn m_ring_4_mm_at_plus_x() {
     good("M");
 }
 
+/// Bug 4, "loop crosses itself": fixed by the outer-sliver drop on the
+/// zone map's `rest` (#6102).
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
 fn n_d_ended_bar_72_gon_loopdiag() {
     good("N");
 }
