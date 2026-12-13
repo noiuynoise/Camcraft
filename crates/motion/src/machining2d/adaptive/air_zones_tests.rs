@@ -4,7 +4,7 @@
 
 use super::air_zones::AirZones;
 use super::lift_link::legs;
-use super::zones::Ask;
+use super::zones::{Ask, Loops};
 use super::{air_zones, boundary_dist, first_crossing};
 use crate::machining2d::pocket_hsm::{HSM_REST_MAX, over_budget};
 use crate::machining2d::pocket_hsm::PLAN_TOL as PLAN_TOL_ZONES;
@@ -62,6 +62,46 @@ fn outside(reg: &Region, pts: &[Point2]) -> f64 {
     out.iter().map(|s| s.windows(2).map(|p| (p[1].x - p[0].x).hypot(p[1].y - p[0].y)).sum::<f64>()).sum()
 }
 
+/// The 2D safety checks on any plan of `stock`: no crossing, every walk in
+/// the legal centres and out of the keep (a tool radius off it), every link
+/// leg in the legal centres, the descent in the air clear of the stock.
+/// The first failure, or `None`.
+pub(super) fn unsafe_plan(stock: &Region, z: &AirZones, a: &Ask) -> Option<String> {
+    if first_crossing(&z.walks).is_some() {
+        return Some(format!("a crossing: {:?}", first_crossing(&z.walks)));
+    }
+    for w in &z.walks {
+        if outside(&z.map.legal, w) > 1e-6 {
+            return Some("a walk leaves the legal centres".into());
+        }
+        for &p in w {
+            if z.map.keep.contains(p) || boundary_dist(&z.map.keep, p) < R - 1e-3 {
+                return Some(format!("a walk in the keep at {p:?}"));
+            }
+        }
+    }
+    for (k, j) in z.joins.iter().enumerate() {
+        let (Some(ret), Some(&from)) = (j, k.checked_sub(1).and_then(|i| z.walks.get(i)).and_then(|w| w.last())) else { continue };
+        for (p, q, _, _) in legs(from, ret) {
+            if outside(&z.map.legal, &[p, q]) > 1e-6 {
+                return Some(format!("a link leg leaves the legal centres at {p:?}"));
+            }
+        }
+    }
+    let s = z.spot;
+    if stock.contains(s) || boundary_dist(stock, s) < R + a.helix_r + a.gap {
+        return Some(format!("the descent at {s:?} is not in the air"));
+    }
+    None
+}
+
+/// [`unsafe_plan`], as a panic naming `name`.
+pub(super) fn safe(name: &str, stock: &Region, z: &AirZones, a: &Ask) {
+    if let Some(why) = unsafe_plan(stock, z, a) {
+        panic!("{name}: {why}");
+    }
+}
+
 /// The zone plan of fixture `tag` (its first letter), held to the
 /// pocket's gates and the keep law: every walk and every link leg in the
 /// legal centres (out of the keep grown by the tool), the descent in the
@@ -88,24 +128,11 @@ fn gated_at(tag: &str, load: f64) -> AirZones {
     };
     assert!(z.worst.0 <= a.limit, "{name}: load {:.3} at {:?}", z.worst.0, z.worst.1);
     assert!(z.rest <= HSM_REST_MAX, "{name}: rest {:.4}", z.rest);
-    assert_eq!(first_crossing(&z.walks), None, "{name}: a crossing");
+    safe(name, &stock, &z, &a);
     assert_eq!(over_budget(&z.travel, 1), None, "{name}: {:?}", z.travel);
     assert_eq!(z.hops(), 0, "{name}: hops");
     assert!(!z.notes.iter().any(|n| n.contains("left standing")), "{name}: {:?}", z.notes);
-    for w in &z.walks {
-        assert!(outside(&z.map.legal, w) <= 1e-6, "{name}: a walk leaves the legal centres");
-        for &p in w {
-            assert!(!z.map.keep.contains(p) && boundary_dist(&z.map.keep, p) >= R - 1e-3, "{name}: a walk in the keep at {p:?}");
-        }
-    }
-    for (k, j) in z.joins.iter().enumerate() {
-        let (Some(ret), Some(&from)) = (j, k.checked_sub(1).and_then(|i| z.walks[i].last())) else { continue };
-        for (p, q, _, _) in legs(from, ret) {
-            assert!(outside(&z.map.legal, &[p, q]) <= 1e-6, "{name}: a link leg leaves the legal centres at {p:?}");
-        }
-    }
     let s = z.spot;
-    assert!(!stock.contains(s) && boundary_dist(&stock, s) >= R + a.helix_r + a.gap, "{name}: the descent at {s:?} is not in the air");
     assert_eq!(z.walks.first().and_then(|w| w.first()).copied(), Some(Point2::new(s.x - a.helix_r, s.y)), "{name}: the first walk leaves the helix");
     z
 }
@@ -240,6 +267,27 @@ fn readings() {
                 (z.travel.air + z.travel.lift) / z.travel.cut.max(1e-9), z.air_share(), z.hops(), z.walks.len(), super::guard::crossing_pairs(&z.walks).len(), first_crossing(&z.walks), off_legal(&z), t.elapsed().as_secs_f64(), z.notes
             ),
             Err(e) => println!("{name}: refused: {e} [{:.1}s]", t.elapsed().as_secs_f64()),
+        }
+    }
+}
+
+/// The 2D safety law on every sheet fixture that plans (A-U and the 5 and
+/// t variants): a planned one must be [`safe`]; a refused one is visible,
+/// so it passes here. Skipped by name: the slow router-cap fixtures J, K,
+/// O, R, Rt, Jt (they refuse; their ignored pins cover them), and the
+/// fixtures that take over about 60 s in debug: H, I, L, M, S, U, Pt, Mt,
+/// Qt, Q5t. Covered: A-G, N, P, Q, T, E5, H5, P5, Et, E5t, P5t.
+#[test]
+fn every_planned_sheet_fixture_is_safe() {
+    const SLOW: [&str; 16] = ["J", "K", "O", "R", "Rt", "Jt", "H", "I", "L", "M", "S", "U", "Pt", "Mt", "Qt", "Q5t"];
+    use super::air_zones_fixtures::sheet_fixtures;
+    for f in sheet_fixtures() {
+        if SLOW.contains(&f.id.as_str()) {
+            continue;
+        }
+        let a = Ask { loops: f.troch().then_some(Loops { width: None }), ..ask_at(f.load) };
+        if let Ok(z) = air_zones(&f.area, &f.stock, &a) {
+            safe(&f.id, &f.stock, &z, &a);
         }
     }
 }

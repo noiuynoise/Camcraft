@@ -7,7 +7,7 @@ use crate::geo2d::{Point2, Region};
 
 use super::clear::Shop;
 use super::path::length;
-use super::{Ask, FloorRouter, LoadOracle, Map, Plan, ZoneError, entry, refuse};
+use super::{Ask, FloorRouter, LoadOracle, Map, Plan, WalkKind, ZoneError, entry, refuse};
 
 /// A zone with less open side than this many tool radii is not entered
 /// from it (the prototype's 0.6 of a diameter).
@@ -55,6 +55,7 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
         return refuse("has no room for a descent in the air outside the stock");
     }
     let zones = map.zones();
+    let mut kinds: Vec<WalkKind> = Vec::new();
     let (mut todo, mut n) = ((0..zones.len()).collect::<Vec<_>>(), 0usize);
     while !todo.is_empty() {
         let cleared = map.air.union(&map.reach.difference(&shop.standing)?)?.offset(0.05)?;
@@ -79,12 +80,14 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
             return refuse(format!("cannot reach {label} from cleared space ({open:.1} mm of its side open)"));
         }
         shop.lanes(zones[i].1, troch, &label)?;
+        kinds.resize(shop.walks.len(), WalkKind::Lane);
         shop.clear(zones[i].1, &label)?;
+        kinds.resize(shop.walks.len(), if troch { WalkKind::Neck } else { WalkKind::Spiral });
     }
     let Some(spot) = shop.spot else { return refuse("cut no pass") };
     if shop.unlinked > 0 {
         shop.notes.push(format!("{} runs no floor link reaches are left standing", shop.unlinked));
     }
     let worst = shop.worst;
-    Ok(Plan { walks: shop.walks, joins: shop.joins, spot, worst, notes: shop.notes })
+    Ok(Plan { walks: shop.walks, joins: shop.joins, spot, worst, notes: shop.notes, kinds })
 }
