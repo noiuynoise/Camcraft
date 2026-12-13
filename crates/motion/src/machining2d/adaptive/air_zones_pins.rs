@@ -5,7 +5,7 @@
 
 use super::air_zones;
 use super::air_zones_fixtures::{sheet_fixtures, walk_kinds};
-use super::air_zones_tests::ask_at;
+use super::air_zones_tests::{ask_at, unsafe_plan};
 use super::zones::{Ask, Loops};
 use crate::machining2d::pocket_hsm::HSM_REST_MAX;
 
@@ -26,7 +26,10 @@ fn flaw(id: &str) -> Option<String> {
     if z.rest > HSM_REST_MAX {
         return Some(format!("rest {:.2}%", z.rest * 100.0));
     }
-    let kinds = walk_kinds(&z.notes, z.walks.len());
+    if let Some(why) = unsafe_plan(&f.stock, &z, &a) {
+        return Some(format!("unsafe: {why}"));
+    }
+    let kinds = walk_kinds(&z);
     let cuts = |k: usize| z.marks.get(k).is_some_and(|m| m.iter().any(|&x| x > super::BITE_LOAD));
     if let Some(k) = (0..z.walks.len()).find(|&k| !cuts(k)) {
         return Some(format!("pass {k} cuts nothing ({} points)", z.walks[k].len()));

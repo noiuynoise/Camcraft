@@ -139,6 +139,15 @@ pub trait FloorRouter<O> {
     }
 }
 
+/// What a walk of a plan is: a spiral zone's pass, a trochoidal zone's
+/// lane loops, or a clearing pass of a trochoidal zone (a neck's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WalkKind {
+    Spiral,
+    Lane,
+    Neck,
+}
+
 /// The plan of one level.
 #[derive(Clone, Debug)]
 pub struct Plan<L> {
@@ -152,4 +161,6 @@ pub struct Plan<L> {
     /// The worst load read, and where.
     pub worst: (f64, Point2),
     pub notes: Vec<String>,
+    /// Per walk: its kind.
+    pub kinds: Vec<WalkKind>,
 }

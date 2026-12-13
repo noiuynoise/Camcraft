@@ -15,7 +15,7 @@ use super::lift_split::Piece;
 use super::lift_swept::Swept;
 use super::air_uncross::Kept;
 use super::raster::Raster;
-use super::zones::{self, Ask, FloorRouter, LoadOracle, Map};
+use super::zones::{self, Ask, FloorRouter, LoadOracle, Map, WalkKind};
 use super::{BITE_LOAD, GRID_PER_D};
 
 /// A routed return's extra clearance off the walls, in grid cells.
@@ -162,6 +162,9 @@ pub(crate) struct AirZones {
     pub walks: Vec<Vec<Point2>>,
     pub joins: Vec<Option<Return>>,
     pub notes: Vec<String>,
+    /// Per walk: its kind (read by the dump and the tests).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub kinds: Vec<WalkKind>,
     /// The descent's centre, in the air.
     pub spot: Point2,
     /// The worst load (ae/D) read walking the plan, and where: the larger
@@ -257,7 +260,7 @@ pub(super) fn air_zones_with(area: &Region, stock: &Region, ask: &Ask, #[cfg(tes
     let rest = if reach > 0.0 { re.ras.standing() as f64 * re.ras.h * re.ras.h / reach } else { 0.0 };
     #[cfg(test)]
     let stocks = [(plan.worst.0, st.ras.standing()), (replayed, re.ras.standing())];
-    Ok(AirZones { walks: plan.walks, joins: plan.joins, notes: plan.notes, spot: plan.spot, worst, rest, travel, #[cfg(test)]
+    Ok(AirZones { walks: plan.walks, joins: plan.joins, notes: plan.notes, kinds: plan.kinds, spot: plan.spot, worst, rest, travel, #[cfg(test)]
         marks, #[cfg(test)]
         stocks, #[cfg(test)]
         left: re.ras.standing_at(), map })

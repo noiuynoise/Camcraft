@@ -219,7 +219,7 @@ fn dump_sheet_plans() {
             }
         };
         let m = &z.map;
-        let kinds = walk_kinds(&z.notes, z.walks.len());
+        let kinds = walk_kinds(&z);
         // A replay stock, as air_zones_with builds it, to read the link legs.
         let r = a.r;
         let dd = 2.0 * r;

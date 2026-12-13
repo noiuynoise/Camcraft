@@ -2,7 +2,9 @@
 //! (#6102): synthetic stocks and areas for the plot sheet and the pins
 //! on it. A-G are the prototype's (`air_zones_tests::fixtures`). Ours.
 
+use super::air_zones::AirZones;
 use super::air_zones_tests::{fixtures, poly, rect};
+use super::zones::WalkKind;
 use crate::geo2d::Region;
 use crate::load::DEFAULT_OPTIMAL_LOAD;
 
@@ -93,28 +95,16 @@ pub(super) fn sheet_fixtures() -> Vec<Fixture> {
     v
 }
 
-/// The kind of each walk of a plan with `notes` and `n` walks, read off
-/// the notes (zone by zone, a trochoidal zone's lane before its clearing
-/// passes; a note's walks are its floor links, the plan's first walk, the
-/// descent's, besides): "spiral", "troch" (a lane) or "neck" (a clearing
-/// pass of a trochoidal zone). All "spiral" where the notes do not account
-/// for exactly `n` walks.
-pub(super) fn walk_kinds(notes: &[String], n: usize) -> Vec<&'static str> {
-    let mut kinds: Vec<&'static str> = Vec::new();
-    for note in notes {
-        let Some((label, rest)) = note.split_once(": ") else { continue };
-        // The number before `tail` (the last word of a count).
-        let count = |s: &str, tail: &str| s.split(tail).next().and_then(|h| h.rsplit([' ', ',']).next()).and_then(|t| t.parse::<usize>().ok());
-        let kind = if rest.starts_with("a trochoidal lane of ") && rest.contains(" loops of radius") {
-            "troch"
-        } else if rest.contains(" passes, ") && !rest.starts_with("a ") {
-            if label.starts_with("trochoidal") { "neck" } else { "spiral" }
-        } else {
-            continue;
-        };
-        let (Some(links), true) = (count(rest, " floor links"), count(rest, " passes, ") != Some(0)) else { continue };
-        let k = links + usize::from(kinds.is_empty());
-        kinds.extend(std::iter::repeat_n(kind, k));
-    }
-    if kinds.len() == n { kinds } else { vec!["spiral"; n] }
+/// The kind of each walk of `z`, as the plot tools name it: "spiral",
+/// "troch" (a trochoidal lane's loops) or "neck" (a clearing pass of a
+/// trochoidal zone). Read off the plan's typed kinds, not its notes.
+pub(super) fn walk_kinds(z: &AirZones) -> Vec<&'static str> {
+    z.kinds
+        .iter()
+        .map(|k| match k {
+            WalkKind::Spiral => "spiral",
+            WalkKind::Lane => "troch",
+            WalkKind::Neck => "neck",
+        })
+        .collect()
 }
