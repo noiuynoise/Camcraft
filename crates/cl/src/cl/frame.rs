@@ -378,7 +378,18 @@ impl TiltedFrame {
                 }
                 b
             }).collect();
-        Toolpath { moves, cycles: local.cycles.clone(), notes, comps, threads: Vec::new(), probes, breaks, plasma: local.plasma.clone() }
+        // Roles ride the flatten: a local span covers every world move its
+        // local moves became; one that became none is dropped.
+        let roles = local
+            .roles
+            .iter()
+            .filter_map(|r| {
+                let first = *starts.get(r.first)?;
+                let end = starts.get(r.last + 1).copied().unwrap_or(moves.len());
+                (end > first).then(|| super::RoleSpan { first, last: end - 1, role: r.role })
+            })
+            .collect();
+        Toolpath { moves, cycles: local.cycles.clone(), notes, comps, roles, threads: Vec::new(), probes, breaks, plasma: local.plasma.clone() }
     }
 
     /// A local planar region (the cut's footprint at local height

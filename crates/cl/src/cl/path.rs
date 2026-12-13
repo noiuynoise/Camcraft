@@ -3,7 +3,6 @@
 
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
-use crate::geometry::units::Unit;
 
 use super::comp::CompSpan;
 use super::edge_break::EdgeBreak;
@@ -13,9 +12,12 @@ use super::touch::ProbeTouch;
 use super::moves::{lattice, Move, MoveKind};
 use super::plane::{z_extrema, ArcPlane};
 use super::cycle::Cycle;
+use super::role::{record, role_in, MoveRole, RoleSpan};
 
 #[path = "path_approach.rs"]
 mod approach;
+#[path = "path_status.rs"]
+mod status;
 use super::pose::{is_vertical, normalize_axis};
 
 /// A generated path: linked moves, plus — for drilling paths only — the
@@ -38,6 +40,9 @@ pub struct Toolpath {
     /// default, and every path before the option. The moves stay the
     /// cutter-centre truth; the spans say what the post writes instead.
     pub comps: Vec<CompSpan>,
+    /// Per-move roles ([`RoleSpan`]): empty = untagged. A role is stated
+    /// by the emitter, never inferred; see [`role_of`](Self::role_of).
+    pub roles: Vec<RoleSpan>,
     /// The threading cycles (issue #34, [`ThreadCycle`]): empty for
     /// every non-threading path. The passes stay the truth; a post
     /// with a threading cycle writes the record in their place.
@@ -64,11 +69,17 @@ impl Toolpath {
             cycles: Vec::new(),
             notes: Vec::new(),
             comps: Vec::new(),
+            roles: Vec::new(),
             threads: Vec::new(),
             probes: Vec::new(),
             breaks: Vec::new(),
             plasma: None,
         }
+    }
+
+    /// The stated role of move `i`; `None` = untagged.
+    pub fn role_of(&self, i: usize) -> Option<MoveRole> {
+        role_in(&self.roles, i)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -127,64 +138,6 @@ impl Toolpath {
             .iter()
             .all(|m| m.rotary.is_none() && m.axis.is_none_or(|a| is_vertical(&a)))
     }
-
-    /// The status line after a successful generate, counted from the
-    /// moves themselves: plunge count with the plunge feed the path
-    /// actually carries, the number of distinct cut levels (feeds at
-    /// that height, whatever lifted the tool there), arc moves, and the
-    /// verify warnings. Nothing a generator merely intended - only what
-    /// the path shows.
-    #[must_use]
-    pub fn status_summary(&self, name: &str, warnings: usize, unit: Unit) -> String {
-        self.status_summary_with(name, &format!("{warnings} warning(s)"), unit)
-    }
-
-    /// [`Self::status_summary`] with the warning part given as text, so a
-    /// caller that knows more than the count (#5488: how many stop the
-    /// post) builds it from its own fields, not by editing this line.
-    #[must_use]
-    pub fn status_summary_with(&self, name: &str, warnings_text: &str, unit: Unit) -> String {
-        let n = self.moves.len();
-        let p = self.moves.iter().filter(|m| m.kind == MoveKind::Plunge).count();
-        let a = self.arc_count();
-        // A level is a plane the path CUTS along: planar feeds. A feed
-        // that only changes Z - a lift, a ramp or arc entry's chords -
-        // is travel between levels, not one more of them (an arc entry
-        // posts a dozen chord heights per level). A path with no planar
-        // feed at all (a drill's pecks) keeps the old count of every
-        // feed height, so those lines read as before.
-        let mut levels: Vec<f64> = Vec::new();
-        for m in &self.moves {
-            if m.kind == MoveKind::Feed && m.from.z == m.to.z && !levels.contains(&m.to.z) {
-                levels.push(m.to.z);
-            }
-        }
-        if levels.is_empty() {
-            for m in &self.moves {
-                if m.kind == MoveKind::Feed && !levels.contains(&m.to.z) {
-                    levels.push(m.to.z);
-                }
-            }
-        }
-        let feed = self
-            .moves
-            .iter()
-            .find(|m| m.kind == MoveKind::Plunge)
-            .and_then(|m| m.feed)
-            .map_or(String::new(), |f| format!(" @ {}", crate::geometry::units::feed(f, unit)));
-        // The generator's substitutions ride the same line (M8.1): the
-        // status that shows a clean move count also states what the
-        // entry family could not do and where it dived instead.
-        let notes = if self.notes.is_empty() {
-            String::new()
-        } else {
-            format!(" - {}", self.notes.join(" - "))
-        };
-        format!(
-            "generated {name}: {n} moves ({p} plunge(s){feed}, {} level(s), {a} arc(s)), {warnings_text}{notes}",
-            levels.len()
-        )
-    }
 }
 
 /// Chains moves onto a Toolpath, maintaining the link invariant by
@@ -203,6 +156,9 @@ pub struct PathBuilder {
     cycles: Vec<Cycle>,
     notes: Vec<String>,
     comps: Vec<CompSpan>,
+    /// The role stamped on every move pushed while it is `Some`.
+    role: Option<MoveRole>,
+    roles: Vec<RoleSpan>,
     /// Set by [`approached`](Self::approached) until the first move: the
     /// seed is on the clearance plane and the path must open with a rapid.
     approach: bool,
@@ -218,8 +174,17 @@ impl PathBuilder {
             cycles: Vec::new(),
             notes: Vec::new(),
             comps: Vec::new(),
+            role: None,
+            roles: Vec::new(),
             approach: false,
         }
+    }
+
+    /// Tag the moves pushed from now on (`None` stops tagging).
+    pub fn set_role(&mut self, role: Option<MoveRole>) { self.role = role; }
+
+    fn tag_from(&mut self, first: usize) {
+        if let Some(role) = self.role { record(&mut self.roles, first, self.moves.len(), role); }
     }
 
     /// Record a control-compensated span over moves already laid down
@@ -306,10 +271,12 @@ impl PathBuilder {
         if to.x == self.at.x && to.y == self.at.y && to.z == self.at.z && self.axis == self.at_pose {
             return;
         }
+        let n0 = self.moves.len();
         self.open(kind);
         self.moves.push(Move::new(kind, self.at, to, feed).attach_axis(self.axis));
         self.at = to;
         self.at_pose = self.axis;
+        self.tag_from(n0);
     }
 
     /// Append a move to `to` traversing the circular arc about `center`,
@@ -341,11 +308,13 @@ impl PathBuilder {
             self.push(kind, to, feed);
             return;
         }
+        let n0 = self.moves.len();
         self.open(kind);
         self.moves
             .push(Move::new(kind, self.at, to, feed).with_arc(center, ccw).attach_axis(self.axis));
         self.at = to;
         self.at_pose = self.axis;
+        self.tag_from(n0);
     }
 
     /// [`push_arc`](Self::push_arc) in any plane (M11.2 A): `center`
@@ -383,6 +352,7 @@ impl PathBuilder {
             self.push(kind, to, feed);
             return;
         };
+        let n0 = self.moves.len();
         self.open(kind);
         let from = self.at;
         // #1555: an end off the lattice (a lead's start) must still read
@@ -409,6 +379,7 @@ impl PathBuilder {
         );
         self.at = to;
         self.at_pose = self.axis;
+        self.tag_from(n0);
     }
 
     pub fn finish(self) -> Toolpath {
@@ -417,6 +388,7 @@ impl PathBuilder {
             cycles: self.cycles,
             notes: self.notes,
             comps: self.comps,
+            roles: self.roles,
             threads: Vec::new(),
             probes: Vec::new(),
             breaks: Vec::new(),

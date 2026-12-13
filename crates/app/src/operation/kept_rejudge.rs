@@ -233,5 +233,5 @@ fn local_path(f: &crate::cl::TiltedFrame, path: &Toolpath) -> Toolpath {
                 .map(|(a, b)| Move { from: f.to_local(a), to: f.to_local(b), arc: None, axis: None, ..*m })
         })
         .collect();
-    Toolpath { moves, ..path.clone() }
+    Toolpath { moves, roles: Vec::new(), ..path.clone() }
 }
