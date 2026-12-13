@@ -4,6 +4,7 @@
 
 mod axis_door;
 mod envelope_lateral_rapid;
+mod feed_link;
 mod flute_reach;
 mod kerf_helix;
 mod kerf_reach;

@@ -149,6 +149,11 @@ impl core::fmt::Display for Warning {
                  stepdown ({limit_mm:.3} mm) - cut the levels above first, or plunge in pecks of one stepdown (the post is \
                  not held: the risk is the tool load)"
             ),
+            Warning::FeedLinkInStock { at, mm } => write!(
+                f,
+                "the feed link at move {at} runs through standing stock ({mm:.3} mm deep): the post is refused - \
+                 lift the link clear of the stock, or cut that stock first"
+            ),
             Warning::EntryNotRecommended { at, entry, inside } => write!(
                 f,
                 "{}, from move {at} (the post is not held: the cut is verified)",

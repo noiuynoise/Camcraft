@@ -141,6 +141,9 @@ pub fn verify_bodies_with_prior<'a>(
     super::fine_bore::acquit(path, cx.tool.radius, cx.tool.shank_radius, &mut rapid_warns);
     warns.extend(rapid_warns);
 
+    // (d1) Feed links through standing stock (V1) - [`super::feed_link`].
+    super::feed_link::feed_link(path, cx, &rest, &cutter, &mut warns);
+
     // (d2) Rapids against fixtures (M3.2 stage B) - the law lives in
     // [`rapids_vs_fixtures`] so the post gate can run it without a
     // region.
