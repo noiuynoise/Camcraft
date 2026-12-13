@@ -6,9 +6,12 @@
 use serde_json::{Value, json};
 
 use super::air_zones;
-use super::air_zones_tests::{LOAD, ask_at, fixtures};
+use super::air_zones_fixtures::{sheet_fixtures, walk_kinds};
+use super::air_zones_tests::{LOAD, ask_at, fixtures, rect};
 use super::lift_link::legs;
-use super::zones::pieces;
+use super::raster::Raster;
+use super::zones::{Ask, Loops, Map, pieces};
+use super::{BITE_LOAD, GRID_PER_D, boundary_dist};
 use crate::geo2d::{Point2, Region};
 
 /// Heights of the dump's moves (mm): clearance, top of stock, floor.
@@ -19,7 +22,10 @@ const TOP: f64 = 10.0;
 const CUT: f64 = super::BITE_LOAD;
 
 fn geo(reg: &Region) -> Value {
-    let Ok(ps) = pieces(reg) else { return json!([]) };
+    let Ok(ps) = pieces(reg) else {
+        // The raw loops where the region has no pieces (a refused map's).
+        return json!([reg.loops().iter().map(|l| l.points().iter().map(|q| [q.x, q.y]).collect::<Vec<_>>()).collect::<Vec<_>>()]);
+    };
     Value::Array(
         ps.iter()
             .map(|p| {
@@ -145,6 +151,145 @@ fn dump_zone_plans() {
     }
     let out = std::env::var("CAMCRAFT_ZONES_JSON").unwrap_or_else(|_| "/tmp/air-algo/zones.json".into());
     let doc = json!({"cases": cases, "tool_r": a.r, "top_z": TOP, "load": load, "subtitle": format!("CamCraft zone plan (adaptive::zones), load {load:.3}, read on the planner stock")});
+    if let Err(e) = std::fs::write(&out, doc.to_string()) {
+        panic!("write {out}: {e}");
+    }
+}
+
+fn len(a: Point2, b: Point2) -> f64 {
+    (b.x - a.x).hypot(b.y - a.y)
+}
+
+fn segs(v: &[[Point2; 2]]) -> Value {
+    json!(v.iter().map(|s| [[s[0].x, s[0].y], [s[1].x, s[1].y]]).collect::<Vec<_>>())
+}
+
+fn edges_json(m: &Map, stock: &Region) -> Value {
+    Value::Array(m.edges(stock).unwrap_or_default().iter().map(|e| json!({"troch": e.troch, "wall": segs(&e.wall), "open": segs(&e.open), "bridge": segs(&e.bridge)})).collect())
+}
+
+/// The map's layers of a (refused or planned) case.
+fn map_json(case: &mut Value, m: &Map, stock: &Region, remove: &Region) {
+    case["keep"] = geo(&m.keep);
+    case["spiral"] = Value::Array(m.spiral.iter().map(geo).collect());
+    case["troch"] = Value::Array(m.troch.iter().map(geo).collect());
+    case["unreach"] = geo(&remove.difference(&m.reach).map(|u| u.without_slivers(1e-3)).unwrap_or_default());
+    case["edges"] = edges_json(m, stock);
+}
+
+/// Dump the plan of each plot fixture (`air_zones_fixtures`) as the plot
+/// sheet's JSON, for `tools/zone-plots`: each walk with its kind (spiral
+/// pass, Trochoidal lane loop, neck clearing pass) and cut flags, each
+/// floor link's legs read on a replay stock, the stats. `SHEET_ONLY`
+/// (ids, comma separated) picks fixtures, `SHEET_JSON` the output (default
+/// `/tmp/zone-plots/sheet.json`). A refused fixture is dumped with its
+/// reason; some take minutes to refuse (R, J, K, O).
+#[test]
+#[ignore = "writes the plot sheet's JSON (tools/zone-plots)"]
+fn dump_sheet_plans() {
+    let only = std::env::var("SHEET_ONLY").unwrap_or_default();
+    let mut cases = Vec::new();
+    for f in sheet_fixtures() {
+        if !only.is_empty() && !only.split(',').any(|o| o == f.id) {
+            continue;
+        }
+        let (id, area, stock) = (&f.id, &f.area, &f.stock);
+        let a = Ask { loops: f.troch().then_some(Loops { width: None }), ..ask_at(f.load) };
+        let t0 = std::time::Instant::now();
+        let mut case = json!({"id": id, "name": f.name, "load": f.load, "method": if a.loops.is_some() { "Trochoidal" } else { "Spiral" }, "stock": geo(stock), "area": geo(area)});
+        let remove = stock.intersect(area).unwrap_or_default();
+        case["remove"] = geo(&remove);
+        let res = air_zones(area, stock, &a);
+        let secs = t0.elapsed().as_secs_f64();
+        let z = match res {
+            Ok(z) => z,
+            Err(e) => {
+                match Map::new(area, stock, &a) {
+                    Ok(map) => map_json(&mut case, &map, stock, &remove),
+                    Err(me) => {
+                        case["keep"] = geo(&stock.difference(area).unwrap_or_default());
+                        case["map_err"] = json!(me.to_string());
+                    }
+                }
+                case["refused"] = json!(e);
+                case["secs"] = json!(secs);
+                println!("{id}: refused: {e} [{secs:.1}s]");
+                cases.push(case);
+                continue;
+            }
+        };
+        let m = &z.map;
+        let kinds = walk_kinds(&z.notes, z.walks.len());
+        // A replay stock, as air_zones_with builds it, to read the link legs.
+        let r = a.r;
+        let dd = 2.0 * r;
+        let (Some((lo, hi)), Some((rlo, rhi))) = (m.legal.bounds(), m.reach.bounds()) else { panic!("bounds") };
+        let pad = (rlo.x - lo.x).max(rlo.y - lo.y).max(hi.x - rhi.x).max(hi.y - rhi.y).max(0.0) + 2.0 * r;
+        let Ok(mut ras) = Raster::from_region(&m.reach, dd / GRID_PER_D, pad) else { panic!("raster") };
+        let mm = pad + 2.0 * r;
+        ras.open_air(&rect(rlo.x - mm, rlo.y - mm, rhi.x + mm, rhi.y + mm).difference(stock).unwrap_or_default());
+        let rim = crate::quality::rim_for(dd, ras.h);
+        let step = r / 10.0;
+        let bite = crate::load::deg_at_rim(BITE_LOAD, dd, rim);
+        let ae = |deg: f64| crate::load::load_at_rim(deg, dd, rim);
+        let (mut walks_j, mut links_j) = (Vec::new(), Vec::new());
+        let (mut cut_len, mut air_len, mut link_len) = (0.0, 0.0, 0.0);
+        let (mut min_keep, mut min_keep_at) = (f64::INFINITY, [0.0, 0.0]);
+        for (k, w) in z.walks.iter().enumerate() {
+            if let (Some(Some(ret)), Some(from)) = (z.joins.get(k), k.checked_sub(1).and_then(|j| z.walks[j].last())) {
+                let lg = legs(*from, ret);
+                let pts: Vec<Point2> = std::iter::once(lg[0].0).chain(lg.iter().map(|l| l.1)).collect();
+                let mk = ras.clone().walk_marks(&pts, (r, rim, step));
+                let (mut lmax, mut lcut) = (0.0f64, 0.0);
+                for (i, l) in lg.iter().enumerate() {
+                    let ld = mk.get(i).copied().unwrap_or(0.0);
+                    lmax = lmax.max(ld);
+                    if ld > bite {
+                        lcut += len(l.0, l.1);
+                    }
+                    link_len += len(l.0, l.1);
+                }
+                let legs_j: Vec<_> = lg.iter().enumerate().map(|(i, l)| [l.0.x, l.0.y, l.2, l.1.x, l.1.y, l.3, ae(mk.get(i).copied().unwrap_or(0.0))]).collect();
+                links_j.push(json!({"to": k, "legs": legs_j, "max_load": ae(lmax), "max_deg": lmax, "cut_len": lcut, "high": ret.high, "lift": ret.lift}));
+            }
+            let mk = ras.walk_marks(w, (r, rim, step));
+            let (mut cut, mut wmax) = (Vec::new(), 0.0f64);
+            for (s, ld) in w.windows(2).zip(mk.iter()) {
+                cut.push(*ld > bite);
+                wmax = wmax.max(*ld);
+                if *ld > bite { cut_len += len(s[0], s[1]) } else { air_len += len(s[0], s[1]) }
+            }
+            for &p in w {
+                let dk = if m.keep.contains(p) { -boundary_dist(&m.keep, p) } else { boundary_dist(&m.keep, p) };
+                if dk < min_keep {
+                    (min_keep, min_keep_at) = (dk, [p.x, p.y]);
+                }
+            }
+            walks_j.push(json!({"pts": w.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "kind": kinds[k], "cut": cut, "max_load": ae(wmax)}));
+        }
+        map_json(&mut case, m, stock, &remove);
+        case["walks"] = Value::Array(walks_j);
+        case["links"] = Value::Array(links_j);
+        case["spot"] = json!([z.spot.x, z.spot.y]);
+        case["helix_r"] = json!(a.helix_r);
+        case["left"] = json!(z.left.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>());
+        case["notes"] = json!(z.notes);
+        case["secs"] = json!(secs);
+        case["stats"] = json!({
+            "passes": z.walks.len(), "links": z.joins.iter().skip(1).filter(|j| j.is_some()).count(), "hops": z.hops(),
+            "rest_pct": z.rest * 100.0, "worst": z.worst.0, "worst_at": [z.worst.1.x, z.worst.1.y], "limit": a.limit,
+            "cut_len": cut_len, "air_len": air_len, "link_len": link_len, "air_share": z.air_share(),
+            "crossings": super::guard::crossing_pairs(&z.walks), "off_legal": super::air_zones_tests::off_legal(&z), "min_keep": min_keep, "min_keep_at": min_keep_at,
+            "replay_left_cells": ras.standing(), "travel_cut": z.travel.cut, "travel_air": z.travel.air, "travel_lift": z.travel.lift, "cell": ras.h,
+        });
+        println!("{id}: {} passes rest {:.2}% worst {:.3} [{secs:.1}s]", z.walks.len(), z.rest * 100.0, z.worst.0);
+        cases.push(case);
+    }
+    let out = std::env::var("SHEET_JSON").unwrap_or_else(|_| "/tmp/zone-plots/sheet.json".into());
+    let doc = json!({"cases": cases, "tool_r": 5.0});
+    if let Some(dir) = std::path::Path::new(&out).parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
     if let Err(e) = std::fs::write(&out, doc.to_string()) {
         panic!("write {out}: {e}");
     }
