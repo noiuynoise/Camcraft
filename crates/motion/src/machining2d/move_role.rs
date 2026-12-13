@@ -37,6 +37,13 @@ pub(super) fn floor_feed(b: &mut PathBuilder, to: Point3, feed: f64) {
     });
 }
 
+/// A keep-down link feed: FloorLink where the plan claims cleared floor
+/// (the Adaptive plan), else a Cut - a classic pocket's link is meant to cut.
+pub(super) fn link_feed(b: &mut PathBuilder, to: Point3, m: &super::levels::Motion) {
+    let role = if m.floor_links { MoveRole::FloorLink } else { MoveRole::Cut };
+    tagged(b, role, |b| b.push(MoveKind::Feed, to, Some(m.feed)));
+}
+
 /// A feed down (or a fed move) that is a descent step.
 pub(super) fn descent_feed(b: &mut PathBuilder, to: Point3, feed: f64) {
     tagged(b, DESCENT, |b| b.push(MoveKind::Feed, to, Some(feed)));

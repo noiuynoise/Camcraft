@@ -30,3 +30,18 @@ caller tags. A FloorLink may rise (microlift), so the pins check Feed, not flat.
 retagged without a path change.
 
 **Findings:** lead into material (bore exit to pass start): gouge judged by laws (b)/(b2) like any feed; engagement not verified (A3 measures posted Spiral engagement later; until then unverified).
+
+## Keep-down links: FloorLink only for the Adaptive plan
+
+A FloorLink claims "runs over floor already cleared"; only the Adaptive
+planner makes that claim (guarantee G3). `Motion.floor_links` is set only
+when the strategy is Adaptive (`pocket_emit`, `pocket_avoid`); the level
+keep-down, the same-level pass keep-down and the ring-link walk go through
+`move_role::link_feed`, which tags FloorLink when it is set and Cut when
+not. The classic Pocket (Zigzag/Waterline) keep-down link is meant to cut,
+so it is a Cut. Microlift rides and Trochoidal links stay FloorLink
+(Adaptive-only). AwayLink and Descent tagging do not depend on it. The
+existing `cleared_links` flag was not reused: it is set by a start-side
+choice, which any strategy may make.
+
+**Findings:** classic Pocket keep-down links can cut through standing stock at slot engagement (center_cut_law island/round Zigzag): not judged by V1 by design; engagement unverified.

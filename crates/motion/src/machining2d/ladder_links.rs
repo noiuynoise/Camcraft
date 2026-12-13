@@ -149,7 +149,7 @@ pub(super) fn level_link(
                     }
                 }) {
                 Ok(()) => {
-                    super::move_role::floor_feed(b, Point3::new(s.x, s.y, lv.prev_z), m.feed);
+                    super::move_role::link_feed(b, Point3::new(s.x, s.y, lv.prev_z), m);
                     push(b, &d, &l, lv.z, lv.prev_z, m)
                 }
                 Err(why) => {
@@ -197,7 +197,7 @@ pub(super) fn pass_link(b: &mut PathBuilder, lv: &LevelWalk, m: &Motion, cert: O
                 }
             })
             .map(|()| {
-                super::move_role::floor_feed(b, Point3::new(e.x, e.y, z), m.feed);
+                super::move_role::link_feed(b, Point3::new(e.x, e.y, z), m);
                 vec![at, e]
             }),
         ),

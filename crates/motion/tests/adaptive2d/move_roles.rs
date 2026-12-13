@@ -9,7 +9,8 @@
 
 use crate::fixtures::{face, params};
 use camcraft_motion::cl::{MoveKind, MoveRole, Toolpath};
-use camcraft_motion::machining2d::{adaptive_trochoidal, pocket, PocketParams};
+use camcraft_motion::links::{Link, Links};
+use camcraft_motion::machining2d::{adaptive_trochoidal, pocket, PocketParams, PocketStrategy};
 
 fn count(t: &Toolpath, pred: impl Fn(MoveRole) -> bool) -> usize {
     (0..t.moves.len()).filter(|&i| t.role_of(i).is_some_and(&pred)).count()
@@ -46,4 +47,19 @@ fn spiral_states_roles_on_links_and_descents() {
 fn trochoidal_states_roles_on_links_and_descents() {
     let Ok(t) = adaptive_trochoidal(&face(), &two_levels()) else { panic!("trochoidal refused") };
     pinned("trochoidal", &t);
+}
+
+fn floor_links(t: &Toolpath) -> usize {
+    count(t, |r| r == MoveRole::FloorLink)
+}
+
+#[test]
+fn only_the_adaptive_plan_claims_a_keep_down_link_runs_over_cleared_floor() {
+    let links = Links { level: Link::KeepDown, pass: Link::KeepDown, ..Links::PLANAR };
+    let keep = |strategy| PocketParams { strategy, links, ..two_levels() };
+    let Ok(adaptive) = pocket(&face(), &keep(PocketStrategy::Adaptive)) else { panic!("adaptive refused") };
+    assert!(floor_links(&adaptive) > 0, "the Adaptive plan states FloorLink spans");
+    // A classic pocket's keep-down link is a move meant to cut: a Cut, never a FloorLink.
+    let Ok(classic) = pocket(&face(), &keep(PocketStrategy::Zigzag)) else { panic!("zigzag refused") };
+    assert_eq!(floor_links(&classic), 0, "a classic keep-down link is not a FloorLink");
 }

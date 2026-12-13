@@ -113,6 +113,7 @@ pub(super) fn emit_pocket_passes(
         .with_holes(holes)
         .with_solid_restart()
         .with_cleared_links(cleared_links)
+        .with_floor_links(strategy == PocketStrategy::Adaptive)
         .with_ring_links(ring_links)
         .with_air(air);
     let fitted: Option<Vec<Vec<Seg>>> = fit.map(|tol| passes.iter().map(|p| fit_pass(p, tol)).collect());

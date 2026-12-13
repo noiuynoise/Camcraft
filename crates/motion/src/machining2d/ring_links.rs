@@ -155,7 +155,7 @@ pub(super) fn link(
         }
     };
     for q in walk.iter().skip(1) {
-        super::move_role::floor_feed(b, Point3::new(q.x, q.y, z), m.feed);
+        super::move_role::link_feed(b, Point3::new(q.x, q.y, z), m);
     }
     Ok(walk)
 }

@@ -119,6 +119,12 @@ impl Motion {
         self
     }
 
+    /// The Adaptive plan's keep-down links are FloorLinks (`move_role::link_feed`).
+    pub(super) fn with_floor_links(mut self, on: bool) -> Self {
+        self.floor_links = on;
+        self
+    }
+
     /// #3746: the start side's air room; `None` keeps the old entry.
     pub(super) fn with_air(mut self, air: Option<AirRoom>) -> Self {
         self.air = air;

@@ -135,9 +135,7 @@ pub(super) struct Motion {
     pub(super) feed: f64,
     pub(super) plunge_feed: f64,
     /// How the first engagement goes. `Plunge` is the legacy climb-and-
-    /// dive every depth-stepping operation has always posted; the
-    /// pocket's validation already proved the other arms' radii against
-    /// the tool, the way `machining3d`'s does.
+    /// dive; the pocket's validation proved the other arms' radii.
     pub(super) entry: Entry3D,
     pub(super) helix_radius: f64,
     /// The arc entry's nominal radius (M11.1); 0 asks the quarter turn.
@@ -163,8 +161,7 @@ pub(super) struct Motion {
     /// ramp entry zig-zags along the first cut at the ramp angle, and a
     /// zig-zag ramp rides the ring's arcs.
     pub(super) ring_zig: bool,
-    /// The most out-and-back legs one zig-zag ramp may take
-    /// ([`crate::links::MAX_ZIG_LEGS`]; a bore's ring takes more).
+    /// Most out-and-back legs of one zig-zag ramp (a bore's ring takes more).
     pub(super) zig_legs: usize,
     /// #2265: a pass start inside a level that is still solid takes the
     /// user's entry (helix, ramp, arc), not a silent plunge - the pocket
@@ -174,6 +171,8 @@ pub(super) struct Motion {
     /// path already cut (the start-side plan's open pieces end on walls,
     /// beside stock no cut has reached yet).
     pub(super) cleared_links: bool,
+    /// Only the Adaptive plan: its keep-down links run over cleared floor (FloorLink).
+    pub(super) floor_links: bool,
     /// #3747: a ring area round a part links ring to ring in the plane.
     pub(super) ring_links: Option<super::ring_links::RingLinks>,
     /// #3746: a start-side ladder's air round the stock box; its Arc
@@ -208,6 +207,7 @@ impl Motion {
             zig_legs: crate::links::MAX_ZIG_LEGS,
             solid_restart: false,
             cleared_links: false,
+            floor_links: false,
             ring_links: None,
             air: None,
         }
