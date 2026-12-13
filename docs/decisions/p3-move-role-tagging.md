@@ -5,8 +5,9 @@ push through `PathBuilder::set_role`, at the call site, with the helpers of
 `machining2d/move_role.rs`. Cutting walk: Cut. Lead onto or off a walk
 in air or over cleared floor (air_entry lead and arc, arc lead-ins/outs): Lead.
 A lead that enters material is a Cut (rule: the role says what the move is
-for; V1 is unchanged). Retagged Cut: the straight lead from a descent's end
-to the pass start (`descent_dive.rs`, the second-dive chord). The Trochoidal
+for; V1 is unchanged). Cut-tagged site (the only one): `descent_dive.rs:85`, the straight
+lead from a descent's end (helix bore, plunge) to the pass start. Every lead
+meant for air or cleared floor stays Lead. The Trochoidal
 microlift rise is a non-cutting move over cleared floor: FloorLink. A same-level feed
 link (keep-down traverse, microlift ride, routed floor link, retrace arcs):
 FloorLink. Retract, clearance hop, fed lift and rapids between walks:
@@ -27,3 +28,5 @@ caller tags. A FloorLink may rise (microlift), so the pins check Feed, not flat.
 
 **Cost to change later:** low. Each tag is one call site; a role can be
 retagged without a path change.
+
+**Findings:** lead into material (bore exit to pass start): gouge judged by laws (b)/(b2) like any feed; engagement not verified (A3 measures posted Spiral engagement later; until then unverified).
