@@ -84,15 +84,6 @@ pub fn run_by(f: &Fixture, by: impl Fn(&World, &Fixture) -> Result<Lowered, &'st
     let warnings = cached.warnings.iter().map(|w| (format!("{w:?}: {w}"), w.blocks_post())).collect();
     let post = camcraft_app::posting::post_setup_unwritten(&world).map(|p| nc_moves(&p.program, &p.line_pos));
     let named = named(&cached.warnings);
-    if std::env::var("ACC_DUMP").is_ok_and(|v| v == f.id) {
-        if let Ok(p) = camcraft_app::posting::post_setup_unwritten(&world) {
-            let l: Vec<&str> = p.program.lines().collect();
-            println!("DUMP {}\n...\n{}", l[..l.len().min(60)].join("\n"), l[l.len().saturating_sub(15)..].join("\n"));
-            for (i, m) in cached.path.moves.iter().enumerate().take(40) {
-                println!("DUMP mv {i} {:?} {:?} {:?} f{:?} {:?}", cached.path.role_of(i), m.kind, m.to, m.feed, m.arc.map(|a| (a.center, a.ccw)));
-            }
-        }
-    }
     Outcome::Made(Box::new(Made { path: cached.path, warnings, named, post }))
 }
 
