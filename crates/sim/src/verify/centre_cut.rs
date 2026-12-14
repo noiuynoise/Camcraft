@@ -13,7 +13,15 @@
 //! (the tool is not stated) and `Some(true)` keep the law silent.
 //! `Mode::Revolve`, `Mode::Radial` and `Mode::Rotary` stand it down, as
 //! law (d3) does.
+//!
+//! In `Mode::Area` a descent need not be exactly axial to be a plunge: a run
+//! of feeds that each drop more than they travel ([`steep`], 45 degrees) is
+//! judged as one, from where it starts, so short sloped lines cannot each
+//! stay under the graze. A ramp or a helix goes down far flatter. Only the
+//! geometry is read, never the role. The other modes keep the axial reading:
+//! a finishing pass may run down a steep wall.
 
+use super::feed_link::ARC_TOL;
 use super::laws::xy;
 use super::probe::Cutter;
 use super::rapids::footprint;
@@ -21,7 +29,7 @@ use super::rest::Rest;
 use super::thin_stock::GRAZE;
 use super::types::{Mode, VerifyContext, Warning};
 
-use crate::cl::{MoveKind, Toolpath};
+use crate::cl::{Move, MoveKind, Toolpath};
 
 /// (d5) See the module doc.
 pub(super) fn centre_cut(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutter: &Cutter, warns: &mut Vec<Warning>) {
@@ -52,5 +60,45 @@ pub(super) fn centre_cut(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutte
             found.push(Warning::CenterCutPlunge { at: i });
         }
     }
+    if cx.mode == Mode::Area {
+        steep_runs(path, cx, rest, cutter, d, &mut found);
+    }
+    found.retain(|w| !warns.contains(w));
     warns.extend(found);
+}
+
+/// Does feed `m` go down by more than it travels sideways (an arc by its
+/// length)?
+fn steep(m: &Move, cx: &VerifyContext) -> bool {
+    let drop = m.from.z - m.to.z;
+    let run: f64 = m.segments3(ARC_TOL).iter().map(|(a, b)| (b.x - a.x).hypot(b.y - a.y)).sum();
+    m.kind != MoveKind::Rapid && drop > cx.z_tol && !(run >= drop)
+}
+
+/// The runs of [`steep`] feeds that are not all axial (the axial ones are
+/// judged above), each named once, at the first move that digs in.
+fn steep_runs(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutter: &Cutter, d: f64, found: &mut Vec<Warning>) {
+    let axial = |m: &Move| m.arc.is_none() && (m.to.x - m.from.x).hypot(m.to.y - m.from.y) <= cx.z_tol;
+    let mut i = 0;
+    while i < path.moves.len() {
+        let n = path.moves[i..].iter().take_while(|m| steep(m, cx)).count();
+        let run = &path.moves[i..i + n];
+        if let Some(first) = run.first().filter(|_| !run.iter().all(axial)) {
+            let digs = |m: &Move| {
+                footprint(xy(&m.to), d).any(|(q, rho)| {
+                    rest.in_stock(q) && {
+                        let depth = first.from.z.min(rest.surface_before(q, i)) - (m.to.z + cutter.lift_at(rho));
+                        depth.partial_cmp(&GRAZE).is_none_or(|o| o.is_gt())
+                    }
+                })
+            };
+            if let Some(k) = run.iter().position(digs) {
+                let named = |w: &Warning| matches!(w, Warning::CenterCutPlunge { at } if (i..i + n).contains(at));
+                if !found.iter().any(named) {
+                    found.push(Warning::CenterCutPlunge { at: i + k });
+                }
+            }
+        }
+        i += n.max(1);
+    }
 }

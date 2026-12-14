@@ -119,3 +119,40 @@ fn a_vertical_arc_is_a_plunge_only_where_its_stem_meets_stock() {
     let w = judged(stem_and_arc(0.0), Some(false));
     assert!(matches!(w[..], [Warning::CenterCutPlunge { at: 0 }]), "{w:?}");
 }
+
+/// A descent from `(0, 0, 28)` to Z 20 that travels `run` mm on the way, in
+/// `n` equal lines.
+fn sloped(run: f64, n: usize) -> Vec<Move> {
+    let p = |k: usize| (run * k as f64 / n as f64, 0.0, 28.0 - 8.0 * k as f64 / n as f64);
+    (0..n).map(|k| at(MoveKind::Feed, p(k), p(k + 1))).collect()
+}
+
+/// A hair off vertical is still a plunge, in one line or in a thousand, each
+/// under the graze; at a ramp's slope it is none.
+#[test]
+fn a_steep_descent_into_solid_is_a_plunge_whatever_its_lines() {
+    for (run, n) in [(1e-4, 1), (0.5, 1), (2.0, 1000), (7.0, 40)] {
+        let w = judged(sloped(run, n), Some(false));
+        assert!(w.len() == 1 && w[0].blocks_post(), "{run} mm in {n}: {w:?}");
+        assert!(judged(sloped(run, n), Some(true)).is_empty(), "a centre-cutting tool may");
+    }
+    for (run, n) in [(9.0, 1), (9.0, 40), (30.0, 40)] {
+        assert!(judged(sloped(run, n), Some(false)).is_empty(), "{run} mm in {n}");
+    }
+}
+
+/// The default helix, one turn for each helix diameter of drop, is a ramp.
+#[test]
+fn a_helix_at_the_default_pitch_is_no_plunge() {
+    let mut z = 28.0;
+    let moves = (0..8)
+        .map(|k| {
+            let x = if k % 2 == 0 { 1.0 } else { -1.0 };
+            let mut m = at(MoveKind::Feed, (x, 0.0, z), (-x, 0.0, z - 1.0));
+            m.arc = Some(camcraft_sim::cl::ArcMove { center: Point2::new(0.0, 0.0), ccw: true, plane: camcraft_sim::cl::ArcPlane::Xy });
+            z -= 1.0;
+            m
+        })
+        .collect();
+    assert!(judged(moves, Some(false)).is_empty());
+}
