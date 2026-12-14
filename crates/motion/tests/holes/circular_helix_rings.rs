@@ -8,11 +8,12 @@
 //!
 //! Gate map: covers camcraft_motion::machining2d (circular).
 
-use camcraft_motion::cl::{MoveKind, Toolpath};
+use camcraft_motion::cl::{MoveKind, MoveRole, Toolpath};
 use camcraft_motion::entry::Entry3D;
 use camcraft_motion::geo2d::{Loop, Point2, Region};
 use camcraft_motion::links::Links;
 use camcraft_motion::machining2d::{CircularParams, circular};
+use camcraft_motion::quality::{QualitySpec, measure, stock_for};
 use camcraft_motion::verify::{Mode, ToolGeom, VerifyContext, Warning, crossed_pairs, verify};
 
 fn region(c: Point2) -> Region {
@@ -159,4 +160,36 @@ fn the_issue_job_verifies_without_crossings() {
             verify(&t, &cx).into_iter().filter(|x| !matches!(x, Warning::RapidInStock { .. })).collect();
         assert!(w.is_empty(), "climb {climb}: {w:?}");
     }
+}
+
+/// The arc from the helix bore onto the first ring leaves cleared floor, so
+/// it is stated as a cut (its straight twin always was), never as a `Lead`:
+/// that word claims air. Measured against the stock the bore left it is a
+/// heavy cut, up to a full slot where the ring itself reads 164 degrees:
+/// Circular holds no engagement limit, on the arc or on the ring.
+#[test]
+fn the_arc_out_of_the_bore_meets_standing_stock_and_is_stated_as_a_cut() {
+    let c = Point2::new(0.0, 0.0);
+    let disk: Vec<Point2> = (0..512)
+        .map(|k| {
+            let t = std::f64::consts::TAU * f64::from(k) / 512.0;
+            Point2::new(10.0 * t.cos(), 10.0 * t.sin())
+        })
+        .collect();
+    let disk = Region::new(vec![Loop::new(disk).unwrap()]).unwrap();
+    let t = path(&params(c, false, 2.0, 1.0));
+    let spec = QualitySpec::new(6.0);
+    let mut stock = stock_for(&disk, 20.0, 0.0, 6.0, &spec).unwrap();
+    let q = measure(&t, &mut stock, &spec).unwrap();
+    let descent = |i: usize| matches!(t.role_of(i), Some(MoveRole::Descent { .. })) && t.moves[i].arc.is_some();
+    let mut links = 0;
+    for i in (1..t.moves.len() - 1).filter(|&i| descent(i - 1) && !descent(i)) {
+        assert!(t.moves[i].arc.is_some(), "move {i}: the link is an arc");
+        assert_eq!(t.role_of(i), Some(MoveRole::Cut), "move {i}");
+        let (link, ring) = (q.move_max[i], q.move_max[i + 1]);
+        println!("move {i}: {link:.1} deg on the arc, {ring:.1} deg on its ring");
+        assert!(link > 90.0, "move {i}: {link:.1} deg is no lead through air");
+        links += 1;
+    }
+    assert!(links >= 10, "one a level: {links}");
 }
