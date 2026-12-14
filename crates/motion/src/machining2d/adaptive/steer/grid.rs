@@ -7,7 +7,6 @@
 
 use crate::geo2d::{Point2, Region};
 
-use super::super::raster::capsule_row;
 
 /// The finest cell, in tool diameters: finer buys nothing the overlap
 /// reading needs and doubles the rows each step cuts.
@@ -35,6 +34,8 @@ pub(super) struct Grid {
     bits: Vec<u64>,
     /// The words changed, as they were: cuts are taken back from its end.
     log: Vec<(usize, u64)>,
+    /// The row spans of one cut, kept between cuts so none allocates.
+    spans: Vec<(usize, usize, usize)>,
 }
 
 impl Grid {
@@ -51,7 +52,7 @@ impl Grid {
         }
         let (nx, ny) = ((w / h).ceil() as usize + 2, (t / h).ceil() as usize + 2);
         let nw = nx.div_ceil(64);
-        let mut g = Grid { x0: lo.x - h, y0: lo.y - h, h, nx, ny, nw, bits: vec![0; nw * ny], log: Vec::new() };
+        let mut g = Grid { x0: lo.x - h, y0: lo.y - h, h, nx, ny, nw, bits: vec![0; nw * ny], log: Vec::new(), spans: Vec::new() };
         let mut xs: Vec<f64> = Vec::new();
         for iy in 0..ny {
             let y = g.y0 + (iy as f64 + 0.5) * h;
@@ -103,24 +104,27 @@ impl Grid {
     }
 
     /// How many of the places `rim` (ahead, left; mm) stand in stock, the
-    /// cutter at `c` heading along the unit `u`.
-    pub fn count(&self, rim: &[(f64, f64)], c: Point2, u: Point2) -> usize {
+    /// cutter at `c` heading along the unit `u`; given up (the count then over
+    /// `over`) once more than `over` places are met, at the end of a run of 32.
+    pub fn count_upto(&self, rim: &[(f64, f64)], c: Point2, u: Point2, over: usize) -> usize {
         let k = 1.0 / self.h;
         let (cx, cy) = ((c.x - self.x0) * k, (c.y - self.y0) * k);
         let (ux, uy) = (u.x * k, u.y * k);
-        let (nx, ny) = (self.nx as i32, self.ny as i32);
+        let (nx, ny) = (self.nx as u32, self.ny as u32);
+        let last = self.bits.len().saturating_sub(1);
         let mut n = 0;
         for part in rim.chunks(32) {
-            let mut at = [(-1i32, -1i32); 32];
-            for (o, &(a, l)) in at.iter_mut().zip(part) {
+            for &(a, l) in part {
                 // A cast rounds toward zero: one is added first, so a place
                 // just off the grid does not fall on its first row.
-                *o = ((cx + a * ux - l * uy + 1.0) as i32 - 1, (cy + a * uy + l * ux + 1.0) as i32 - 1);
+                let ix = (cx + a * ux - l * uy + 1.0) as i32 - 1;
+                let iy = (cy + a * uy + l * ux + 1.0) as i32 - 1;
+                let inside = (ix as u32) < nx && (iy as u32) < ny;
+                let w = (iy as usize).wrapping_mul(self.nw).wrapping_add(ix as usize / 64).min(last);
+                n += ((self.bits[w] >> (ix & 63)) & 1) as usize & inside as usize;
             }
-            for &(ix, iy) in &at[..part.len()] {
-                if ix >= 0 && iy >= 0 && ix < nx && iy < ny {
-                    n += (self.bits[iy as usize * self.nw + ix as usize / 64] >> (ix % 64) & 1) as usize;
-                }
+            if n > over {
+                break;
             }
         }
         n
@@ -128,11 +132,12 @@ impl Grid {
 
     /// The words (index, mask) of the capsule of radius `rad` about `a -> b`.
     fn capsule(&self, a: Point2, b: Point2, rad: f64) -> impl Iterator<Item = (usize, u64)> + use<> {
+        let row = Capsule::new(a, b, rad);
         let finite = [a.x, a.y, b.x, b.y, rad].iter().all(|v| v.is_finite());
         let rows = if finite { self.rows(a.y.min(b.y) - rad, a.y.max(b.y) + rad) } else { 0..0 };
         let (x0, y0, h, nx, nw) = (self.x0, self.y0, self.h, self.nx, self.nw);
         rows.filter_map(move |iy| {
-            let (xl, xr) = capsule_row(a, b, rad, y0 + (iy as f64 + 0.5) * h)?;
+            let (xl, xr) = row.at(y0 + (iy as f64 + 0.5) * h)?;
             let i0 = ((xl - x0) / h - 0.5).ceil().max(0.0);
             let i1 = ((xr - x0) / h - 0.5).floor().min(nx as f64 - 1.0);
             (i0 <= i1).then_some((iy, i0 as usize, i1 as usize))
@@ -143,15 +148,47 @@ impl Grid {
     /// Cut the capsule of radius `rad` about `a -> b`; the cells it cleared.
     pub fn cut(&mut self, a: Point2, b: Point2, rad: f64) -> usize {
         let mut n = 0;
-        for (i, m) in self.capsule(a, b, rad) {
-            let old = self.bits[i];
-            let hit = old & m;
-            if hit != 0 {
-                n += hit.count_ones() as usize;
-                self.log.push((i, old));
-                self.bits[i] = old & !m;
+        let finite = [a.x, a.y, b.x, b.y, rad].iter().all(|v| v.is_finite());
+        let rows = if finite { self.rows(a.y.min(b.y) - rad, a.y.max(b.y) + rad) } else { 0..0 };
+        let cap = Capsule::new(a, b, rad);
+        let (x0, y0, h, nw) = (self.x0, self.y0, self.h, self.nw);
+        let nxm = self.nx as i64 - 1;
+        let mut spans = std::mem::take(&mut self.spans);
+        for iy in rows {
+            let Some((xl, xr)) = cap.at(y0 + (iy as f64 + 0.5) * h) else { continue };
+            let (c0, c1) = ((xl - x0) / h - 0.5, (xr - x0) / h - 0.5);
+            let i0 = if c0.is_nan() { 0 } else { ceil_i(c0).max(0) };
+            let i1 = if c1.is_nan() { nxm } else { floor_i(c1).min(nxm) };
+            if i0 > i1 {
+                continue;
+            }
+            let (i0, i1) = (i0 as usize, i1 as usize);
+            spans.push((iy * nw, i0, i1));
+        }
+        for &(base, i0, i1) in &spans {
+            let (w0, w1) = (i0 / 64, i1 / 64);
+            let (lo, hi) = (u64::MAX << (i0 % 64), u64::MAX >> (63 - i1 % 64));
+            let Some(row) = self.bits.get_mut(base + w0..=base + w1) else { continue };
+            let last = row.len() - 1;
+            for (k, word) in row.iter_mut().enumerate() {
+                let mut m = u64::MAX;
+                if k == 0 {
+                    m &= lo;
+                }
+                if k == last {
+                    m &= hi;
+                }
+                let old = *word;
+                let hit = old & m;
+                if hit != 0 {
+                    n += hit.count_ones() as usize;
+                    self.log.push((base + w0 + k, old));
+                    *word = old & !m;
+                }
             }
         }
+        spans.clear();
+        self.spans = spans;
         n
     }
 
@@ -210,6 +247,20 @@ impl Grid {
     }
 }
 
+/// `x.ceil()` as an integer (saturating): a truncation and a compare.
+#[inline(always)]
+fn ceil_i(x: f64) -> i64 {
+    let t = x as i64;
+    t + ((t as f64) < x) as i64
+}
+
+/// `x.floor()` as an integer (saturating).
+#[inline(always)]
+fn floor_i(x: f64) -> i64 {
+    let t = x as i64;
+    t - ((t as f64) > x) as i64
+}
+
 /// The words of a row that hold the cells `i0..=i1`, each with its mask.
 fn masks(i0: usize, i1: usize) -> impl Iterator<Item = (usize, u64)> {
     (i0 / 64..=i1 / 64).map(move |w| {
@@ -218,3 +269,67 @@ fn masks(i0: usize, i1: usize) -> impl Iterator<Item = (usize, u64)> {
         (w, (u64::MAX << lo) & (u64::MAX >> (63 - hi)))
     })
 }
+
+/// The row intervals of one capsule, with what does not depend on the row
+/// worked out once; each interval is bit for bit that of `capsule_row`.
+struct Capsule {
+    a: Point2,
+    b: Point2,
+    r: f64,
+    rr: f64,
+    band: bool,
+    ux: f64,
+    uy: f64,
+    nx: f64,
+    ny: f64,
+    len: f64,
+    ax_ux: f64,
+    ax_nx: f64,
+}
+
+impl Capsule {
+    fn new(a: Point2, b: Point2, r: f64) -> Capsule {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let len = dx.hypot(dy);
+        let (ux, uy) = (dx / len, dy / len);
+        let (nx, ny) = (-uy, ux);
+        Capsule { a, b, r, rr: r * r, band: len > 1e-12, ux, uy, nx, ny, len, ax_ux: a.x * ux, ax_nx: a.x * nx }
+    }
+
+    #[inline]
+    fn at(&self, y: f64) -> Option<(f64, f64)> {
+        let mut lo = f64::INFINITY;
+        let mut hi = f64::NEG_INFINITY;
+        for c in [self.a, self.b] {
+            let dy = y - c.y;
+            let s = self.rr - dy * dy;
+            if s >= 0.0 {
+                let w = s.sqrt();
+                lo = lo.min(c.x - w);
+                hi = hi.max(c.x + w);
+            }
+        }
+        if self.band {
+            let mut t0 = f64::NEG_INFINITY;
+            let mut t1 = f64::INFINITY;
+            let ya = y - self.a.y;
+            for (k, c, lo_b, hi_b) in [(self.ux, ya * self.uy - self.ax_ux, 0.0, self.len), (self.nx, ya * self.ny - self.ax_nx, -self.r, self.r)] {
+                if k.abs() < 1e-15 {
+                    if c < lo_b || c > hi_b {
+                        t0 = f64::INFINITY;
+                    }
+                    continue;
+                }
+                let (x0, x1) = ((lo_b - c) / k, (hi_b - c) / k);
+                t0 = t0.max(x0.min(x1));
+                t1 = t1.min(x0.max(x1));
+            }
+            if t0 <= t1 {
+                lo = lo.min(t0);
+                hi = hi.max(t1);
+            }
+        }
+        (lo <= hi).then_some((lo, hi))
+    }
+}
+
