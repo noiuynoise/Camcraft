@@ -103,7 +103,7 @@ pub fn params(f: &Fixture) -> OpParams {
         stepdown: f.stepdown,
         feed: f.feed,
         plunge_feed: f.plunge_feed,
-        climb: true,
+        climb: f.climb,
         entry: Entry3D::Helix,
         helix_radius: f.helix_radius,
         optimal_load: f.load,

@@ -87,7 +87,7 @@ fn a_lead_may_bite_up_to_the_target_and_no_more() {
     s[LEAD_IN] = line(MoveRole::Lead, 15.0, -20.0, 0.0, FEED);
     s[SIDE].role = Some(MoveRole::Lead);
     says(&fixture(), &s, Check::LeadIn, "no arc before");
-    says(&fixture(), &s, Check::LinkClear, "called leads");
+    says(&fixture(), &s, Check::LinkClear, "called");
     // Called a cut, a good arc is a good lead.
     let mut s = biting();
     s[LEAD_IN].role = Some(MoveRole::Cut);

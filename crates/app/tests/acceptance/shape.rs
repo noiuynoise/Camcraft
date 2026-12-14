@@ -19,7 +19,7 @@ type At = (P2, usize, usize, f64);
 /// The tightest radius the cutter centre turns in a cut, and where, up to
 /// `most`: over stretches of 0.25 mm to `most` on each side of a point, the
 /// height `h` of the path over the chord of their ends is that of a circle
-/// of radius `s^2 / 2h`, less what the chords of a good curve may add. A
+/// of radius `(c^2 + h^2) / 2h`, `c` half the chord, less what the chords of a good curve may add. A
 /// sharp corner of more than about 16 deg reads under 2 mm, however the
 /// moves are cut up. The moves `leads` have a radius of their own (DG); a
 /// level link is run on, not read, but where it meets a cut or a lead.
@@ -79,9 +79,10 @@ fn turn(pts: &[At], j: usize, most: f64) -> Option<f64> {
     let (p, _, _, at) = pts[j];
     let (mut s, mut best) = (SHORTEST.min(most), None);
     while let (Some(a), Some(b)) = (along(pts, j, at - s), along(pts, j, at + s)) {
-        let h = pt_seg(p, a, b) - 2.0 * CHORD;
-        if h > 0.0 && s * s / (2.0 * h) < best.unwrap_or(most) {
-            best = Some(s * s / (2.0 * h));
+        let (h, c) = (pt_seg(p, a, b) - 2.0 * CHORD, 0.5 * (b.0 - a.0).hypot(b.1 - a.1));
+        let r = (c * c + h * h) / (2.0 * h);
+        if h > 0.0 && r < best.unwrap_or(most) {
+            best = Some(r);
         }
         if s >= most {
             break;

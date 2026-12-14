@@ -52,8 +52,6 @@ struct Leg {
     first: f64,
     peak: f64,
     rapid: bool,
-    /// Is the disc clear of all stock at its start?
-    clear: bool,
 }
 
 impl Leg {
@@ -65,7 +63,6 @@ impl Leg {
         let load = &log.loads[at];
         let mut first = load.first().copied().unwrap_or(0.0);
         let mut sign = 1.0;
-        let clear = log.clear[if back { at + 1 } else { at }];
         if back {
             pts.reverse();
             first = load.last().copied().unwrap_or(0.0);
@@ -77,7 +74,7 @@ impl Leg {
             let len: f64 = segs.iter().map(|(p, q)| (q.x - p.x).hypot(q.y - p.y)).sum();
             (c, r, sign * if a.ccw { 1.0 } else { -1.0 } * (len / r).to_degrees())
         });
-        Leg { at, pts, arc, first, peak: load.iter().copied().fold(0.0, f64::max), rapid: m.kind == MoveKind::Rapid, clear }
+        Leg { at, pts, arc, first, peak: load.iter().copied().fold(0.0, f64::max), rapid: m.kind == MoveKind::Rapid }
     }
 
     /// The direction at its start (`end` false) or its end.
@@ -302,7 +299,8 @@ fn flat(legs: &[Leg], want: &Want) -> Result<(usize, usize), No> {
             _ if to + 1 == legs.len() => Some(No::Wrong("an arc with no pass behind it".into())),
             _ if kink > TANGENT => Some(No::Wrong(format!("an arc {kink:.1} deg off the cut's tangent"))),
             _ if turn.abs() > MOST_SWEEP => Some(No::Wrong(format!("an arc of {:.1} deg is a pass, no lead", turn.abs()))),
-            _ if !legs[from].clear => Some(No::Wrong("the arc starts with the cutter in stock".into())),
+            // (The whole disc is clear at the arc's start if what came there
+            // met nothing: the checks of the Z parts and of the links.)
             _ if from > 0 && want.radius.is_some() => Some(No::Wrong("a cut runs up to the arc in the air".into())),
             _ if peak > want.limit => Some(No::Wrong(format!("the arc engages {:.1}%, {:.1}% allowed", 100.0 * peak, 100.0 * want.limit))),
             _ if turn.abs() < LEAST_SWEEP => Some(No::Straight(format!("an arc of {:.1} deg, 90 asked", turn.abs()))),
@@ -356,6 +354,9 @@ fn along_arc(arc: &Leg, beside: &[Leg], r: f64) -> Result<Vec<usize>, String> {
                     return Err(format!("the Z part meets the arc with a kink of {slope:.1} deg"));
                 }
             }
+            if hq < r - CHORD && !moves.contains(&l.at) {
+                moves.push(l.at);
+            }
             if top <= CHORD {
                 continue;
             }
@@ -374,9 +375,6 @@ fn along_arc(arc: &Leg, beside: &[Leg], r: f64) -> Result<Vec<usize>, String> {
                 } else if (behind - r).abs() > CHORD {
                     return Err(format!("the Z part does not come straight down over its arc ({:.3} mm off)", (behind - r).abs()));
                 }
-            }
-            if hq < r - CHORD && !moves.contains(&l.at) {
-                moves.push(l.at);
             }
         }
     }

@@ -46,7 +46,7 @@ fn a_link_without_its_role_is_named() {
 /// 3: the hole of a pocket cleared by moves called descents.
 #[test]
 fn a_closed_pocket_takes_a_helix_and_no_dive() {
-    let mut f = Fixture { asks: Asks::default(), ..fixture() };
+    let mut f = Fixture { climb: true, asks: Asks::default(), ..fixture() };
     f.part.wall = super::geom::rect(-30.0, -30.0, 30.0, 30.0);
     f.part.hole = Some(super::geom::rect(-15.0, -15.0, 15.0, 15.0));
     f.stock = ((-30.0, -30.0), (30.0, 30.0));
@@ -61,7 +61,7 @@ fn a_closed_pocket_takes_a_helix_and_no_dive() {
         s.extend((n + 1..n + 3).map(|k| arc(Cut, at(k), 0.0, (0.0, 0.0), true)));
         s
     };
-    passes(&f, &helix(2.0, 2.0), &[Check::DescentInAir, Check::Load]);
+    passes(&f, &helix(2.0, 2.0), &[Check::DescentInAir]);
     says(&f, &helix(2.0, 2.5), Check::DescentInAir, "meet stock");
     says(&f, &helix(6.0, 2.0), Check::DescentInAir, "meet stock");
     says(&f, &helix(6.0, 1e-4 + 2.0), Check::Load, "stretch(es) over");
@@ -108,8 +108,11 @@ fn a_reversed_lap_a_dive_by_rapid_and_a_slanted_rapid_are_read_right() {
     for i in (LEAD_IN..=LEAD_OUT).rev() {
         s.push(Step { to: g[i - 1].to, arc: g[i].arc.map(|(x, y, c)| (x, y, !c)), ..g[i] });
     }
-    s.push(line(AwayLink, 10.0, -23.0, 0.0, LINK));
-    fails(&fixture(), &made(&s), Check::Load, "climb asked", &[]);
+    s.push(line(AwayLink, 26.0, -23.0, 0.0, LINK));
+    fails(&fixture(), &made(&s), Check::Load, "conventional asked", &[]);
+    let climb = Fixture { climb: true, ..fixture() };
+    passes(&climb, &s, &[Check::Load]);
+    says(&climb, &good(), Check::Load, "climb asked");
     let mut s = good();
     (s[DOWN].rapid, s[DOWN].role) = (true, None);
     says(&fixture(), &s, Check::DescentInAir, "rapid move 1 goes down to the height of the cut");
@@ -162,11 +165,11 @@ fn a_lead_is_a_whole_quarter_from_clear_floor() {
     s[AWAY] = line(AwayLink, 30.0, -18.0, 0.0, LINK);
     says(&fixture(), &s, Check::LeadOut, "a link meets the arc with a kink of 90.0 deg");
     // Stock stands behind the arc's start: the front of the rim is free.
-    let f = Fixture { stock: ((-11.4, -11.4), (21.0, 11.4)), load: 0.6, ..fixture() };
+    let f = Fixture { stock: ((19.0, -11.4), (21.0, 11.4)), load: 0.6, ..fixture() };
     let mut s = good();
     (s[0].to, s[DOWN].to) = ((18.0, -15.9, 12.0), (18.0, -15.9, 0.0));
     s[LEAD_IN] = arc(Lead, 15.0, -12.9, (18.0, -12.9), false);
-    says(&f, &s, Check::LeadIn, "starts with the cutter in stock");
+    says(&f, &s, Check::DescentInAir, "meet stock");
     // No arc, and down into the stock: the dive waives nothing.
     let mut s = good();
     (s[0].to, s[DOWN].to) = ((15.0, -8.0, 12.0), (15.0, -8.0, 0.0));

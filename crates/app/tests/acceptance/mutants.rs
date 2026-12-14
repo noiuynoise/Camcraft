@@ -51,7 +51,8 @@ fn real_paths_with_a_defect_are_caught() {
             let m = Made { path, ..(*good).clone() };
             judge(f, &m).into_iter().filter(|(c, _)| *c != Check::Post).filter_map(|(c, v)| if let Verdict::Fail(w) = v { Some((c, w)) } else { None }).collect()
         };
-        assert_eq!(failing(&f, good.path.clone()), [], "{}: the unharmed path", f.id);
+        let harmless = failing(&f, good.path.clone());
+        assert!(harmless.is_empty(), "{}: the unharmed path: {harmless:?}", f.id);
         let (top, down, bottom) = (f.top, f.stepdown, f.bottom);
         let (plunge, asked) = (f.plunge_feed, f.clone());
         let level = move |m: &Mv, from: f64, to: f64| m.0.to.z < from - 1e-6 && m.0.to.z > to - 1e-6;

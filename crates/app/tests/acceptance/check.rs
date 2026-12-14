@@ -213,12 +213,11 @@ fn load(f: &Fixture, log: &CutLog) -> Verdict {
     if let Some(b) = log.deepest {
         return Verdict::Fail(format!("{head}; {} pieces of cut in stock taller than the stepdown {:.2}, the first: {:.2} mm, move {} at {}", log.deep, f.stepdown, b.over, b.at, place(b.p)));
     }
-    // The setting is climb: the stock on the right hand.
     if log.against > AGAINST * log.cut_length {
-        return Verdict::Fail(format!("{head}; {:.0} mm cut with the stock on the left only, climb asked", log.against));
+        return Verdict::Fail(format!("{head}; {:.0} mm cut the other way, {} asked", log.against, if f.climb { "climb" } else { "conventional" }));
     }
     let all = log.over.iter().fold(0.0, |s, o| s + o.length);
-    let head = format!("{head}, {all:.1} mm over {:.1}% in all, {:.1} mm against the climb", 100.0 * limit, log.against);
+    let head = format!("{head}, {all:.1} mm over {:.1}% in all, {:.1} mm cut the other way", 100.0 * limit, log.against);
     let worst = long.iter().copied().chain(log.over.iter().filter(|o| o.load > cap)).max_by(|a, b| a.load.total_cmp(&b.load));
     match worst {
         Some(o) => Verdict::Fail(format!(
@@ -238,7 +237,7 @@ fn load(f: &Fixture, log: &CutLog) -> Verdict {
 }
 
 /// The share of the cut that may read over the limit in short stretches,
-/// and the share that may be cut against the climb asked (the ends of a
+/// and the share that may be cut the other way than asked (the ends of a
 /// pass, where the stock wraps round the cutter).
 const OVER: f64 = 0.005;
 const AGAINST: f64 = 0.05;

@@ -95,6 +95,8 @@ pub struct Fixture {
     pub feed: f64,
     pub plunge_feed: f64,
     pub helix_radius: f64,
+    /// Climb milling: the stock on the right hand of the cutter's way.
+    pub climb: bool,
     pub asks: Asks,
 }
 
@@ -118,6 +120,7 @@ impl Fixture {
             feed: 1200.0,
             plunge_feed: 300.0,
             helix_radius: 2.0,
+            climb: true,
             asks: Asks::default(),
         }
     }

@@ -104,12 +104,8 @@ pub struct CutLog {
     /// place, and how tall it stands there.
     pub deep: usize,
     pub deepest: Option<Bite>,
-    /// Per move: does the disc stand clear of all stock at its start? One
-    /// more for the end of the path.
-    pub clear: Vec<bool>,
-    /// The length cut with the stock on the right hand, and on the left
-    /// only (a climb cut has it on the right).
-    pub climb: f64,
+    /// The length cut with stock on the one hand only that the direction
+    /// asked for (climb: right, conventional: left) never has it on alone.
     pub against: f64,
 }
 
@@ -199,7 +195,7 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
     let r = f.r();
     let stock = Stock::of(f);
     let floored = vec![false; stock.cells()];
-    let mut log = CutLog { links: Vec::new(), skim: 0.0, descents: Vec::new(), entries: Vec::new(), loads: vec![Vec::new(); path.moves.len()], over: Vec::new(), peak: 0.0, cut_length: 0.0, floored, stock, deep: 0, deepest: None, clear: Vec::new(), climb: 0.0, against: 0.0 };
+    let mut log = CutLog { links: Vec::new(), skim: 0.0, descents: Vec::new(), entries: Vec::new(), loads: vec![Vec::new(); path.moves.len()], over: Vec::new(), peak: 0.0, cut_length: 0.0, floored, stock, deep: 0, deepest: None, against: 0.0 };
     let sustained = 0.25 * f.tool_d;
     let mut gap = 0.0;
     let uses = uses(path);
@@ -213,7 +209,6 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
     for (i, (m, u)) in path.moves.iter().zip(&uses).enumerate() {
         let mut bite: Option<Bite> = None;
         let start = (m.from.x, m.from.y);
-        log.clear.push(log.stock.met(start, start, r, m.from.z + FALL).is_none_or(|s| s.into <= SKIM));
         let floor = m.from.z.min(m.to.z);
         for ([ax, ay, az], [bx, by, bz]) in pieces(m) {
             let (a, b, low) = ((ax, ay), (bx, by), az.min(bz));
@@ -238,8 +233,8 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
                 }
                 if load > 0.0 {
                     let (on, from) = (hands(&log.stock, mid, dir, low, r), CELL / f.tool_d);
-                    log.climb += if on.0 > from { len } else { 0.0 };
-                    log.against += if on.0 <= from && on.1 > from { len } else { 0.0 };
+                    let (good, bad) = if f.climb { on } else { (on.1, on.0) };
+                    log.against += if good <= from && bad > from { len } else { 0.0 };
                 }
                 if load > limit {
                     gap = 0.0;
@@ -294,7 +289,5 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
         }
     }
     log.over.extend(stretch);
-    let end = path.moves.last().map_or((0.0, 0.0, f.top), |m| (m.to.x, m.to.y, m.to.z));
-    log.clear.push(log.stock.met((end.0, end.1), (end.0, end.1), r, end.2 + FALL).is_none_or(|s| s.into <= SKIM));
     log
 }

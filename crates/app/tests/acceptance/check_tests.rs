@@ -35,12 +35,13 @@ pub fn arc(role: MoveRole, x: f64, y: f64, c: (f64, f64), ccw: bool) -> Step {
     Step { role: Some(role), rapid: false, to: (x, y, 0.0), arc: Some((c.0, c.1, ccw)), feed: FEED }
 }
 
-/// A 20 mm square part with 1.4 mm of stock round it, one level 10 deep.
+/// A 20 mm square part with 1.4 mm of stock round it, one level 10 deep,
+/// cut counter-clockwise round the outside: conventional.
 pub fn fixture() -> Fixture {
     let square = super::geom::rect(-10.0, -10.0, 10.0, 10.0);
     let part = Part { wall: square, hole: None, shelf: None, base: None };
     let asks = Asks { lead_in: Some(3.0), lead_out: Some(3.0), min_radius: Some(2.0), link_feed: Some(LINK), ..Asks::default() };
-    Fixture { id: "hand", part, stock: ((-11.4, -11.4), (11.4, 11.4)), load: 0.2, stepdown: 10.0, asks, ..acc2() }
+    Fixture { id: "hand", part, stock: ((-11.4, -11.4), (11.4, 11.4)), load: 0.2, stepdown: 10.0, climb: false, asks, ..acc2() }
 }
 
 // The good lap's steps, by index.
@@ -122,7 +123,7 @@ fn part_clear_catches_a_centre_inside_r_and_a_cut_under_the_floor() {
     s.insert(CORNER, line(MoveRole::Cut, 15.0, 10.0, 0.0, FEED));
     fails(&fixture(), &made(&s), Check::PartClear, "nearest centre 4.950", &[]);
     let deep: Vec<Step> = good().into_iter().map(|s| Step { to: (s.to.0, s.to.1, if s.rapid { s.to.2 } else { -0.5 }), ..s }).collect();
-    fails(&fixture(), &made(&deep), Check::PartClear, "under the floor", &[Check::AreaLeft]);
+    fails(&fixture(), &made(&deep), Check::PartClear, "under the floor", &[Check::AreaLeft, Check::Load]);
 }
 
 #[test]
@@ -223,7 +224,7 @@ fn min_radius_catches_a_tight_arc_and_a_sharp_corner() {
     s[SIDE].to.1 = 15.0;
     // Turned in the air so sharply, it is two walks as well.
     s.remove(CORNER);
-    fails(&f(2.0), &made(&s), Check::MinRadius, "2.000 asked", &[Check::LeadIn, Check::LeadOut]);
+    fails(&f(2.0), &made(&s), Check::MinRadius, "2.000 asked", &[Check::LeadIn, Check::LeadOut, Check::LinkClear]);
 }
 
 /// An asked radius is not charged for the stock it cannot reach: in the
