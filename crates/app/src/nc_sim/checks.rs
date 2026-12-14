@@ -79,6 +79,7 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::PlungeIntoStock { at }
         | Warning::StandInDive { at, .. }
         | Warning::EngagementExceeded { at, .. }
+        | Warning::SetupStockAssumed { at }
         | Warning::AreaLeftUncut { at, .. } => (K::Path, *at),
     }
 }

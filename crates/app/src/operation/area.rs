@@ -115,7 +115,7 @@ pub(super) fn pocket_region_on_part(
 /// `planes`; `None` when nothing stands inside (the caller keeps its own
 /// byte-stable reading). A plane where the part fills the whole area is
 /// the named refusal `full` spells - never a cut into the part.
-fn minus_standing(
+pub(super) fn minus_standing(
     enclosed: &Region,
     part: &[Triangle],
     planes: &[f64],

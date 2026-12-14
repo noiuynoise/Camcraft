@@ -90,6 +90,9 @@ impl SetOperationGeometry {
                     base.kind()
                 )));
             };
+            if let Some(why) = crate::operation::loop_rows_conflict(world, &rows) {
+                return Err(CommandError::Invalid(why));
+            }
             loops.sides.clear();
             for row in &rows {
                 loops.set_side(&row.pick, row.side);

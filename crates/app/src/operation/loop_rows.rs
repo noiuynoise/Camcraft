@@ -30,11 +30,7 @@ pub(super) fn orphan(world: &World, src: &SrcRef, rows: &[LoopSideRow]) -> Optio
 /// The refusal of the whole operation's rows.
 pub(super) fn refusal(world: &World, src: &SrcRef, params: &OpParams) -> Option<String> {
     let OpParams::Adaptive2D { loops, .. } = params else { return None };
-    orphan(world, src, &loops.sides).or_else(|| {
-        // The region law of an Outside loop is not here yet: never cut its
-        // Inside in silence.
-        loops.any_outside().then(|| "a 2D Adaptive loop set to Outside is not machined yet - set it to Inside".into())
-    })
+    orphan(world, src, &loops.sides)
 }
 
 /// The rows that an edit brings: a row that it did not change cannot hold
@@ -47,6 +43,18 @@ pub(super) fn edit_refusal(world: &World, src: &SrcRef, params: &OpParams, prev:
     };
     let new: Vec<LoopSideRow> = loops.sides.iter().filter(|r| !old.contains(r)).cloned().collect();
     orphan(world, src, &new)
+}
+
+/// One pick named with both sides in one command: refused, so that neither
+/// side wins by its place in the list.
+pub(crate) fn conflict(world: &World, rows: &[LoopSideRow]) -> Option<String> {
+    let twice = rows.iter().enumerate().find(|(i, r)| rows[..*i].iter().any(|p| p.pick == r.pick && p.side != r.side))?.1;
+    Some(format!(
+        "{} (entity '{}', {}) is set to both inside and outside - give it one side",
+        crate::pick::geo_label(world, &twice.pick),
+        twice.pick.entity,
+        twice.pick.feature
+    ))
 }
 
 /// A re-pick drops the rows of the picks that left, in the same command.

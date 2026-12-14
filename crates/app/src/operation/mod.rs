@@ -243,7 +243,14 @@ mod contour_sketch;
 mod contour_sketch_open;
 mod contour_chain_rows;
 mod loop_rows;
-pub(crate) use loop_rows::reconcile as reconcile_loop_rows;
+pub(crate) use loop_rows::{conflict as loop_rows_conflict, reconcile as reconcile_loop_rows};
+// The region of a 2D Adaptive with a loop set to Outside.
+mod loop_arrows;
+pub use loop_arrows::{LoopArrow, loop_mates, loop_side_arrows};
+mod loop_paint;
+mod loop_picks;
+mod loop_region;
+mod stock_contour;
 pub(crate) use contour_chain_rows::{reconcile_chain_rows, side_edit_sane, side_pick_sane};
 mod chamfer_edge_z;
 mod chamfer_sketch;
