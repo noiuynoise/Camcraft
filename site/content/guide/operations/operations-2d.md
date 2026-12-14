@@ -802,6 +802,22 @@ each level from the floor up to the clearance height. Beside a protected
 item that is lower than the top of the cut, it leaves more stock than
 2D Offset, which keeps out level by level.
 
+**Arc lead-in** and **Arc lead-out** (Lead in / Lead out tab), off by
+default: each pass starts and ends on a horizontal arc at the cutting depth,
+tangent to the pass. Before it the tool comes down clear of the stock and
+runs out level on a vertical arc, so that it is at full depth before it
+meets stock; the lead-out is the mirror. **Arc radius**, **Arc sweep** (at
+most 90°) and **Vertical radius** are set for each of the two. Auto is 10%
+of the tool diameter for both radii, or 0.9 and 0.5 of the **Minimum cutting
+radius** where that is set: such leads fit beside every wall. A vertical
+radius of 0 is no vertical arc. A pass can end up to 2 mm early for its
+lead-out, only where other passes cut what it leaves. Where an arc has no
+room, that one lead is straight, and the warning `lead_straight` gives the
+count; the notes name the places. A closed pocket still enters by the helix
+or ramp. The Offset rings that replace a plan, the bored lanes of the
+Trochoidal method and levels round a **Do not touch** item take no arc
+leads, and say so.
+
 **Common refusals:** as Pocket. With **Method = Trochoidal**, **Pass
 starts at** Inside.
 

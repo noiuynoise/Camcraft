@@ -22,8 +22,19 @@
 - A straight lead adds no move: the pass starts or ends where the plan had
   it, with the planner's own checked landing or lift. Its vertical arc stands
   only where its run-in is clear of the walls and of all stock.
-- Each radius is 10 % of the tool diameter by default. A vertical radius of 0
-  is no vertical arc.
+- Each radius is 10 % of the tool diameter by default. Under a minimum
+  cutting radius R the defaults are 0.9 R and 0.5 R: the legal area is then
+  a union of discs of radius R, so the horizontal arc and the straight run
+  behind it (0.536 R at 90 degrees) stay in the disc that touches the wall
+  where the pass ends. The page says so where an asked size is outside this.
+  A vertical radius of 0 is no vertical arc.
+- A pass that runs into a wall at a slant has its end cut back to the first
+  place (steps of 0.1 mm, at most 2 mm) where the arc clears the wall. Only
+  where the rest of the plan cuts all that the piece would have, read on
+  exact areas; and no pass is cut back where another then reads over the load.
+- Where no lifted return reaches a lead, the return goes over the retract
+  plane and keeps both arcs. The rapid lands only where the whole disc and
+  the arc's run stand on floor already cut, read on exact areas.
 - A closed pocket enters in its material on the helix or ramp, so its first
   pass has no arc lead-in, and that is no miss.
 

@@ -118,7 +118,10 @@ fn measure() {
 /// the planned one went over the retract plane already, or the straight
 /// chord between the leads runs over the part, over stock, or is free (the
 /// vertical arcs, or an earlier link, stand in the way).
-fn roads(z: &AirZones, l: &Led, fresh: &Raster, p: &Plan<'_>) -> BTreeMap<&'static str, usize> {
+fn roads(z: &AirZones, l: &Led, fresh: &Raster, p: &Plan<'_>) -> (BTreeMap<&'static str, usize>, String) {
+    // The returns that only the leads send over the plane: how many, their
+    // way across, and the planned links' length.
+    let (mut new, mut across, mut plain) = (0usize, 0.0f64, 0.0f64);
     let mut ras = fresh.clone();
     let mut n: BTreeMap<&'static str, usize> = BTreeMap::new();
     for (k, (w, e)) in l.walks.iter().zip(&l.ends).enumerate() {
@@ -129,6 +132,13 @@ fn roads(z: &AirZones, l: &Led, fresh: &Raster, p: &Plan<'_>) -> BTreeMap<&'stat
             let free = |w: &[Point2], a: Option<Point2>, on: bool| a.or(if on { w.first().copied() } else { w.last().copied() }).unwrap_or_default();
             let a = free(&l.walks[j], l.ends[j].off.arc.as_ref().map(|a| a.free(false)), false);
             let b = free(w, e.on.arc.as_ref().map(|a| a.free(true)), true);
+            if led_high && !was_high {
+                new += 1;
+                across += super::front::dist(a, b);
+                if let (Some(Some(ret)), Some(&from)) = (z.joins.get(k), z.walks[j].last()) {
+                    plain += super::lift_link::legs(from, ret).iter().map(|l| super::front::dist(l.0, l.1)).sum::<f64>();
+                }
+            }
             let why = match (was_high, crate::machining2d::slots::chord_clears(p.legal, a, b), ras.capsule_clear(a, b, p.r - super::lift_link::GRAZE)) {
                 (true, ..) => ("planned over the plane: led", "planned over the plane: LOST"),
                 (_, false, _) => ("part between: over the plane", "part between: LOST"),
@@ -141,7 +151,7 @@ fn roads(z: &AirZones, l: &Led, fresh: &Raster, p: &Plan<'_>) -> BTreeMap<&'stat
             ras.walk(path, p.r, p.rim, p.step);
         }
     }
-    n
+    (n, format!("{new} new over the plane, {across:.0} mm across for {plain:.0} mm of link"))
 }
 
 /// The walk ends cut back for a lead, and the most stock (mm2) that only
