@@ -457,13 +457,6 @@ impl Grid {
         self.capsule(a, b, rad).all(|(i, m)| self.bits[i] & m == 0)
     }
 
-    /// As [`Grid::clear`], read on the safe layer: no cell where any stock
-    /// may stand (a film under a cell too) has its centre in the capsule.
-    pub fn clear_safe(&self, a: Point2, b: Point2, rad: f64) -> bool {
-        let lay = self.lay;
-        self.capsule(a, b, rad).all(|(i, m)| self.bits.get(lay + i).is_none_or(|w| w & m == 0))
-    }
-
     /// A place in the undo log.
     pub fn mark(&self) -> usize {
         self.log.len()
