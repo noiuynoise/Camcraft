@@ -28,7 +28,7 @@ use super::pocket_hsm::{EntryRoom, PLAN_TOL, Planned, in_air, over_budget, trian
 /// The share of the plan's walks the steer planner stopped short of, or lanes
 /// it could not open. The op still posts; the app names each as a warning.
 #[derive(Clone, Debug, PartialEq)]
-pub(in crate::machining2d) enum SteerStop {
+pub enum SteerStop {
     /// The plan stopped on its cap of barren starts (each cleared under
     /// 0.5 mm2): `rest_pct` of the stock stands.
     Barren { rest_pct: f64 },
@@ -43,7 +43,7 @@ pub(in crate::machining2d) enum SteerStop {
 
 /// The posted path, and why the plan stopped short, if it did.
 #[derive(Clone, Debug)]
-pub(in crate::machining2d) struct SteeredOut {
+pub struct SteeredOut {
     pub path: WithAir,
     pub stops: Vec<SteerStop>,
 }
@@ -89,7 +89,7 @@ fn prepared(p: &PocketParams) -> (PocketParams, ZoneAsk) {
 /// that seat. Refused: a bad setup, no stock outline, a walk 0 in material
 /// (a closed pocket), a helix or plunge restart, a plan a gate refuses, a
 /// mapped link the emitter refuses.
-pub(in crate::machining2d) fn adaptive_op_steered(
+pub fn adaptive_op_steered(
     region: &Region,
     p: &PocketParams,
     side: &StartSide,
@@ -279,6 +279,7 @@ fn tail_segs(poly: &[Point2], h: f64) -> Vec<Seg> {
 /// microlift's base lift. Refused by name: an empty plan, a helix or plunge
 /// link (walk 0 in a closed pocket, or a later restart), a walk with no
 /// link or two.
+#[cfg(test)]
 pub(in crate::machining2d) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<Mapped, String> {
     mapped_on(p, open, lift, rule, None)
 }

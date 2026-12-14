@@ -82,6 +82,8 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::EngagementExceeded { at, .. }
         | Warning::SetupStockAssumed { at }
         | Warning::CornerLeft { at, .. }
+        | Warning::SteeredStopped { at, .. }
+        | Warning::SteeredLaneClosed { at, .. }
         | Warning::AreaLeftUncut { at, .. } => (K::Path, *at),
     }
 }

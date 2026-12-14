@@ -233,6 +233,15 @@ pub enum Warning {
     /// the radius asked; `at` is the first cut. Advisory: the user asked
     /// for the radius, and no cut of the path is wrong.
     CornerLeft { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, area_mm2: f64, share_pct: f64, radius_mm: f64 },
+    /// 2D Adaptive, Steered method: the plan stopped on a cap of its own (barren
+    /// starts, passes or laps) with `rest_pct` % of the stock still standing;
+    /// `at` is the first cut. Advisory: every move posted is checked, and the
+    /// stock left is for another pass - but never silent.
+    SteeredStopped { at: usize, rest_pct: f64 },
+    /// 2D Adaptive, Steered method: the minimum cutting radius closes the lane
+    /// to `share_pct` % of the stock in the area, so the plan does not reach
+    /// it; `at` is the first cut. Advisory: the user asked for the radius.
+    SteeredLaneClosed { at: usize, share_pct: f64 },
 }
 
 impl Warning {
@@ -240,7 +249,8 @@ impl Warning {
     /// readings - the scallop (M13.9), the probe search, the sinker
     /// order, the undersize drill, the strategy fallback, the flute
     /// reach (#3525), the plunge depth (#3679), a piece left uncut
-    /// (#6102) and a corner left by a minimum radius - which name a risk
+    /// (#6102), a corner left by a minimum radius and the two readings of the
+    /// Steered plan's stop - which name a risk
     /// the collision laws alone decide.
     #[must_use]
     pub fn blocks_post(&self) -> bool {
@@ -258,7 +268,9 @@ impl Warning {
                 | Warning::EngagementExceeded { .. }
                 | Warning::AreaLeftUncut { .. }
                 | Warning::SetupStockAssumed { .. }
-                | Warning::CornerLeft { .. })
+                | Warning::CornerLeft { .. }
+                | Warning::SteeredStopped { .. }
+                | Warning::SteeredLaneClosed { .. })
     }
 
     /// The envelope report's unjudged hidden half, as the warning that
