@@ -56,19 +56,22 @@ Everything below sits on `main` 43f308eac. Nothing is independently reviewed. No
 All other `adaptive-2d/*` branches are fully contained in p3-film.
 
 ## Prototype: where it stands
-Read `steer-state.md` (written by the agent that built it), if present, for the module list and commands.
+Read `steer-state.md` (written by the agent that built it) for the module list and commands.
 - Gate 1, overlap measure: PASSED. A grid of 0.01 to 0.02 mm for a 10 mm tool reads within -0.14 to +0.32 % of the diameter.
   0.08 mm is too coarse: full step is 14.64 %, the limit 15.38 %.
 - The user's overlap is stricter than the old load reading for stock met head-on (0.3 mm film: 19.9 % against 7.5 %). The old
   reading is up to 0.4 % high on its own grid.
-- Gate 2, 12 passes into a wall at 90, 45 and 10 degrees (minimum radius 0.5 and 2 mm): the plot `tools/steer/g2_fronts.png` shows even
-  spacing at full step and an eased end at the wall, about 4 to 6 s per case. OPEN: at the 90 degree wall the overlap
-  peaks slightly over the limit, about 15.5 to 15.8 % read off the plot, against 15.38 %. This breaks the "never over" rule and must be fixed, not tolerated.
+- Gate 2, 12 passes into a wall at 90, 45 and 10 degrees (turn radius 0.5 and 2 mm): PARTLY met. Plot `tools/steer/g2_fronts.png`.
+  Worst overlap 15.2 % (limit 15.38), even spacing, full width in the middle. NOT met: at the 90 degree wall the front bends up into
+  a fillet of leftover stock that grows, 38 to 40 mm2 after 12 passes and about 83 mm2 after 45, more slowly each time. The builder's
+  formula says it levels off near 191 mm2 (18 mm high); no run shows that yet. An earlier plot that went over the limit was fixed.
+- Speed: about 1 ms a step, 4.5 s for 12 passes of 80 mm. Too slow for whole plans; profile it.
 - Gate 3 not started: link planner, then ACC-2 (seven-sided part), S (U-shaped stock), T (diamond) and a channel (Q), at no
   minimum radius and 2 mm, against the old planner at dcd79dd90.
 
 ## Next steps
-1. Close gate 2: no reading over the limit at the 90 degree wall, with a pinned test.
+1. The fillet at square walls: see on the real shapes whether later passes from another side eat it. If not, add lighter corner
+   passes (DH in `decisions.md`). Accepting leftover stock there is the user's decision.
 2. Build the link planner as the concept says. Reuse the lift-over link of `lift_over.rs`.
 3. Gate 3 on the four shapes. Columns: stock left, worst load by both readings, cut / air / link length, links by kind,
    passes, islands left, share of cut under half load, smallest turn, plan time. Then show the user old and new side by side.
