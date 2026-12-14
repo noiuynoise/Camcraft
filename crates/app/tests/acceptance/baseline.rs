@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::check::Check::{self, *};
-use super::fixture::{Asks, Fixture, acc5, all};
+use super::fixture::{Asks, Fixture, acc2, acc3b2, acc3b3, acc5, all};
 use super::geom::{area, inside};
 use super::lower::{self, NO_CONTOUR, NO_LEAD_OUT, NO_LINK_FEED, NO_LOOP_SIDE, NO_MIN_RADIUS, world_of};
 use super::probes::{Area, Probe};
