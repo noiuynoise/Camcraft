@@ -69,6 +69,8 @@ mod contour5d_window;
 mod adaptive_loop_side;
 #[path = "operations/adaptive_stock_contour.rs"]
 mod adaptive_stock_contour;
+#[path = "operations/adaptive_stock_contour_safety.rs"]
+mod adaptive_stock_contour_safety;
 #[path = "operations/fillet_top_face.rs"]
 mod fillet_top_face;
 

@@ -115,8 +115,11 @@ fn list(ui: &mut Ui, state: &mut State, target: &str) {
 }
 
 fn draw_row(ui: &mut Ui, state: &mut State, target: &str, i: usize, row: &StockContourRow, side: StockSide) {
-    ui.horizontal_wrapped(|ui| {
-        ui.label(&row.label);
+    // The name has a line to itself (cut with "..." where it is long) and the
+    // buttons stand under it: a wrapped row would push the panel wider than its
+    // column and leave a blank band under the list.
+    ui.add(egui::Label::new(&row.label).truncate());
+    ui.horizontal(|ui| {
         if row.open {
             let tip = "this open chain is closed along its end tangents to the stock outline; click to take the stock from its other side";
             if small_button(ui, side_label(side)).on_hover_text(tip).clicked() {

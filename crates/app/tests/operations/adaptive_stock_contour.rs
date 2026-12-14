@@ -26,7 +26,7 @@ use flecs_ecs::prelude::World;
 
 const TOOL: &str = "EM-1000-4FL";
 const R: f64 = 5.0;
-const H: f64 = 5.0;
+pub(super) const H: f64 = 5.0;
 /// The stock is this half wide: 80 x 80 x 5.
 const S: f64 = 40.0;
 /// The part is this half wide: 40 x 40.
@@ -35,12 +35,12 @@ const PART: f64 = 20.0;
 const BAND: f64 = 2.0;
 const GRID: f64 = 1.0;
 
-struct Job {
-    world: World,
-    h: History,
+pub(super) struct Job {
+    pub(super) world: World,
+    pub(super) h: History,
 }
 
-fn dxf(layers: &[(&str, bool, &[P2])]) -> String {
+pub(super) fn dxf(layers: &[(&str, bool, &[P2])]) -> String {
     let mut s = String::from("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n");
     for (layer, closed, pts) in layers {
         s.push_str(&format!("0\nLWPOLYLINE\n8\n{layer}\n90\n{}\n70\n{}\n", pts.len(), u8::from(*closed)));
@@ -54,18 +54,24 @@ fn dxf(layers: &[(&str, bool, &[P2])]) -> String {
 
 /// A 40 x 40 plate in an 80 x 80 stock, the 10 mm tool, a 2D Adaptive with
 /// the part's rim Outside, and a drawing "lines" holding `layers`.
-fn job(layers: &[(&str, bool, &[P2])]) -> Job {
+pub(super) fn job(layers: &[(&str, bool, &[P2])]) -> Job {
+    job_with(layers, H, |_| {})
+}
+
+/// [`job`] with a part and stock `height` tall and the tool ground by `grind`.
+pub(super) fn job_with(layers: &[(&str, bool, &[P2])], height: f64, grind: impl Fn(&mut camcraft_app::tools::Tool)) -> Job {
     let mut tris = Vec::new();
-    plate(&rect(-PART, -PART, PART, PART), None, 0.0, H, &mut tris);
+    plate(&rect(-PART, -PART, PART, PART), None, 0.0, height, &mut tris);
     let (world, mut h) = (new_world(), History::default());
     h.execute(&world, ImportModel::from_mesh("part", Mesh::from_facets(tris)));
-    let stock = StockShape::Box { dx: 2.0 * S, dy: 2.0 * S, dz: H };
+    let stock = StockShape::Box { dx: 2.0 * S, dy: 2.0 * S, dz: height };
     h.execute(&world, SetStock::new(&world, stock, Location::default()).expect("stock"));
-    let tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
+    let mut tool = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
+    grind(&mut tool);
     h.execute(&world, AddTool::new(&world, TOOL, tool).expect("tool"));
     let text = dxf(layers);
     h.execute(&world, ImportDxf::from_bytes(&world, None, "lines.dxf", text.as_bytes(), &DxfOptions::default()).expect("drawing"));
-    let rim = rim(&world);
+    let rim = rim(&world, height);
     let params = operation::seed_params(OpType::Adaptive2D.ordinal());
     h.execute(&world, CreateOperation::new(&world, "A1", TOOL, SrcRef::Selection(rim.clone()), params).expect("create"));
     let rows = rim.iter().map(|pick| LoopSideRow { pick: pick.clone(), side: LoopSide::Outside }).collect();
@@ -74,10 +80,10 @@ fn job(layers: &[(&str, bool, &[P2])]) -> Job {
 }
 
 /// The edge chains of the part's top rim.
-fn rim(world: &World) -> Vec<GeoSel> {
+fn rim(world: &World, height: f64) -> Vec<GeoSel> {
     let f = model::features_of(world, &model::find_by_name(world, "part").expect("model")).expect("features");
     let mut picks: Vec<GeoSel> = Vec::new();
-    for c in feature::chains(&f).into_iter().filter(|c| feature::chain_points(&f, c).iter().all(|p| (p[2] - H).abs() < 1e-9)) {
+    for c in feature::chains(&f).into_iter().filter(|c| feature::chain_points(&f, c).iter().all(|p| (p[2] - height).abs() < 1e-9)) {
         let g = GeoSel { entity: "part".into(), feature: FeatureSel::Chain(c.id) };
         if !picks.contains(&g) {
             picks.push(g);
@@ -88,20 +94,20 @@ fn rim(world: &World) -> Vec<GeoSel> {
 }
 
 /// The pick of the drawing's one chain on `layer`.
-fn chain(world: &World, layer: &str) -> GeoSel {
+pub(super) fn chain(world: &World, layer: &str) -> GeoSel {
     let (_, sk) = camcraft_app::sketch::find(world, "lines").expect("the drawing");
     let chains = sk.data.chains().by_layer(layer);
     assert_eq!(chains.len(), 1, "one chain on {layer}");
     GeoSel { entity: "lines".into(), feature: FeatureSel::SketchChain(chains[0].id()) }
 }
 
-fn op_of(world: &World) -> Operation {
+pub(super) fn op_of(world: &World) -> Operation {
     model::operation_of(world, &model::find_by_name(world, "A1").expect("op")).expect("operation")
 }
 
 impl Job {
     /// The command that sets the contour, or its refusal.
-    fn declare(&mut self, contour: Vec<StockContour>) -> Result<(), String> {
+    pub(super) fn declare(&mut self, contour: Vec<StockContour>) -> Result<(), String> {
         let mut params = op_of(&self.world).params;
         if let OpParams::Adaptive2D { loops, .. } = &mut params {
             loops.stock_contour = contour;
@@ -111,12 +117,12 @@ impl Job {
         Ok(())
     }
 
-    fn pick(&mut self, layer: &str, side: StockSide) -> Result<(), String> {
+    pub(super) fn pick(&mut self, layer: &str, side: StockSide) -> Result<(), String> {
         let g = chain(&self.world, layer);
         self.declare(vec![StockContour::Picked { picks: vec![g], side }])
     }
 
-    fn generate(&self) -> Result<(Toolpath, Vec<Warning>), String> {
+    pub(super) fn generate(&self) -> Result<(Toolpath, Vec<Warning>), String> {
         operation::generate(&self.world, &op_of(&self.world), "A1").map_err(|e| e.to_string())
     }
 }
@@ -150,7 +156,7 @@ fn misfits(world: &World, path: &Toolpath, want: impl Fn(f64, f64) -> bool, kept
     (left, cut)
 }
 
-const CONTOUR: &[P2] = &[(-22.0, -22.0), (22.0, -22.0), (22.0, 22.0), (-22.0, 22.0)];
+pub(super) const CONTOUR: &[P2] = &[(-22.0, -22.0), (22.0, -22.0), (22.0, 22.0), (-22.0, 22.0)];
 
 /// A part roughed to 2 mm oversize, the roughing picked, a 10 mm tool: it
 /// enters in the air, cuts only the band, and what is beyond is nothing.

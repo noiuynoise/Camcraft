@@ -134,6 +134,24 @@ fn the_picked_contour_stands_in_the_viewport_in_its_own_colour() {
     assert_eq!(after.iter().filter(|m| m.rgb == palette.bound_include).count(), before.iter().filter(|m| m.rgb == palette.bound_include).count(), "the machined loops' arrows are unchanged");
 }
 
+/// An open chain's row fits the panel at its normal width: the side button and
+/// Remove stand inside it, Delete operation is not cut off, and no blank band
+/// opens between the list and the note under it.
+#[test]
+fn an_open_chain_row_fits_the_panel_and_leaves_no_blank_band() {
+    let _g = snapshot_guard();
+    let mut h = armed();
+    take_chain(&mut h, "line");
+    let screen = 1400.0;
+    let right = |h: &Harness<'static, ShellUi>, label: &str| h.get_by_role_and_label(Role::Button, label).rect();
+    let (side, remove, delete) = (right(&h, "Stock on the left"), right(&h, "Remove"), right(&h, "Delete operation"));
+    assert!(delete.right() <= screen, "Delete operation is whole: {delete:?}");
+    assert!(side.right() <= delete.right() && remove.right() <= delete.right(), "the row stays in the panel: {side:?} {remove:?} {delete:?}");
+    assert!(remove.right() <= screen - 8.0, "Remove is on screen: {remove:?}");
+    let note = h.get_by_label(STOCK_DECLARED).rect();
+    assert!(note.top() - remove.bottom() < 40.0, "no blank band under the list: remove {remove:?} note {note:?}");
+}
+
 /// Opt-in evidence: the section armed, with a closed contour, and with an
 /// open chain, written to the folder `CAMCRAFT_STOCK_CONTOUR_SHOTS_OUT` names.
 #[test]
