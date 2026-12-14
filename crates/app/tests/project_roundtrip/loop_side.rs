@@ -11,7 +11,7 @@ use camcraft_app::commands::{AddTool, CreateOperation, EditOperationParams, Hist
 use camcraft_app::geometry::{Point3, cube};
 use camcraft_app::model;
 use camcraft_app::operation::{
-    self, AdaptiveLoops, FeatureSel, GeoSel, LoopSide, LoopSideRow, OpParams, OpType, SrcRef, StockContour, seed_params,
+    self, AdaptiveLoops, FeatureSel, GeoSel, LoopSide, LoopSideRow, OpParams, OpType, SrcRef, StockContour, StockSide, seed_params,
 };
 use camcraft_app::project::{self, LOOP_SIDE_PROJECT_VERSION, PROJECT_VERSION};
 use camcraft_app::schema::Location;
@@ -184,4 +184,62 @@ fn a_retype_drops_the_rows() {
     let there = operation::retype_params(&sided, OpType::Offset2D.ordinal());
     let back = operation::retype_params(&there, OpType::Adaptive2D.ordinal());
     assert!(matches!(back, OpParams::Adaptive2D { loops, .. } if loops == AdaptiveLoops::default()));
+}
+
+fn picked(picks: Vec<GeoSel>, side: StockSide) -> StockContour {
+    StockContour::Picked { picks, side }
+}
+
+#[test]
+fn picked_stock_contours_round_trip_undo_and_step_the_version() {
+    let (world, mut h) = world();
+    let [top, bottom] = faces(&world);
+    let want = AdaptiveLoops {
+        sides: outside(&top),
+        stock_contour: vec![picked(vec![top.clone(), bottom.clone()], StockSide::Right), picked(vec![bottom], StockSide::Left)],
+    };
+    assert!(with_loops(&world, want.clone()).is_sane());
+    h.execute(&world, EditOperationParams::new(&world, "A1", with_loops(&world, want.clone())).expect("edit"));
+    let text = project::save_text(&world).expect("save");
+    assert_eq!(version(&text), u64::from(LOOP_SIDE_PROJECT_VERSION), "a picked contour steps the file");
+    let back = new_world();
+    project::open(&back, &text).expect("open");
+    assert_eq!(loops_of(&back), want, "picks and sides come back whole");
+    assert_eq!(project::save_text(&back).expect("save again"), text, "byte-identical round trip");
+    // One edit, one undo step.
+    h.undo(&world);
+    assert_eq!(loops_of(&world), AdaptiveLoops::default());
+    assert_eq!(version(&project::save_text(&world).expect("save")), u64::from(PROJECT_VERSION), "undone, the file is as it was");
+}
+
+#[test]
+fn a_picked_contour_alone_with_every_loop_inside_is_kept_and_stamped() {
+    let (world, _) = world();
+    let [top, bottom] = faces(&world);
+    let digest = |stock_contour: Vec<StockContour>| {
+        let entity = model::find_by_name(&world, "A1").expect("op");
+        let mut op = model::operation_of(&world, &entity).expect("operation");
+        op.params = with_loops(&world, AdaptiveLoops { sides: Vec::new(), stock_contour });
+        camcraft_app::operation::op_stamp(&world, &op, "A1").expect("a stamp")
+    };
+    let plain = digest(Vec::new());
+    let one = digest(vec![picked(vec![top.clone()], StockSide::Left)]);
+    assert_ne!(plain, one, "a picked contour is read by the plan, so it moves the stamp with no Outside loop");
+    assert_ne!(one, digest(vec![picked(vec![top.clone()], StockSide::Right)]), "the stock side moves it");
+    assert_ne!(one, digest(vec![picked(vec![bottom], StockSide::Left)]), "so does the pick");
+    assert_eq!(plain, digest(vec![StockContour::StockOutline]), "the setup stock outline alone reads nothing new");
+}
+
+#[test]
+fn an_empty_vertex_or_repeated_contour_is_refused() {
+    let (world, _) = world();
+    let [top, _] = faces(&world);
+    let point = GeoSel { feature: FeatureSel::Vertex(7), ..top.clone() };
+    for bad in [
+        vec![picked(Vec::new(), StockSide::Left)],
+        vec![picked(vec![point], StockSide::Left)],
+        vec![picked(vec![top.clone()], StockSide::Left), picked(vec![top.clone()], StockSide::Right)],
+    ] {
+        assert!(!with_loops(&world, AdaptiveLoops { sides: Vec::new(), stock_contour: bad.clone() }).is_sane(), "{bad:?}");
+    }
 }

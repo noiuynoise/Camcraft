@@ -67,6 +67,8 @@ mod contour5d_window;
 // The side of each picked loop of a 2D Adaptive, and its stock contour.
 #[path = "operations/adaptive_loop_side.rs"]
 mod adaptive_loop_side;
+#[path = "operations/adaptive_stock_contour.rs"]
+mod adaptive_stock_contour;
 #[path = "operations/fillet_top_face.rs"]
 mod fillet_top_face;
 

@@ -178,3 +178,7 @@ pub(super) fn join(label: &str, mut runs: Vec<Vec<Point2>>) -> Result<Vec<Point2
     }
     Ok(chain)
 }
+
+#[cfg(test)]
+#[path = "stock_contour_close_tests.rs"]
+mod tests;

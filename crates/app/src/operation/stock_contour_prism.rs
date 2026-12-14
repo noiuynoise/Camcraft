@@ -34,3 +34,39 @@ pub(super) fn prism(region: &Region, z0: f64, z1: f64) -> Result<Vec<Triangle>, 
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geo2d::Loop;
+
+    fn square(x0: f64, y0: f64, x1: f64, y1: f64) -> Loop {
+        Loop::new(vec![Point2::new(x0, y0), Point2::new(x1, y0), Point2::new(x1, y1), Point2::new(x0, y1)]).expect("loop")
+    }
+
+    /// The signed volume of a closed mesh by the divergence theorem: positive
+    /// where every facet faces out.
+    fn volume(tris: &[Triangle]) -> f64 {
+        tris.iter()
+            .map(|t| {
+                let (a, b, c) = (t.a, t.b, t.c);
+                (a.x * (b.y * c.z - b.z * c.y) - a.y * (b.x * c.z - b.z * c.x) + a.z * (b.x * c.y - b.y * c.x)) / 6.0
+            })
+            .sum()
+    }
+
+    #[test]
+    fn a_prism_is_closed_and_faces_out_with_a_hole_too() {
+        let plain = Region::new(vec![square(0.0, 0.0, 10.0, 10.0)]).expect("region");
+        assert!((volume(&prism(&plain, 1.0, 6.0).expect("prism")) - 500.0).abs() < 1e-6);
+        let holed = Region::new(vec![square(0.0, 0.0, 10.0, 10.0), square(4.0, 4.0, 6.0, 6.0)]).expect("region");
+        let v = volume(&prism(&holed, 0.0, 5.0).expect("prism"));
+        assert!((v - 96.0 * 5.0).abs() < 1e-6, "{v}");
+    }
+
+    #[test]
+    fn a_stock_with_no_height_is_refused_by_name() {
+        let r = Region::new(vec![square(0.0, 0.0, 1.0, 1.0)]).expect("region");
+        assert!(prism(&r, 2.0, 2.0).is_err() && prism(&r, f64::NAN, 2.0).is_err());
+    }
+}
