@@ -325,7 +325,7 @@ impl Raster {
 /// The x-interval of the capsule `{q : dist(q, ab) <= r}` on the line
 /// `y`: the union of the two end discs' chords and the band's, which is
 /// one interval because the capsule is convex.
-fn capsule_row(a: Point2, b: Point2, r: f64, y: f64) -> Option<(f64, f64)> {
+pub(super) fn capsule_row(a: Point2, b: Point2, r: f64, y: f64) -> Option<(f64, f64)> {
     let mut lo = f64::INFINITY;
     let mut hi = f64::NEG_INFINITY;
     for c in [a, b] {

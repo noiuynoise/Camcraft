@@ -75,6 +75,9 @@ mod route;
 mod slit;
 mod spiral;
 mod star;
+// The steered planner, a prototype (reached only from its tests and dump).
+#[cfg(test)]
+mod steer;
 mod tidy;
 mod troch_plan;
 mod trochoid;

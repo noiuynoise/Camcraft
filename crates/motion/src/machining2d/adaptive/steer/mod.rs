@@ -1,0 +1,12 @@
+//! The steered 2D Adaptive planner, a prototype for viewing only: the
+//! stock is a fine bit grid (`grid`); a path planner moves the cutter one
+//! step at a time in the direction that cuts up to the asked width
+//! (`overlap`, `path`), and where it runs out of cut a link planner picks
+//! the next start (`link`). The concept is the user's (2D Adaptive ledger,
+//! DM, 2026-12-14); the details are our own design. Not wired into the app.
+
+mod grid;
+mod overlap;
+
+#[cfg(test)]
+mod overlap_tests;
