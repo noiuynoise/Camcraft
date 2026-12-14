@@ -110,6 +110,7 @@ fn each_lead_is_one_level_arc_tangent_at_both_ends() {
                 pass = pass.max(cut);
                 // The Z part beside it, where it has its vertical arc.
                 if let Some(v) = z.map(|z| &t.moves[z]).filter(|v| (v.from.x - v.to.x).hypot(v.from.y - v.to.y) > 1e-6 && v.from.z != v.to.z) {
+                    assert!(v.arc.is_none(), "{id}: an oblique vertical arc is posted as lines, never as a plane's arc");
                     rise = rise.max(if on { kink(v, m) } else { kink(m, v) });
                     let free = if on { v.from.z } else { v.to.z };
                     assert!(free > m.to.z, "{id}: the Z part stands over the cut");
@@ -170,4 +171,49 @@ fn leads_that_are_off_change_no_move() {
 fn the_counts_are_read_off_the_notes() {
     let notes = [format!("{STRAIGHT} at 3 leads a level - x"), format!("{PLAIN} at 2 leads a level - x"), none_taken("Offset rings", 7), "other".to_owned()];
     assert_eq!(plain_leads(&notes), (10, 2));
+}
+
+/// The verifier's findings of `t`, by kind.
+fn found(area: &Region, t: &Toolpath, top: f64) -> std::collections::BTreeSet<String> {
+    use crate::verify::{Mode, ToolGeom, VerifyContext, verify};
+    let tool = ToolGeom { radius: 5.0, nose_radius: 0.0, flute_len: 30.0, shank_radius: 5.0, shank_len: 40.0, holder_radius: 20.0, holder_len: 60.0 };
+    let stock = rect(-35.0, -35.0, 35.0, 35.0);
+    let cx = VerifyContext { region: area, stock: Some(&stock), tool: &tool, mode: Mode::Area, stock_top_z: top, clearance_z: 40.0, gouge_tol: 0.01, z_tol: 1e-6, ..Default::default() };
+    verify(t, &cx).iter().map(|w| format!("{w:?}").split(' ').next().unwrap_or_default().to_owned()).collect()
+}
+
+/// Against the verifier, also over a thin skin of floor: the leads bring no
+/// finding that the same plan without them has not.
+#[test]
+fn the_verifier_finds_nothing_new_in_a_led_path() {
+    for (id, area) in areas() {
+        for (what, top) in [("two levels", 10.0), ("a skin of floor", 0.2)] {
+            let on = PocketParams { top_z: top, ..params(true) };
+            let off = PocketParams { links: crate::links::Links::PLANAR, ..on };
+            let (led, bare) = (found(&area, &made(&area, &on), top), found(&area, &made(&area, &off), top));
+            assert!(led.is_subset(&bare), "{id}, {what}: {led:?} against {bare:?}");
+            assert!(!led.contains("Crossing"), "{id}, {what}");
+        }
+    }
+}
+
+/// Under a minimum cutting radius the Auto sizes are its own, and no lead
+/// is refused by a wall (DG).
+#[test]
+fn under_a_minimum_radius_no_wall_refuses_a_lead() {
+    for climb in [true, false] {
+        for (id, area) in areas() {
+            let mut p = params(climb);
+            p.links.tune.min_radius = Some(2.0);
+            (p.links.approach.arc_radius, p.links.approach.arc_out_radius) = (0.0, 0.0);
+            let t = made(&area, &p);
+            for (i, _) in leads(&t) {
+                let (m, Some(a)) = (&t.moves[i], t.moves[i].arc) else { panic!("{id}: lead {i} is an arc") };
+                let rho = (m.from.x - a.center.x).hypot(m.from.y - a.center.y);
+                assert!((rho - 1.8).abs() < 2e-3, "{id}: {rho}");
+            }
+            let wall: Vec<&String> = t.notes.iter().filter(|n| n.contains(why(LeadMiss::Wall))).collect();
+            assert!(wall.is_empty(), "{id}: {wall:?}");
+        }
+    }
 }

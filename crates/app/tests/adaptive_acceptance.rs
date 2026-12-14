@@ -29,7 +29,11 @@ mod acceptance;
 
 use acceptance::check::Check::{self, *};
 use acceptance::fixture::{Asks, acc1, acc2, acc3, acc3b2, acc3b3, acc4, acc5};
+use acceptance::probes::{Area, Probe};
 use acceptance::report::holds;
+use acceptance::run::{Outcome, run_by};
+use camcraft_app::cl::MoveRole;
+use camcraft_app::machining2d::{AdaptiveMethod, PassStart};
 
 const CLEARS: &[Check] = &[PartClear, AreaLeft, Strategy];
 const LOAD: &[Check] = &[Load];
@@ -379,4 +383,26 @@ fn acc5_links_at_the_link_feed() {
 #[ignore = "ACC: P4b (posts today on the rings fallback only), then P3 (A11: a film under a link holds the post)"]
 fn acc5_posts() {
     holds(&acc5(), POSTS);
+}
+
+/// The arc leads on a road that runs today (the whole part picked, Auto,
+/// Spiral): every walk starts and ends on its arc or is counted in the one
+/// `LeadStraight` warning, and the leads bring no new kind of finding that
+/// holds the post. Judged by the path's roles and the verifier alone.
+#[test]
+fn acc2_whole_part_leads_are_arcs_or_counted() {
+    let road = Probe { area: Area::WholePart, start: PassStart::Auto, method: AdaptiveMethod::Spiral };
+    let made = |f: &acceptance::fixture::Fixture| match run_by(f, |w, f| road.lower(w, f)) {
+        Outcome::Made(m) => m,
+        other => panic!("{other:?}"),
+    };
+    let kinds = |m: &acceptance::run::Made| -> std::collections::BTreeSet<String> { m.warnings.iter().filter(|w| w.1).map(|w| w.0.split([' ', ':', '{']).next().unwrap_or_default().to_owned()).collect() };
+    let (bare, led) = (made(&acc2()), made(&acc2().asking(ARCS)));
+    let count = |role: MoveRole| (0..led.path.moves.len()).filter(|&i| led.path.role_of(i) == Some(role) && (role == MoveRole::Lead || i == 0 || led.path.role_of(i - 1) != Some(role))).count();
+    let (leads, walks) = (count(MoveRole::Lead), count(MoveRole::Cut));
+    let straight: usize = led.warnings.iter().filter_map(|w| w.0.split("LeadStraight { at: ").nth(1)?.split("arcs: ").nth(1)?.split(',').next()?.parse::<usize>().ok()).sum();
+    println!("LEADS|ACC-2|walks {walks}|arcs {leads}|straight {straight}|holds the post: {:?}, without leads {:?}", kinds(&led), kinds(&bare));
+    assert!((0..led.path.moves.len()).filter(|&i| led.path.role_of(i) == Some(MoveRole::Lead)).all(|i| led.path.moves[i].arc.is_some()), "a lead is an arc");
+    assert!(leads * 10 >= walks * 18, "{leads} arcs on {walks} walks");
+    assert!(kinds(&led).is_subset(&kinds(&bare)), "{:?} against {:?}", kinds(&led), kinds(&bare));
 }
