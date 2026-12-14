@@ -272,12 +272,13 @@ fn readings() {
     }
 }
 
-/// The 2D safety law on every sheet fixture that plans (A-U and the 5 and
+/// The 2D safety law on every sheet fixture that plans (A-AO and the 5 and
 /// t variants): a planned one must be [`safe`]; a refused one is visible,
 /// so it passes here. Skipped by name: the slow router-cap fixtures J, K,
 /// O, R, Rt, Jt (they refuse; their ignored pins cover them), and the
 /// fixtures that take over about 60 s in debug: H, I, L, M, S, U, Pt, Mt,
-/// Qt, Q5t. Covered: A-G, N, P, Q, T, E5, H5, P5, Et, E5t, P5t.
+/// Qt, Q5t. Covered: A-G, N, P, Q, T, V-AO, E5, H5, P5, V5, AE5, Et, E5t,
+/// P5t.
 #[test]
 fn every_planned_sheet_fixture_is_safe() {
     planned_sheet_fixtures_are_safe(|id| !SLOW_SHEET.contains(&id));

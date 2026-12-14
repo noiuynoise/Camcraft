@@ -18,7 +18,7 @@ time; J, K, O take minutes to refuse and R, Rt about 20 minutes, debug build):
 tools/zone-plots/run.sh /tmp/zone-plots
 ```
 
-It writes `sheet1.png` .. `sheet6.png`, the zoom crops, `sheet.json`,
+It writes `sheet1.png` .. `sheet10.png`, the zoom crops, `sheet.json`,
 `scan.txt`, `times.txt` and `parts/<id>.{json,log}` there. Set
 `CARGO_TARGET_DIR` for a private target, `ONLY="E5t Q5t"` for some
 fixtures, `JOBS=8` for the parallel processes, `PROFILE=release` for a
