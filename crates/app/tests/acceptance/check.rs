@@ -266,7 +266,7 @@ fn links(f: &Fixture, path: &Toolpath, log: &CutLog, uses: &[Use], arcs: &[usize
         return Verdict::Fail(format!("{} feed moves have no role, the first: move {i}", 1 + bare.count()));
     }
     let turns = [f.asks.min_radius, f.asks.lead_in, f.asks.lead_out].into_iter().flatten().fold(f64::INFINITY, f64::min);
-    let sharp = if turns.is_finite() { 0.95 * turns } else { SHARP };
+    let sharp = if turns.is_finite() { 0.95 * turns } else { leads::SHARP };
     let idle = leads::idle(path, uses, log, CELL / f.tool_d, f.r(), sharp);
     if let Some((i, len)) = idle.first() {
         return Verdict::Fail(format!("{} links are called cuts, the first: {len:.1} mm with a corner that cut nothing, up to move {i}", idle.len()));
@@ -282,10 +282,6 @@ fn links(f: &Fixture, path: &Toolpath, log: &CutLog, uses: &[Use], arcs: &[usize
         None => Verdict::Pass(format!("{n} link moves; a film reaches {:.3} mm into one at most", log.skim)),
     }
 }
-
-/// A turn tighter than this (mm) in the air is a link's corner, where no
-/// radius is asked.
-const SHARP: f64 = 1.0;
 
 /// The radius a path is read up to where none is asked (mm).
 const READ_TO: f64 = 2.0;
@@ -312,9 +308,12 @@ fn feeds(f: &Fixture, path: &Toolpath, uses: &[Use], upright: &[usize]) -> Verdi
     if let Some(&i) = upright.iter().find(|&&i| path.moves[i].feed.is_none_or(|v| (v - f.feed).abs() > 0.5)) {
         return Verdict::Fail(format!("upright arc move {i} at {:?} mm/min, {:.0} asked", path.moves[i].feed, f.feed));
     }
+    let ramp = |m: &camcraft_app::cl::Move| m.from.z - m.to.z <= super::cut::STEEPEST * (m.to.x - m.from.x).hypot(m.to.y - m.from.y);
     // Every other Z part: down at the plunge feed, up at any feed asked.
     for (i, m) in path.moves.iter().enumerate().filter(|(i, _)| !upright.contains(i)) {
         let ok: &[Option<f64>] = match uses[i] {
+            // A ramp (the entry slope rule) with no ramp feed asked runs at the cut feed.
+            Use::Descent if ramp(m) => &[Some(f.plunge_feed), Some(f.feed)],
             Use::Descent => &[Some(f.plunge_feed)],
             Use::Lift => &[Some(f.plunge_feed), Some(f.feed), f.asks.link_feed],
             _ => continue,

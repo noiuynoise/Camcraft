@@ -139,6 +139,10 @@ pub fn walks(path: &Toolpath, uses: &[Use], log: &CutLog, none: f64) -> Vec<Walk
         .collect()
 }
 
+/// A turn tighter than this (mm) in the air is a link's corner, where no
+/// radius is asked (unproven limit).
+pub const SHARP: f64 = 1.0;
+
 /// The links that are called cuts: each stretch of level feed over `least`
 /// mm that cuts nothing and turns tighter than `sharp`; the move it ends
 /// in, and its length.

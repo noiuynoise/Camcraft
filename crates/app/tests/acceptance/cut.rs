@@ -172,7 +172,7 @@ fn hands(s: &Stock, p: P2, dir: P2, z: f64, r: f64) -> (f64, f64) {
 
 /// The steepest way down in stock: the helix law of one turn for each
 /// helix diameter of drop, 1 in pi (17.7 deg), whatever the radius.
-const STEEPEST: f64 = std::f64::consts::FRAC_1_PI + 0.002;
+pub const STEEPEST: f64 = std::f64::consts::FRAC_1_PI + 0.002;
 
 /// Is `m`, which goes down in the stock of a closed pocket, a helix or ramp
 /// as asked for: not steep, and all of it within the helix's diameter of
