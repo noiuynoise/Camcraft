@@ -52,23 +52,24 @@ fn link_in_stock(z: &AirZones, r: f64) -> Option<String> {
 
 /// The distances from `at` (a point of the wall) along `n` (out of the
 /// part) at which a cutting segment of `z` crosses, nearest first, and the
-/// distance of the last one walked.
+/// distance of the last segment walked there, cutting or not (a lap closed
+/// over its blend may take only a film).
 fn laps(z: &AirZones, at: Point2, n: (f64, f64)) -> (Vec<f64>, Option<f64>) {
-    let mut out = Vec::new();
+    let (mut out, mut last) = (Vec::new(), None);
     for (w, m) in z.walks.iter().zip(&z.marks) {
         for (s, &load) in w.windows(2).zip(m) {
             // Along the wall (t) and off it (d).
             let td = |p: Point2| ((p.y - at.y) * n.0 - (p.x - at.x) * n.1, (p.x - at.x) * n.0 + (p.y - at.y) * n.1);
             let ((t0, d0), (t1, d1)) = (td(s[0]), td(s[1]));
-            if load > super::super::BITE_LOAD && (t0 <= 0.0) != (t1 <= 0.0) {
-                let d = d0 + (d1 - d0) * t0 / (t0 - t1);
-                if d > 0.0 {
+            let d = d0 + (d1 - d0) * t0 / (t0 - t1);
+            if (t0 <= 0.0) != (t1 <= 0.0) && d > 0.0 {
+                last = Some(d);
+                if load > super::super::BITE_LOAD {
                     out.push(d);
                 }
             }
         }
     }
-    let last = out.last().copied();
     out.sort_by(f64::total_cmp);
     (out, last)
 }
@@ -100,7 +101,7 @@ fn lapped(id: &str, z: &AirZones, a: &Ask, sides: &[(f64, f64, (f64, f64), f64)]
         for t in [-9.1, -4.7, 0.0, 4.7, 9.1] {
             let (d, last) = laps(z, Point2::new(x - dir.1 * t, y + dir.0 * t), dir);
             assert!(d.len() == want || d.len() == want + 1, "{id}: a {w} mm band at ({x}, {y}) {t} in {want} laps: {d:?}");
-            assert!(d[0] - a.r <= FILM && last.is_some_and(|l| l - a.r <= FILM), "{id}: the last lap at ({x}, {y}) {t} stands {last:?} off the wall: {d:?}");
+            assert!(last.is_some_and(|l| l - a.r <= FILM), "{id}: the last lap at ({x}, {y}) {t} stands {last:?} off the wall: {d:?}");
             n += 1;
             over += usize::from(d.len() > want);
         }
@@ -153,15 +154,12 @@ fn aa_half_mm_band() {
     boxed("AA", [0.5; 4]);
 }
 
-/// The stock's square corner stands 1.3 x sqrt 2 = 1.84 mm off the part's,
-/// over the load width: one lap would overload there, so it takes two.
 #[test]
 fn ab_band_just_under_the_load_width() {
-    let (_, a, z) = band("AB");
-    lapped("AB", &z, &a, &sides([1.3; 4]), 2);
+    boxed("AB", [1.3; 4]);
 }
 
-/// The same width all round, its corners round: one lap.
+/// The same width all round, its corners round.
 #[test]
 fn ao_even_band_just_under_the_load_width() {
     boxed("AO", [1.3; 4]);

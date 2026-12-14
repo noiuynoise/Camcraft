@@ -21,6 +21,25 @@ const THIN: f64 = 0.005;
 /// The chords along a run its link may land past, at most.
 const LAND_TRIES: usize = 6;
 
+/// ... else its start moves back along its air lead by these (in tool
+/// radii): a run that begins beside its own material has no place to land
+/// there, but the lead behind it has. Tried before the landings past the
+/// start, which leave material standing.
+const BACK_PER_R: [f64; 4] = [0.5, 1.0, 2.0, 4.0];
+
+/// `lead` cut `back` (mm) before its end: what stays lead, and what is
+/// walked; `None` where it is not that long.
+fn cut_back(lead: &[Point2], back: f64) -> Option<(&[Point2], &[Point2])> {
+    let mut run = 0.0;
+    for k in (1..lead.len()).rev() {
+        run += dist(lead[k - 1], lead[k]);
+        if run >= back {
+            return Some((&lead[..k], &lead[k - 1..]));
+        }
+    }
+    None
+}
+
 /// `a` then `b` from its second point (`b` starts where `a` ends).
 fn chain(a: &[Point2], b: &[Point2]) -> Vec<Point2> {
     let mut out = a.to_vec();
@@ -84,8 +103,10 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     /// Post the run `pts` (`on`: it runs on from the last walk; `lead`:
     /// its air before it); returns the links taken (0 or 1), `None` where
     /// no floor link reaches it (nothing posted).
-    fn post(&mut self, mut pts: &[Point2], on: bool, lead: &[Point2]) -> Result<Option<usize>, ZoneError> {
+    fn post(&mut self, pts: &[Point2], on: bool, lead: &[Point2]) -> Result<Option<usize>, ZoneError> {
         let mut links = 0;
+        let mut longer: Option<Vec<Point2>> = None;
+        let mut pts = pts;
         match self.walks.last().and_then(|w| w.last()).copied() {
             None => {
                 self.walks.push(pts.to_vec());
@@ -100,8 +121,30 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 // Landed on its start, else a chord or a few on (their air
                 // joins the lead: a run past a dropped chord may start
                 // where no link lands).
-                let mut landed = None;
-                for j in 0..pts.len().saturating_sub(1).min(LAND_TRIES) {
+                let mut landed = self.router.link(self.stock, at, &self.tail, lead, pts).map(|l| (0, l));
+                for b in BACK_PER_R {
+                    if landed.is_some() {
+                        break;
+                    }
+                    let Some((before, ridden)) = cut_back(lead, b * self.ask.r) else { break };
+                    let mut run = chain(ridden, pts);
+                    // Its chords cross no posted walk, as the run's own.
+                    let whole = self.router.uncrossed(&mut run);
+                    if whole.len() != 1 || whole[0] != (0, run.len() - 1) {
+                        break;
+                    }
+                    landed = self.router.link(self.stock, at, &self.tail, &chain(before, &run[..1]), &run).map(|l| (0, l));
+                    if landed.is_some() {
+                        longer = Some(run);
+                    }
+                }
+                if let Some(run) = &longer {
+                    pts = run;
+                }
+                for j in 1..pts.len().saturating_sub(1).min(LAND_TRIES) {
+                    if landed.is_some() {
+                        break;
+                    }
                     if let Some(link) = self.router.link(self.stock, at, &self.tail, &chain(lead, &pts[..=j]), &pts[j..]) {
                         landed = Some((j, link));
                         break;
