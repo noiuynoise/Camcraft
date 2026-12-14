@@ -239,25 +239,31 @@ pub(super) fn corner_relief_rows(
     }
 }
 
-/// The names of 2D Adaptive's Method combo, in the combo's order
-/// (`AdaptiveMethod::ALL`).
+/// The names of 3D Pocket's Method combo, in the combo's order
+/// (`AdaptiveMethod::ALL`: no Steered).
 pub(crate) fn adaptive_method_names() -> Vec<&'static str> {
     camcraft_app::machining2d::AdaptiveMethod::ALL.iter().map(|m| m.label()).collect()
 }
 
-/// What the two methods do: the Method row's hover text.
-const METHOD_HINT: &str = "Spiral: a spiral out of the entry bore, then passes that hold the optimal load. Trochoidal: loops along the region's medial line, kept inside the region; the optimal load is the most the loops advance a turn";
+/// The names of 2D Adaptive's Method combo, in the combo's order
+/// (`AdaptiveMethod::ALL_2D`: Steered is 2D's alone).
+pub(crate) fn adaptive_method_names_2d() -> Vec<&'static str> {
+    camcraft_app::machining2d::AdaptiveMethod::ALL_2D.iter().map(|m| m.label()).collect()
+}
+
+/// What the methods do: the Method row's hover text.
+const METHOD_HINT: &str = "Spiral: a spiral out of the entry bore, then passes that hold the optimal load. Trochoidal: loops along the region's medial line, kept inside the region; the optimal load is the most the loops advance a turn. Steered: a path steered to hold the optimal load; it reads no rest, corner relief, arc turns or Do not touch items";
 
 /// 2D Adaptive's Method row (#1509): Spiral (the path it always cut)
 /// or Trochoidal; what each does is the row's hover text.
 fn adaptive_method_row(ui: &mut Ui, method: &mut camcraft_app::machining2d::AdaptiveMethod) {
     use camcraft_app::machining2d::AdaptiveMethod;
-    let names = adaptive_method_names();
-    let before = AdaptiveMethod::ALL.iter().position(|m| m == method).unwrap_or(0);
+    let names = adaptive_method_names_2d();
+    let before = AdaptiveMethod::ALL_2D.iter().position(|m| m == method).unwrap_or(0);
     let mut idx = before;
     prop_row(ui, "Method", |ui| combo(ui, "a_method", &mut idx, &names));
     if idx != before
-        && let Some(m) = AdaptiveMethod::ALL.get(idx)
+        && let Some(m) = AdaptiveMethod::ALL_2D.get(idx)
     {
         *method = *m;
     }

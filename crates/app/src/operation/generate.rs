@@ -72,21 +72,21 @@ pub fn corners_left(path: &Toolpath) -> Vec<Warning> {
 }
 
 /// What a 2D Adaptive op asks that the Steered plan does not read.
-struct SteeredAsks {
-    rest: bool,
-    avoid: bool,
-    corner_relief: bool,
-    blend_turns: bool,
-    open_band: bool,
-    around_band: bool,
-    troch_set: bool,
+pub(crate) struct SteeredAsks {
+    pub(crate) rest: bool,
+    pub(crate) avoid: bool,
+    pub(crate) corner_relief: bool,
+    pub(crate) blend_turns: bool,
+    pub(crate) open_band: bool,
+    pub(crate) around_band: bool,
+    pub(crate) troch_set: bool,
 }
 
 const STEERED_AVOID_REFUSAL: &str = "the Steered method does not read \"Do not touch\" items: remove them or pick the Spiral method";
 
 /// The refusal text, by name, of the first option the Steered plan does not
 /// read; `None` when it reads all the op asks.
-fn steered_refusal(a: &SteeredAsks) -> Option<String> {
+pub(crate) fn steered_refusal(a: &SteeredAsks) -> Option<String> {
     let (what, option) = if a.rest {
         ("rest machining", "turn rest machining off or pick the Spiral method")
     } else if a.avoid {
