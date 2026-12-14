@@ -289,7 +289,9 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         let parts = split(&barrier, &raw.pts);
         let split_any = parts.len() > 1;
         let parts: Vec<(usize, Vec<Point2>)> = if entered { parts.into_iter().take(1).collect() } else { parts.into_iter().last().into_iter().collect() };
-        let parts: Vec<(usize, Vec<Point2>)> = parts.into_iter().filter(|(_, p)| p.len() >= 2).collect();
+        // A link lands where the pass begins: only where the cutter there
+        // meets no standing stock, as at a start (else that start is barren).
+        let parts: Vec<(usize, Vec<Point2>)> = parts.into_iter().filter(|(i, p)| p.len() >= 2 && (*i == 0 || st.grid.clear(p[0], p[0], r - st.grid.h))).collect();
         // Each piece: the most smoothing rounds that cross nothing (smoothing
         // moves points by microns, the scale two tracks along one edge are
         // apart), walked under the limit; else its raw path up to its first
