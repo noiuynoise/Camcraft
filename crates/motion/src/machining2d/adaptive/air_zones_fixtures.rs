@@ -153,3 +153,9 @@ pub(super) fn walk_kinds(z: &AirZones) -> Vec<&'static str> {
         })
         .collect()
 }
+
+/// The level's regions of every Spiral sheet fixture under `tune`.
+pub(crate) fn fixture_maps(tune: crate::adaptive_tune::AdaptiveTune) -> Vec<(String, Result<super::zones::Map, super::zones::ZoneError>)> {
+    let all = sheet_fixtures().into_iter().filter(|f| !f.troch());
+    all.map(|f| (f.id.clone(), super::zones::Map::new(&f.area, &f.stock, &super::zones::Ask { tune, ..super::air_zones_tests::ask_at(f.load) }))).collect()
+}

@@ -89,7 +89,8 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         let tries = BLENDS_PER_R.iter().map(|b| b * self.ask.r).filter(|b| *b < 0.5 * ring.len()).chain([ring.len()]);
         for blend in tries {
             let pts = turn(prev, ring, here, blend);
-            if !entry::within(&self.map.legal, &pts)? {
+            // A blend holds the minimum cutting radius when one is asked.
+            if !entry::within(&self.map.legal, &pts)? || !self.turn_holds(&pts) {
                 continue;
             }
             let worst = stock.clone().walk(&pts).iter().fold(0.0f64, |w, m| w.max(m.0));
@@ -130,7 +131,11 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         }
         let Some(air) = Ring::new(&way) else { return straight };
         for blend in BLENDS_PER_R.iter().map(|b| b * self.ask.r).filter(|b| *b < 0.5 * ring.len()) {
-            let Ok(led) = self.led(turn(&air, ring, h, blend)) else { continue };
+            let blended = turn(&air, ring, h, blend);
+            if !self.turn_holds(&blended) {
+                continue;
+            }
+            let Ok(led) = self.led(blended) else { continue };
             if entry::within(&self.map.legal, &led.1)? && worst(&led.1) <= self.ask.limit {
                 return Ok(led);
             }
@@ -141,13 +146,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     /// The descent nearest `pts`' first point, and the straight lead-in
     /// from it, then `pts`.
     fn led(&self, mut pts: Vec<Point2>) -> Result<(Point2, Vec<Point2>), ZoneError> {
-        let Some((spot, start)) = entry::descent(&self.room, self.ask, pts[0]) else {
-            return refuse("has no room for the descent in the air near its first pass");
-        };
-        if !entry::inside(&self.map.legal, start, pts[0])? {
-            return refuse(format!("cannot lead in straight from the descent at ({:.2}, {:.2})", spot.x, spot.y));
-        }
-        pts.insert(0, start);
+        let spot = self.descend(&mut pts)?;
         Ok((spot, pts))
     }
 
@@ -160,6 +159,9 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         let Some(ring) = &st.ring else { return Ok(Some(st.pts.clone())) };
         let Some(h) = here else { return Ok(Some(densify(&ring.sub(0.0, ring.len()), SEG))) };
         let Some(near) = near else { return Ok(None) };
+        if let Some(rho) = self.ask.tune.min_radius {
+            return Ok(self.approach_round(ring, h, near, rho)?.map(|w| densify(&w, SEG)));
+        }
         let s0 = ring.param(h);
         let n = APPROACH_STARTS;
         for k in 0..n {

@@ -91,6 +91,14 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     /// before the zones' passes). Whether it took any loop.
     pub(super) fn lanes(&mut self, z: &Region, neck: bool, early: bool, label: &str) -> Result<bool, ZoneError> {
         let Some(lp) = self.ask.loops else { return Ok(false) };
+        // A lane's loops meet their way back at a corner: under a minimum
+        // cutting radius the passes clear the zone alone (plan A8).
+        if let Some(rho) = self.ask.tune.min_radius {
+            if !early {
+                self.notes.push(format!("{label}: takes no trochoidal loops - they turn sharp onto the way back, under the {rho:.3} mm minimum cutting radius"));
+            }
+            return Ok(false);
+        }
         let walks = self.walks.len();
         let r = self.ask.r;
         // A neck's lane: the centres past the opening that reach it (the

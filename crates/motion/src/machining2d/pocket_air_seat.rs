@@ -102,6 +102,7 @@ fn zone_ask(p: &PocketParams, limit: f64, helix_r: f64, loops: Option<ZoneLoops>
         gap: AIR_ENTRY_GAP,
         climb: p.climb,
         loops,
+        tune: p.links.tune,
     }
 }
 
@@ -113,6 +114,10 @@ fn seated(region: &Region, stock: &Region, p: &PocketParams, ask: &ZoneAsk, (who
     let ask = *ask;
     let mut z = air_zones(region, stock, &ask)?;
     let open = z.map.legal.clone();
+    let rounded = p.links.tune.min_radius;
+    if let Some(why) = rounded.and_then(|rho| super::min_turn::too_tight(&z.walks, rho)) {
+        return Err(why);
+    }
     // The ladder's entry law finds the descent as the centroid of this
     // triangle (`dive_room`); the helix stays the asked one.
     let tess = triangle_about(z.spot, helix_r + 0.01).map_err(|e| e.to_string())?;
@@ -154,7 +159,15 @@ fn seated(region: &Region, stock: &Region, p: &PocketParams, ask: &ZoneAsk, (who
         z.air_share() * 100.0
     ));
     notes.extend(super::zone_left::left_uncut(region, stock, &open, p).map_err(|e| e.to_string())?.into_iter().map(|n| format!("{who}: {n}")));
-    notes.extend(super::zone_left::corners_left(region, stock, &open, &z.walks, p).map_err(|e| e.to_string())?.into_iter().map(|n| format!("{who}: {n}")));
+    // Under a minimum cutting radius the corners are the radius's own, named
+    // as `CornerLeft` (plan A8); otherwise the note of what the tool or load keeps.
+    if let Some(rho) = rounded {
+        let all = region.intersect(stock).map_err(|e| e.to_string())?.area();
+        let left = super::min_turn::corner_notes(&z.map.corners, all, p.bottom_z, rho).map_err(|e| e.to_string())?;
+        notes.extend(left.into_iter().map(|n| format!("{who}: {n}")));
+    } else {
+        notes.extend(super::zone_left::corners_left(region, stock, &open, &z.walks, p).map_err(|e| e.to_string())?.into_iter().map(|n| format!("{who}: {n}")));
+    }
     let seat = EntryRoom { seed: found, clear: boundary_dist(&open, found) - 1e-6, helix_r, tess };
     Ok(((z.walks, notes, PocketStrategy::Adaptive, Some(seat), z.joins), open))
 }

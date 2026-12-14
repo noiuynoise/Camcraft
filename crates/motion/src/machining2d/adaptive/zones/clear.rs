@@ -131,11 +131,10 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         self.walks.last().and_then(|w| w.last()).copied()
     }
 
-    /// The stretches of the pass `depth` off the standing material with
-    /// fillet `fil`, that cut the zone material `m`.
-    fn stretches(&self, (near, bite): (&Region, &Region), depth: f64, fil: f64) -> Result<Vec<Stretch>, ZoneError> {
-        let r = self.ask.r;
-        let mut free = self.inner.difference(&self.standing.offset(r - depth)?)?;
+    /// The free centres of a pass: the legal centres less the standing
+    /// material grown by `grow`, less the spots held, opened by `fil`.
+    fn free(&self, grow: f64, fil: f64) -> Result<Region, ZoneError> {
+        let mut free = self.inner.difference(&self.standing.offset(grow)?)?;
         if !self.holds.is_empty() {
             free = free.difference(&self.holds)?;
         }
@@ -147,6 +146,17 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             // chords, and no two cross by a rounding.
             free = free.offset(-fil)?.offset(fil + SNAP)?.intersect(&free)?;
         }
+        Ok(free)
+    }
+
+    /// The stretches of the pass `depth` off the standing material with
+    /// fillet `fil`, that cut the zone material `m`.
+    fn stretches(&self, (near, bite): (&Region, &Region), depth: f64, fil: f64) -> Result<Vec<Stretch>, ZoneError> {
+        let r = self.ask.r;
+        let free = match self.ask.tune.min_radius {
+            Some(rho) => self.free_round(r - depth, fil, rho)?,
+            None => self.free(r - depth, fil)?,
+        };
         let mut out = Vec::new();
         for l in free.loops() {
             // Free on the left: the material on the right, climb.
@@ -361,7 +371,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 return refuse(format!("cannot hold the load near ({:.2}, {:.2}) after {MAX_HOLDS} held spots", at.x, at.y));
             }
             self.nholds += 1;
-            self.holds = self.holds.union(&Region::sweep(&[vec![at]], HOLD_PER_R * r)?)?;
+            self.holds = self.holds.union(&Region::sweep(&[vec![at]], (HOLD_PER_R * r).max(self.ask.tune.min_radius.unwrap_or(0.0)))?)?;
         }
     }
 }

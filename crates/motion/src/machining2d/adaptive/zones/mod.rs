@@ -20,6 +20,7 @@ mod medial;
 mod path;
 mod plan;
 mod post;
+mod round;
 mod troch;
 mod turn;
 
@@ -75,6 +76,8 @@ pub struct Ask {
     /// Trochoidal loops (the Trochoidal method): every zone first takes a
     /// lane of loops along its medial line where it is a channel.
     pub loops: Option<Loops>,
+    /// The operation's settings over every planner.
+    pub tune: crate::adaptive_tune::AdaptiveTune,
 }
 
 /// The loops of a trochoidal lane.

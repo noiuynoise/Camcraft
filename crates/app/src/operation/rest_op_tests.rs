@@ -69,6 +69,7 @@ fn the_rest_group_moves_the_stamp() {
 
 fn adaptive(rest: Option<RestParams>) -> OpParams {
     OpParams::Adaptive2D {
+        tune: Default::default(),
         rest,
         blend_radius: None,
         blend_turns: false,

@@ -203,7 +203,7 @@ mod tests {
         // ... the swept stock does not, and the return is refused.
         assert!(!swept.covers(land, r - EDGE));
         let bite = crate::load::deg_at_rim(0.005, 10.0, rim);
-        let law = |swept| LinkLaw { ras: &ras, center: &center, links: &[], swept, r, rim, step: 0.5, bite, orbit: (p(0.0, 0.0), 0.0) };
+        let law = |swept| LinkLaw { ras: &ras, center: &center, links: &[], swept, r, rim, step: 0.5, bite, orbit: (p(0.0, 0.0), 0.0), lift: super::super::lift::MICROLIFT };
         assert_eq!(law(&swept).high(&piece), None, "a rapid onto the wall strip");
         // The strip cut (the lap at y = 9 walked): the same return stands.
         let mut after = swept.clone();
@@ -256,6 +256,7 @@ mod tests {
             step: 0.5,
             bite: crate::load::deg_at_rim(0.005, 10.0, rim),
             orbit: (p(0.0, 0.0), 0.0),
+            lift: super::super::lift::MICROLIFT,
         };
         let at = p(30.0, 8.96);
         let Some(ret) = law.find(at, &[at, p(28.0, 8.96)], &piece, None) else { panic!("a legal low return") };

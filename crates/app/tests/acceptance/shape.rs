@@ -88,14 +88,14 @@ fn in_material(uses: &[Use], descents: &[Bite], at: usize) -> bool {
     descents.iter().any(|b| (from..at).contains(&b.at))
 }
 
-/// The tightest radius the cutter centre turns in a cut or a lead, and
-/// where: the circle through the points [`SPAN`] before and after. A sharp
+/// The tightest radius the cutter centre turns in a cut, and where (a lead
+/// has a radius of its own, user decision DG): the circle through the points [`SPAN`] before and after. A sharp
 /// corner reads under [`SPAN`]. `None` where nothing turns.
 pub fn tightest(path: &Toolpath, uses: &[Use]) -> Option<(f64, usize)> {
     let mut best: Option<(f64, usize)> = None;
     let mut i = 0;
     while i < uses.len() {
-        let turning = |k: usize| matches!(uses[k], Use::Cut | Use::Lead);
+        let turning = |k: usize| uses[k] == Use::Cut;
         if !turning(i) {
             i += 1;
             continue;

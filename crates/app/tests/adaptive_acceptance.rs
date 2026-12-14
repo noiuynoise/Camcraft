@@ -76,13 +76,13 @@ fn acc1_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: P4b (inside and outside in one operation), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: P4b (inside and outside in one operation)"]
 fn acc1_keeps_the_min_radius() {
     holds(&acc1().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: P4b (inside and outside in one operation), then A9 (F34, link feed)"]
+#[ignore = "ACC: P4b (inside and outside in one operation)"]
 fn acc1_links_at_the_link_feed() {
     holds(&acc1().asking(FAST), FEEDS);
 }
@@ -124,13 +124,11 @@ fn acc2_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: A8 (F18, minimum cutting radius)"]
 fn acc2_keeps_the_min_radius() {
     holds(&acc2().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: A9 (F34, link feed)"]
 fn acc2_links_at_the_link_feed() {
     holds(&acc2().asking(FAST), FEEDS);
 }
@@ -172,13 +170,13 @@ fn acc3_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
 fn acc3_keeps_the_min_radius() {
     holds(&acc3().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then A9 (F34, link feed)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
 fn acc3_links_at_the_link_feed() {
     holds(&acc3().asking(FAST), FEEDS);
 }
@@ -220,13 +218,11 @@ fn acc3b_2mm_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: A8 (F18, minimum cutting radius)"]
 fn acc3b_2mm_keeps_the_min_radius() {
     holds(&acc3b2().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: A9 (F34, link feed)"]
 fn acc3b_2mm_links_at_the_link_feed() {
     holds(&acc3b2().asking(FAST), FEEDS);
 }
@@ -268,13 +264,11 @@ fn acc3b_3mm_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: A8 (F18, minimum cutting radius)"]
 fn acc3b_3mm_keeps_the_min_radius() {
     holds(&acc3b3().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: A9 (F34, link feed)"]
 fn acc3b_3mm_links_at_the_link_feed() {
     holds(&acc3b3().asking(FAST), FEEDS);
 }
@@ -316,13 +310,11 @@ fn acc4_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: A8 (F18, minimum cutting radius)"]
 fn acc4_keeps_the_min_radius() {
     holds(&acc4().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: A9 (F34, link feed)"]
 fn acc4_links_at_the_link_feed() {
     holds(&acc4().asking(FAST), FEEDS);
 }
@@ -364,13 +356,13 @@ fn acc5_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: P4b, then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: P4b"]
 fn acc5_keeps_the_min_radius() {
     holds(&acc5().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: P4b, then A9 (F34, link feed)"]
+#[ignore = "ACC: P4b"]
 fn acc5_links_at_the_link_feed() {
     holds(&acc5().asking(FAST), FEEDS);
 }

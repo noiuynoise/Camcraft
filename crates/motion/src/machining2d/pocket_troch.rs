@@ -56,6 +56,7 @@ pub(super) fn trochoid_passes(center: &Region, p: &PocketParams) -> Result<Troch
         bore: r + hr,
         helix_r: hr,
         smooth: r * SMOOTH_PER_R,
+        tune: p.links.tune,
     };
     let reach = center.offset(r)?;
     let pl = plan_trochoid(&reach, center, &spec)?;

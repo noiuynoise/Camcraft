@@ -62,6 +62,7 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         // The assumed stock contour is no one move's matter.
         | Warning::SetupStockAssumed { .. }
         | Warning::AreaLeftUncut { .. }
+        | Warning::CornerLeft { .. }
         | Warning::StrategyFallback { .. }
         | Warning::EntryStandIn { .. }
         | Warning::StandInDive { .. } => [None, None],

@@ -84,6 +84,7 @@ fn the_island_trips_lowered_geometry_limits_by_name() {
         bore: r + 2.0,
         helix_r: 2.0,
         smooth: 2.5,
+        tune: crate::adaptive_tune::AdaptiveTune::NONE,
     };
     let t0 = std::time::Instant::now();
     let Ok(pl) = plan_within(&reach, &center, &spec, Work::with_limits(20_000, 200.0)) else { panic!("plan") };

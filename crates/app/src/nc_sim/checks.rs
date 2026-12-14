@@ -80,6 +80,7 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::StandInDive { at, .. }
         | Warning::EngagementExceeded { at, .. }
         | Warning::SetupStockAssumed { at }
+        | Warning::CornerLeft { at, .. }
         | Warning::AreaLeftUncut { at, .. } => (K::Path, *at),
     }
 }

@@ -71,7 +71,7 @@ fn a_return_that_crosses_itself_is_not_taken() {
     ras.walk(&[p(5.0, 20.0), p(55.0, 20.0)], 5.0, rim, 0.5);
     ras.walk(&[p(55.0, 22.0), p(5.0, 22.0)], 5.0, rim, 0.5);
     let (center, swept) = (rect(5.0, 5.0, 55.0, 35.0), Swept::new(5.0));
-    let law = LinkLaw { ras: &ras, center: &center, links: &[], swept: &swept, r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), orbit: (p(0.0, 0.0), 0.0) };
+    let law = LinkLaw { ras: &ras, center: &center, links: &[], swept: &swept, r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), orbit: (p(0.0, 0.0), 0.0), lift: super::lift::MICROLIFT };
     let (at, start) = (p(20.0, 21.0), p(21.3, 20.999_999));
     let tail = [at, p(20.9, 21.0)];
     let piece = Piece { pts: vec![start, p(30.0, 21.0)], lead: vec![p(20.3, 21.000_001), start], tail: Vec::new(), fine: None };

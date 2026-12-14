@@ -79,6 +79,8 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             Warning::AreaLeftUncut { .. } => (234, false),
             // The setup stock assumed for an Outside loop - advisory.
             Warning::SetupStockAssumed { .. } => (236, false),
+            // Plan A8: a corner a minimum radius left - advisory, own line.
+            Warning::CornerLeft { .. } => (240, false),
             // A lathe holder's rub (#369) splits part from stock too.
             Warning::HolderHit { part, .. } => (212 + *part as u8, false),
         }
@@ -118,13 +120,14 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::StandInDive { at, .. }
             | Warning::EngagementExceeded { at, .. }
             | Warning::SetupStockAssumed { at }
+            | Warning::CornerLeft { at, .. }
             | Warning::AreaLeftUncut { at, .. } => *at,
         }
     }
     let mut lines: Vec<(String, Option<usize>)> = Vec::new();
     let mut groups: Vec<((u8, bool), usize, usize)> = Vec::new();
     for w in warnings {
-        let own_line = matches!(w, Warning::AreaLeftUncut { .. });
+        let own_line = matches!(w, Warning::AreaLeftUncut { .. } | Warning::CornerLeft { .. });
         match groups.iter_mut().find(|g| g.0 == key(w) && !own_line) {
             Some(g) => {
                 g.1 += 1;

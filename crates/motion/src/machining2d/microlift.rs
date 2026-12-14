@@ -2,7 +2,7 @@
 //! two biting pieces of its spiral (`adaptive::lift` proved it: inside
 //! the center area, its swept disc over cleared stock only, crossing no
 //! other return and no entry orbit). Posted as feeds: a climb to its
-//! lift over the floor (`adaptive::MICROLIFT`, or a multiple of it where
+//! lift over the floor (`AdaptiveTune::lift`, or a multiple of it where
 //! the returns below would cross), the lifted traverse
 //! (straight, or routed through its via points), and the ramp down
 //! along the next piece's own air lead (the spiral's path there, so the
@@ -12,6 +12,7 @@
 //! clearing (Otkur & Lazoglu 2007, Int. J. Mach. Tools Manuf. 47). The
 //! ramp's run is ours.
 
+use crate::adaptive_tune::{DEFAULT_FLOOR_LIFT, LIFT_RUNGS};
 use crate::cl::{MoveKind, MoveRole, PathBuilder, lattice};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
@@ -113,7 +114,7 @@ fn land(out: &mut [(Point2, f64)], e: Point2) {
 /// the next pass's start on plane `z`.
 pub(super) fn link(b: &mut PathBuilder, ret: &Return, z: f64, mat_top: f64, m: &Motion) {
     let hz = crate::fed_retract::switch_z(&m.links.approach, mat_top, m.hop_z);
-    link_at_retract(b, ret, z, m.hop_z, m.feed, hz, m.links.approach.retract_feed);
+    link_at_retract(b, ret, z, m.hop_z, m.feed, hz, (m.links.approach.retract_feed, LIFT_RUNGS * m.links.tune.lift()));
 }
 
 fn push_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, feed: f64, high: bool, ret_lift: (f64, Option<f64>)) {
@@ -149,10 +150,11 @@ fn try_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, fee
 /// [`link`] on bare numbers: the hop plane a `high` return rides and
 /// the cutting feed (the 3-D ladder's per-level port, `machining3d::hsm`).
 pub(crate) fn link_at(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: f64) {
-    link_at_retract(b, ret, z, hop_z, feed, hop_z, None);
+    link_at_retract(b, ret, z, hop_z, feed, hop_z, (None, LIFT_RUNGS * DEFAULT_FLOOR_LIFT));
 }
 
-fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: f64, hz: f64, retract_feed: Option<f64>) {
+/// `top`: the height the highest of crossing returns runs at.
+fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: f64, hz: f64, (retract_feed, top): (Option<f64>, f64)) {
     let at = b.at();
     let Some(end) = ret.down.last().or(ret.via.last()).or(ret.up.last()).copied() else {
         return;
@@ -180,9 +182,9 @@ fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: 
         return;
     }
     let lift = match gap {
-        Some(g) if g <= 1.5 + 1e-2 || ret.lift >= g - 1e-2 => {
+        Some(g) if g <= top + 1e-2 || ret.lift >= g - 1e-2 => {
             let ceil = g - 0.01;
-            let denom = ret.lift.max(1.5);
+            let denom = ret.lift.max(top);
             lattice((ret.lift * ceil / denom).max(0.005)).min(lattice(ceil))
         }
         _ => ret.lift,

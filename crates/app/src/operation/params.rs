@@ -273,6 +273,7 @@ impl OpParams {
                 optimal_load,
                 method,
                 troch,
+                tune,
                 rest,
                 tilt,
                 pass_start, picks: _, loops
@@ -316,6 +317,7 @@ impl OpParams {
                         w(h, troch.loop_width.unwrap_or(-1.0));
                     }
                 }
+                digest::write_tune(tune, h);
                 // #1733: written only when ON, as for the pocket.
                 if *blend_turns {
                     h.write_u8(0xB1);
