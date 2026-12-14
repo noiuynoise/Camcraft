@@ -7,11 +7,11 @@
 
 use super::fixture::{Fixture, Loop, MachiningSide};
 use super::geom::{P2, edges, pt_seg};
-use camcraft_app::commands::{AddTool, CreateSetup, History, ImportModel, SetStock, SetStockSourceOnly};
+use camcraft_app::commands::{AddTool, CreateSetup, DxfOptions, History, ImportDxf, ImportModel, SetStock, SetStockSourceOnly};
 use camcraft_app::geometry::{Point3, feature::{LoopKind, chain_points, chains}};
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::model;
-use camcraft_app::operation::{AreaControls, FeatureSel, GeoSel, Height, LoopSide, OpParams, SrcRef};
+use camcraft_app::operation::{AreaControls, FeatureSel, GeoSel, Height, LoopSide, OpParams, SrcRef, StockContour, StockSide};
 use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
@@ -21,10 +21,31 @@ use flecs_ecs::prelude::World;
 pub const PART: &str = "part";
 pub const OP: &str = "ACC";
 const ROUGH: &str = "rough";
+/// The drawing that holds the selected stock contour, and its layer.
+const CONTOUR: &str = "stockline";
+const CONTOUR_LAYER: &str = "stock";
+
+/// A DXF drawing of one closed polyline on [`CONTOUR_LAYER`], in mm.
+fn contour_dxf(poly: &[P2]) -> String {
+    let mut s = String::from("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n");
+    s.push_str(&format!("0\nLWPOLYLINE\n8\n{CONTOUR_LAYER}\n90\n{}\n70\n1\n", poly.len()));
+    for (x, y) in poly {
+        s.push_str(&format!("10\n{x}\n20\n{y}\n"));
+    }
+    s.push_str("0\nENDSEC\n0\nEOF\n");
+    s
+}
+
+/// The pick of the drawing's one closed chain.
+fn contour_pick(world: &World) -> GeoSel {
+    let (_, sk) = camcraft_app::sketch::find(world, CONTOUR).expect("the contour drawing");
+    let chains = sk.data.chains().by_layer(CONTOUR_LAYER);
+    assert_eq!(chains.len(), 1, "one chain on the contour layer");
+    GeoSel { entity: CONTOUR.into(), feature: FeatureSel::SketchChain(chains[0].id()) }
+}
 
 /// Why a fixture cannot be an operation yet. Each one is a feature of the
 /// plan that a later phase builds; `lower` then maps it.
-pub const NO_CONTOUR: &str = "a selected stock contour is not supported yet (P5, DA)";
 pub const NO_LEAD_OUT: &str = "an arc lead-out is not supported yet (P2, A7)";
 pub const NO_RISE: &str = "a vertical arc before and after a lead is not supported yet (P2, DD6)";
 
@@ -55,6 +76,11 @@ pub fn world_of(f: &Fixture) -> (World, History) {
         (shape, at) = (StockShape::FromModel { source: ROUGH.into() }, Location::default());
     }
     h.execute(&world, SetStock::new(&world, shape, at).expect("stock"));
+    if let Some(contour) = &f.contour {
+        // The selected stock contour is a closed chain of a drawing.
+        let dxf = contour_dxf(contour);
+        h.execute(&world, ImportDxf::from_bytes(&world, None, &format!("{CONTOUR}.dxf"), dxf.as_bytes(), &DxfOptions::default()).expect("contour drawing"));
+    }
     if f.rough.is_some() {
         // The rough body is stock, not a part to keep.
         h.execute(&world, SetStockSourceOnly::new(&world, true).expect("stock only"));
@@ -139,9 +165,6 @@ pub fn params(f: &Fixture) -> OpParams {
 /// `f` as an operation of `world` ([`world_of`]), or the feature it needs
 /// that the product does not have.
 pub fn lower(world: &World, f: &Fixture) -> Result<Lowered, &'static str> {
-    if f.contour.is_some() {
-        return Err(NO_CONTOUR);
-    }
     if f.asks.lead_out.is_some() {
         return Err(NO_LEAD_OUT);
     }
@@ -165,6 +188,9 @@ pub fn lower(world: &World, f: &Fixture) -> Result<Lowered, &'static str> {
             loops.set_side(&p, side);
             items.push(p);
         }
+    }
+    if f.contour.is_some() {
+        loops.stock_contour = vec![StockContour::Picked { picks: vec![contour_pick(world)], side: StockSide::Left }];
     }
     Ok(Lowered { src: SrcRef::Selection(items), params, area: AreaControls::default() })
 }

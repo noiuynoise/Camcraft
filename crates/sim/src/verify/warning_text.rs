@@ -148,6 +148,11 @@ impl core::fmt::Display for Warning {
                 "a loop is set to Outside and no stock contour is chosen: the setup stock outline is assumed, from move {at} - \
                  set Stock contour to \"Setup stock outline\" if that is the stock on the machine (the post is not held)"
             ),
+            Warning::StockDeclared { at } => write!(
+                f,
+                "the stock is declared by the user (a picked stock contour), from move {at}: the planner and the stock checks read that contour, \
+                 not the setup stock, so the contour must match the metal on the machine - the part, holder and fixture checks still apply (the post is not held)"
+            ),
             Warning::PlungeTooDeep { at, mm, limit_mm } => write!(
                 f,
                 "feed plunge at move {at} reaches {mm:.3} mm below the floor that no level above cut, deeper than one \

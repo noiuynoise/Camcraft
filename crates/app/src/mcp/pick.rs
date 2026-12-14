@@ -323,7 +323,7 @@ pub(super) fn geometry_view(env: &Env, key: &str) -> Result<Value, String> {
         "notes": notes,
     });
     if let OpParams::Adaptive2D { loops, .. } = &op.params {
-        out["stock_contour"] = loops.stock_contour.iter().map(|c| json!(c.key())).collect();
+        out["stock_contour"] = super::stock_contour_tool::view(w, op.setup.as_deref(), &op.params, loops);
     }
     Ok(out)
 }

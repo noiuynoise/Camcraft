@@ -9,15 +9,18 @@
 use camcraft_app::model;
 use camcraft_app::operation::{self, OpParams, SrcRef};
 
-use crate::boundary_viz::{Mark, MarkKind, draft_z, push_arrow};
+use crate::boundary_viz::{Mark, MarkKind, draft_z, push_arrow, push_mark};
 use crate::egui_app::colorvision::palette_of;
 use crate::state::State;
 
 /// The arrow's part of its loop's length, and its limits in mm.
 const ARROW_PART: f64 = 0.03;
 const ARROW_MM: (f64, f64) = (1.5, 12.0);
+/// The stroke width of a stock contour's outline.
+const CONTOUR_WIDTH: f32 = 3.0;
 
-/// The arrows of the open operation's picks (empty on every other kind).
+/// The arrows of the open operation's picks and the outlines of its picked
+/// stock contours (empty on every other kind).
 #[must_use]
 pub fn loop_side_marks(state: &State, aspect: f64) -> Vec<Mark> {
     let mut out = Vec::new();
@@ -29,15 +32,25 @@ pub fn loop_side_marks(state: &State, aspect: f64) -> Vec<Mark> {
         .and_then(|op| op.setup);
     let src = SrcRef::Selection(state.op_ui.geo.clone());
     let arrows = operation::loop_side_arrows(&state.world, setup.as_deref(), &src, &state.op_ui.params);
-    if arrows.is_empty() {
+    let contours = operation::stock_contour_rows(&state.world, setup.as_deref(), &state.op_ui.params);
+    if arrows.is_empty() && contours.is_empty() {
         return out;
     }
     let Some(z) = draft_z(state) else { return out };
     let mvp = state.cam.mvp(aspect);
-    let rgb = palette_of(&state.world).bound_include;
+    let palette = palette_of(&state.world);
     for a in &arrows {
         let l = (a.loop_len * ARROW_PART).clamp(ARROW_MM.0, ARROW_MM.1);
-        push_arrow(&mut out, &mvp, a.at, a.into, z, l, rgb);
+        push_arrow(&mut out, &mvp, a.at, a.into, z, l, palette.bound_include);
+    }
+    // The stock contours in the open-boundary colour, told apart from the
+    // machined loops' arrows by colour and by being closed outlines.
+    let like = Mark { a: [0.0; 2], b: [0.0; 2], rgb: palette.bound_open, width: CONTOUR_WIDTH, kind: MarkKind::Side };
+    for ring in contours.iter().flat_map(|r| &r.outlines) {
+        for (k, a) in ring.iter().enumerate() {
+            let b = ring[(k + 1) % ring.len()];
+            push_mark(&mut out, &mvp, [a.x, a.y, z], [b.x, b.y, z], like);
+        }
     }
     debug_assert!(out.iter().all(|m| m.kind == MarkKind::Side));
     out

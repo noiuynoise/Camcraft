@@ -140,6 +140,7 @@ impl EditOperationParams {
         if !params.is_sane() {
             return Err(CommandError::Invalid(super::field_refusal::unusable(&params)));
         }
+        super::stock_contour_gate::stock_contour_gate(world, &params, &prev.params)?;
         heights_gate(world, prev.setup.as_deref(), &prev.src, &params)?;
         // #2774: a rotary height read as a radius must clear the bar.
         rotary_radial_gate(world, prev.setup.as_deref(), &prev.src, &params)?;

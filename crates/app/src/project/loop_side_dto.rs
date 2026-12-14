@@ -6,7 +6,7 @@
 use super::*;
 
 use super::area::{geo_sel_dto, geo_sel_of};
-use crate::operation::{AdaptiveLoops, LoopSide, LoopSideRow, StockContour};
+use crate::operation::{AdaptiveLoops, LoopSide, LoopSideRow, StockContour, StockSide};
 
 /// v98, conditional: a 2D Adaptive states the machined side of a picked
 /// loop (`loop_sides`) or a stock contour (`stock_contour`). Older readers
@@ -41,12 +41,21 @@ pub struct LoopSideRowDto {
     pub side: LoopSideDto,
 }
 
-/// One declared stock outline. A word now; a shape with data (an area, a
-/// chain with its side) is a tagged object beside it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StockSideDto {
+    Left,
+    Right,
+}
+
+/// One declared stock outline: the word `stock_outline`, or an object
+/// `{"picked": {"picks": [...], "side": "left"}}` for a picked loop, face,
+/// sketch chain or open chain (the runs of one contour).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum StockContourDto {
     StockOutline,
+    Picked { picks: Vec<GeoSelDto>, side: StockSideDto },
 }
 
 pub(super) fn loop_sides_dto(l: &AdaptiveLoops) -> Vec<LoopSideRowDto> {
@@ -67,6 +76,13 @@ pub(super) fn stock_contour_dto(l: &AdaptiveLoops) -> Vec<StockContourDto> {
         .iter()
         .map(|c| match c {
             StockContour::StockOutline => StockContourDto::StockOutline,
+            StockContour::Picked { picks, side } => StockContourDto::Picked {
+                picks: picks.iter().map(geo_sel_dto).collect(),
+                side: match side {
+                    StockSide::Left => StockSideDto::Left,
+                    StockSide::Right => StockSideDto::Right,
+                },
+            },
         })
         .collect()
 }
@@ -87,6 +103,13 @@ pub(super) fn loops_of(sides: &[LoopSideRowDto], stock_contour: &[StockContourDt
             .iter()
             .map(|c| match c {
                 StockContourDto::StockOutline => StockContour::StockOutline,
+                StockContourDto::Picked { picks, side } => StockContour::Picked {
+                    picks: picks.iter().map(geo_sel_of).collect(),
+                    side: match side {
+                        StockSideDto::Left => StockSide::Left,
+                        StockSideDto::Right => StockSide::Right,
+                    },
+                },
             })
             .collect(),
     }
@@ -98,4 +121,11 @@ pub(super) fn holds_loop_sides(entities: &[EntityDto]) -> bool {
         matches!(&op.params, ParamsDto::Adaptive2D { loop_sides, stock_contour, .. }
             if !loop_sides.is_empty() || !stock_contour.is_empty())
     })
+}
+
+/// One contour as the JSON that the params patch of an MCP edit takes.
+#[must_use]
+pub fn stock_contour_json(c: &StockContour) -> serde_json::Value {
+    let l = AdaptiveLoops { sides: Vec::new(), stock_contour: vec![c.clone()] };
+    stock_contour_dto(&l).first().and_then(|d| serde_json::to_value(d).ok()).unwrap_or(serde_json::Value::Null)
 }
