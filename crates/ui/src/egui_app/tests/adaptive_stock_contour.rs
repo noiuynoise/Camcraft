@@ -19,7 +19,7 @@ use egui::accesskit::Role;
 /// A closed 40 mm square round the 30 mm block, and an open line across it.
 const DXF: &str = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n\
     0\nLWPOLYLINE\n8\nstock\n90\n4\n70\n1\n10\n-20\n20\n-20\n10\n20\n20\n-20\n10\n20\n20\n20\n10\n-20\n20\n20\n\
-    0\nLWPOLYLINE\n8\nline\n90\n2\n70\n0\n10\n-40\n20\n18\n10\n40\n20\n18\n0\nENDSEC\n0\nEOF\n";
+    0\nLWPOLYLINE\n8\nline\n90\n2\n70\n0\n10\n-20\n20\n18\n10\n20\n20\n18\n0\nENDSEC\n0\nEOF\n";
 
 /// The page with its Outside loop, the drawing, and the stock contour armed.
 fn armed() -> Harness<'static, ShellUi> {
