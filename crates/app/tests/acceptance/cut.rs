@@ -12,7 +12,8 @@ use camcraft_app::cl::{Move, MoveKind, MoveRole, Toolpath};
 /// How far (mm) stock may reach into the disc of a move that cuts nothing:
 /// the film this checker never calls stock ([`FILM`]). The columns are
 /// exact at their centres, so the grid adds nothing. The verifier's V1
-/// reads a stricter 0.01 mm; what it convicts shows in the check of the post.
+/// gives 0.02 mm of depth but only its gouge tolerance, 0.01 mm, sideways:
+/// what it convicts beyond this shows in the check of the post.
 const SKIM: f64 = FILM;
 
 /// A cell this near the disc's edge counts as cut (mm): the gouge tolerance
@@ -181,7 +182,7 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
             } else if let Some(m) = log.stock.met(a, b, r, low + FALL) {
                 if m.into <= SKIM {
                     log.skim = if *u == Use::Descent { log.skim } else { log.skim.max(m.into) };
-                } else if bite.is_none_or(|w| m.into > w.into) {
+                } else if bite.is_none_or(|w| if *u == Use::Descent { m.over > w.over } else { (m.into, m.over) > (w.into, w.over) }) {
                     bite = Some(Bite { at: i, p: m.p, over: m.over, into: m.into });
                 }
             }

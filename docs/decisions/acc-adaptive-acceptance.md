@@ -17,7 +17,8 @@ each fixture and theme, ignored with `ACC: <phase>` until that phase.
   (1 mm2 or 0.1%, the larger). With a minimum radius asked, the legal centres
   are the ones a path of that radius can visit.
 - **Links, leads and rapids** may skim a film of 0.05 mm. The verifier's V1
-  reads 0.01 mm: what it convicts fails the pin of the post, not this one.
+  gives 0.02 mm of depth but 0.01 mm sideways: what it convicts beyond this
+  fails the pin of the post, not this one.
 - **Leads.** An arc is owed at every walk's start but after a descent that
   met stock (A6), and at every walk's end, a floor link included (DB).
 - **No roles, no verdict.** A check that needs roles says "not judged" on an
