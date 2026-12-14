@@ -88,9 +88,16 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
     c["keep"] = geo(&p.keep);
     c["unreach"] = geo(&remove.difference(&p.reach).map(|u| u.without_slivers(1e-3)).unwrap_or_default());
     c["walks"] = json!(walks);
-    c["links"] = json!(p.links.iter().map(|(to, l)| json!({"to": to, "kind": if l.kind == LinkKind::Floor { "floor" } else { "over" }, "high": l.kind == LinkKind::Over,
+    c["links"] = json!(p.links.iter().map(|(to, l)| json!({"to": to, "kind": match l.kind { LinkKind::Floor => "floor", LinkKind::Over => "over", LinkKind::Helix => "helix", LinkKind::Plunge => "plunge" }, "high": l.kind == LinkKind::Over,
         "legs": l.legs.iter().map(|g| [g.a.x, g.a.y, g.za, g.b.x, g.b.y, g.zb, 0.0]).collect::<Vec<_>>()})).collect::<Vec<_>>());
-    c["notes"] = json!(p.notes);
+    let short = p.walks.iter().filter(|w| w.pts.windows(2).map(|s| len(s[0], s[1])).sum::<f64>() < 20.0).count();
+    let kinds = |k: LinkKind| p.links.iter().filter(|(_, l)| l.kind == k).count();
+    let mut notes = p.notes.clone();
+    notes.push(format!(
+        "table: {} passes, {short} under 20 mm; links {} floor, {} over, {} helix, {} plunge; rest {:.3} %; worst load {:.4} (limit {:.4}); cut {cut_len:.0} mm, air {air_len:.0} mm, link {link_len:.0} mm; plan {secs:.1} s",
+        p.walks.len(), kinds(LinkKind::Floor), kinds(LinkKind::Over), kinds(LinkKind::Helix), kinds(LinkKind::Plunge), p.rest_pct, p.worst(), p.limit
+    ));
+    c["notes"] = json!(notes);
     c["left"] = json!(p.left.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>());
     c["stats"] = json!({"passes": p.walks.len(), "links": p.links.len(), "worst": p.worst(), "limit": p.limit, "rest_pct": p.rest_pct,
         "cut_len": cut_len, "air_len": air_len, "link_len": link_len, "cell": p.cell});
@@ -98,8 +105,8 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
 }
 
 /// Plan ACC-2, S, T and Q at no minimum radius and at 2 mm and write each
-/// as `{"cases": [case], "tool_r": 5}` to `$STEER_DUMP_DIR/new-r0/<id>.json`
-/// and `new-r2/`. `STEER_ONLY` (ids, comma separated) and `STEER_SECS` (the
+/// as `{"cases": [case], "tool_r": 5}` to `$STEER_DUMP_DIR/link-r0/<id>.json`
+/// and `link-r2/`. `STEER_ONLY` (ids, comma separated) and `STEER_SECS` (the
 /// plan time cap) narrow it.
 #[test]
 #[ignore = "writes the steered plans as the viewer's JSON"]
@@ -113,7 +120,7 @@ fn dump_steered_plans() {
         if !only.is_empty() && !only.split(',').any(|o| o == id) {
             continue;
         }
-        for (sub, rho) in [("new-r0", None), ("new-r2", Some(2.0))] {
+        for (sub, rho) in [("link-r0", None), ("link-r2", Some(2.0))] {
             jobs.push((id.clone(), name.clone(), area.clone(), stock.clone(), sub, rho));
         }
     }
@@ -124,9 +131,10 @@ fn dump_steered_plans() {
                 let dir = &dir;
                 s.spawn(move || {
                     let t0 = std::time::Instant::now();
-                    let res = plan(area, stock, &ask(*rho), LOAD, caps);
+                    let res = plan(area, stock, &ask(*rho), LOAD, true, caps);
                     let secs = t0.elapsed().as_secs_f64();
                     let c = case(id, name, area, stock, &res, secs);
+                    let table = c["notes"].as_array().and_then(|a| a.last()).and_then(|v| v.as_str()).unwrap_or("").to_string();
                     let out = std::path::Path::new(dir).join(sub);
                     let _ = std::fs::create_dir_all(&out);
                     let slug: String = id.to_lowercase().chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' }).collect();
@@ -135,7 +143,7 @@ fn dump_steered_plans() {
                         panic!("write {}: {e}", file.display());
                     }
                     match &res {
-                        Ok(p) => format!("{id} {sub}: {} passes, rest {:.2} %, worst {:.4} (limit {:.4}), {secs:.1} s; {}", p.walks.len(), p.rest_pct, p.worst(), p.limit, p.notes.join(" | ")),
+                        Ok(p) => format!("{id} {sub}: {table}\n    {}", p.notes.join(" | ")),
                         Err(e) => format!("{id} {sub}: refused: {e} [{secs:.1} s]"),
                     }
                 })

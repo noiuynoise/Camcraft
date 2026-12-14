@@ -6,6 +6,7 @@
 //! DM, 2026-12-14); the details are our own design. Not wired into the app.
 
 mod fence;
+mod front;
 mod grid;
 mod link;
 mod overlap;

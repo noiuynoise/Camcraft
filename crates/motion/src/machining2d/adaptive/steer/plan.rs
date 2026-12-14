@@ -11,7 +11,7 @@ use crate::geo2d::{Point2, Region};
 use super::super::zones::{Ask, Map};
 use super::fence::Fence;
 use super::grid::{Grid, cell_for};
-use super::link::{self, Link, LinkKind};
+use super::link::{self, Entry, Feature, Link, LinkKind, Want};
 use super::overlap::Cutter;
 use super::path::{End, INSET, Law, Steer, smoothed};
 
@@ -76,8 +76,11 @@ impl Plan {
 }
 
 /// The plan of `area` on `stock` for the tool, limit and minimum cutting
-/// radius of `ask`, steered to the overlap `load` (of D). `Err` names why there is none.
-pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, caps: Caps) -> Result<Plan, String> {
+/// radius of `ask`, steered to the overlap `load` (of D); where no start is
+/// reachable from air or cleared floor the tool goes in by a helix of
+/// `ask.helix_r` or, at 0, a plunge (`centre_cut`: the tool may plunge).
+/// `Err` names why there is none.
+pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_cut: bool, caps: Caps) -> Result<Plan, String> {
     let t0 = Instant::now();
     let map = Map::new(area, stock, ask).map_err(|e| format!("map: {e}"))?;
     let r = ask.r;
@@ -104,6 +107,10 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, caps: Ca
     let mut over_limit = 0usize;
     let mut cut_short = 0usize;
     let mut unbanned = 0usize;
+    let mut lifted = 0usize;
+    let mut features = [0usize; 4];
+    let entry = Entry { helix_r: ask.helix_r, centre_cut };
+    let mut entries = 0usize;
     loop {
         if walks.len() >= caps.passes {
             notes.push(format!("capped: {} passes, the most a plan may have", caps.passes));
@@ -117,21 +124,57 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, caps: Ca
             notes.push(format!("capped: {barren_row} starts in a row cleared under {MIN_CLEAR} mm2 each"));
             break;
         }
-        let Some(s) = link::start(&grid, &fence, r, law.climb, tool, &banned, BAN) else {
-            // The stock has changed since the barren starts were banned:
-            // they are tried once more (the barren cap still ends it).
-            if !banned.is_empty() && link::start(&grid, &fence, r, law.climb, tool, &[], BAN).is_some() {
+        let want = Want { grid: &grid, fence: &fence, hard: &hard, r, climb: law.climb, tool, banned: &banned, ban: BAN };
+        let found = link::start(&want);
+        // A start by a helix or a plunge: its link and the disc it clears.
+        let mut went_in: Option<(Link, (Point2, f64))> = None;
+        let s = match found {
+            Some((s, f)) => {
+                let i = match f {
+                    Feature::Sliver => 0,
+                    Feature::Corner => 1,
+                    Feature::Front => 2,
+                    Feature::Near => 3,
+                };
+                if let Some(n) = features.get_mut(i) {
+                    *n += 1;
+                }
+                s
+            }
+            None if !banned.is_empty() && link::start(&Want { banned: &[], ..want }).is_some() => {
+                // The stock has changed since the barren starts were banned:
+                // they are tried once more (the barren cap still ends it).
                 banned.clear();
                 unbanned += 1;
                 continue;
             }
-            notes.push("no start left: no legal centre clear of the stock stands within the start band beside it (naive start finder)".into());
-            break;
+            None if grid.standing() > 0 && !link::open_floor(&grid, &hard, r) => match link::entry(&grid, &hard, r, turn, law.climb, entry, tool) {
+                Ok((l, disc, s)) => {
+                    went_in = Some((l, disc));
+                    s
+                }
+                Err(e) => {
+                    notes.push(format!("stopped: no start is reachable from air or cleared floor, and the way in is refused: {e}"));
+                    break;
+                }
+            },
+            None => {
+                notes.push("no start left: no legal centre clear of the stock stands beside it, on a front or near the tool".into());
+                break;
+            }
         };
+        let mark_in = grid.mark();
+        if let Some((_, (c, rad))) = went_in {
+            grid.cut(c, c, rad);
+        }
         // Read on the stock as it stands before the pass cuts.
-        let into = (!walks.is_empty()).then(|| link::link(&grid, &hard, r, tool, s.pose.p));
+        let into = match &went_in {
+            Some((l, _)) => Some(l.clone()),
+            None => (!walks.is_empty()).then(|| link::link(&grid, &hard, r, tool, s.pose.p)),
+        };
         let before = grid.standing();
         let mark = grid.mark();
+        let entered = went_in.is_some();
         let mut st = Steer { grid: &mut grid, cutter: &cutter, fence: &fence, hard: &hard, law };
         let raw = st.pass(&s);
         st.grid.undo(mark);
@@ -168,13 +211,26 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, caps: Ca
             );
         }
         let Some((pts, loads)) = walked.filter(|(p, l)| l.len() + 1 == p.len() && cleared >= MIN_CLEAR) else {
-            grid.undo(mark);
+            grid.undo(mark_in);
+            if entered {
+                notes.push(format!(
+                    "stopped: the pass after the {} at ({:.2}, {:.2}) cleared under {MIN_CLEAR} mm2 or could not leave it under the limit",
+                    if entry.helix_r > 0.0 { "helix" } else { "plunge" }, s.pose.p.x, s.pose.p.y
+                ));
+                break;
+            }
             banned.push(s.pose.p);
             (barren_row, barren) = (barren_row + 1, barren + 1);
             continue;
         };
         grid.keep();
         barren_row = 0;
+        entries += usize::from(entered);
+        // A ban ends where this pass changed the stock near it.
+        let near = r + BAN;
+        let n0 = banned.len();
+        banned.retain(|b| !pts.iter().step_by(4).any(|q| (q.x - b.x).hypot(q.y - b.y) < near));
+        lifted += n0 - banned.len();
         if loads.iter().any(|&l| l > law.limit) {
             over_limit += 1;
         }
@@ -201,8 +257,16 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, caps: Ca
     if over_limit > 0 {
         notes.push(format!("{over_limit} passes read over the limit (a fault of the driver)"));
     }
-    let over = links.iter().filter(|(_, l)| l.kind == LinkKind::Over).count();
-    notes.push(format!("{} links: {} straight at the floor, {over} over the clearance plane", links.len(), links.len() - over));
+    if lifted > 0 {
+        notes.push(format!("{lifted} bans ended where a later pass changed the stock near them"));
+    }
+    let [sliver, corner, front, near] = features;
+    notes.push(format!("starts: {sliver} at slivers against the wall, {corner} at corners, {front} at the beginning of other fronts, {near} beside the stock near the tool (no front gave one); {entries} by a helix or plunge"));
+    let kind = |k: LinkKind| links.iter().filter(|(_, l)| l.kind == k).count();
+    notes.push(format!(
+        "{} links: {} straight at the floor, {} over the clearance plane, {} by helix, {} by plunge",
+        links.len(), kind(LinkKind::Floor), kind(LinkKind::Over), kind(LinkKind::Helix), kind(LinkKind::Plunge)
+    ));
     notes.push(format!("rest is of the stock the tool can reach, read on the {cell:.3} mm grid"));
     if let Ok(remove) = stock.intersect(area) {
         let all = remove.area();
