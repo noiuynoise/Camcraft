@@ -140,6 +140,26 @@ fn the_z_part_is_never_a_lead_nor_a_cut() {
     }
 }
 
+/// A link feed is the links' alone: the vertical arc of a lead-out, like
+/// the lead-in's, keeps the cutting feed (DD6).
+#[test]
+fn the_vertical_arcs_keep_the_cutting_feed() {
+    let (id, area) = &areas()[0];
+    let mut p = params(true);
+    p.links.tune.link_feed = Some(3000.0);
+    let mut t = made(area, &p);
+    p.links.tune.feed_links(&mut t, p.feed);
+    let (mut up, mut links) = (0usize, 0usize);
+    for (i, m) in t.moves.iter().enumerate().filter(|(_, m)| m.kind != MoveKind::Rapid) {
+        if t.role_of(i) == Some(super::super::move_role::Z_ARC) && m.to.z > m.from.z {
+            up += 1;
+            assert_eq!(m.feed, Some(p.feed), "{id}: move {i}");
+        }
+        links += usize::from(t.role_of(i) == Some(MoveRole::FloorLink) && m.feed == Some(3000.0));
+    }
+    assert!(up > 20 && links > 20, "{up} lines up, {links} links");
+}
+
 /// Every walk either has its arc or is in the count of the notes.
 #[test]
 fn the_notes_count_each_straight_lead() {

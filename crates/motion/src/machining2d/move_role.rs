@@ -25,6 +25,10 @@ pub(super) fn tagged<R>(
 /// A descent move that is not proved to run in free air.
 pub(super) const DESCENT: MoveRole = MoveRole::Descent { in_air: false };
 
+/// A vertical arc of a lead, down (a lead-in's) or up (a lead-out's): clear
+/// of all stock, and at the cutting feed, not the links' (decision DD6).
+pub(super) const Z_ARC: MoveRole = MoveRole::Descent { in_air: true };
+
 /// A rapid between walks or over a hop: an away link.
 pub(super) fn rapid(b: &mut PathBuilder, to: Point3) {
     tagged(b, MoveRole::AwayLink, |b| b.push(MoveKind::Rapid, to, None));

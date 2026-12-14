@@ -155,7 +155,7 @@ pub(super) fn enter(b: &mut PathBuilder, lead: Option<&Ended>, (z, mat_top, lift
     }
     for (p, dz) in on.rise.map_or_else(Vec::new, |r| r.points(h)).into_iter().skip(1) {
         let to = Point3::new(p.x, p.y, if dz > 0.0 { lattice(z + dz) } else { z });
-        super::move_role::tagged(b, MoveRole::Descent { in_air: true }, |b| b.push(MoveKind::Feed, to, Some(m.feed)));
+        super::move_role::tagged(b, super::move_role::Z_ARC, |b| b.push(MoveKind::Feed, to, Some(m.feed)));
     }
     true
 }
@@ -164,7 +164,7 @@ pub(super) fn enter(b: &mut PathBuilder, lead: Option<&Ended>, (z, mat_top, lift
 /// the ladder's own lift.
 pub(super) fn rise_off(b: &mut PathBuilder, r: &Rise, z: f64, m: &Motion) {
     for (p, dz) in r.points(r.radius).into_iter().skip(1) {
-        super::move_role::tagged(b, MoveRole::AwayLink, |b| b.push(MoveKind::Feed, Point3::new(p.x, p.y, lattice(z + dz)), Some(m.feed)));
+        super::move_role::tagged(b, super::move_role::Z_ARC, |b| b.push(MoveKind::Feed, Point3::new(p.x, p.y, lattice(z + dz)), Some(m.feed)));
     }
 }
 

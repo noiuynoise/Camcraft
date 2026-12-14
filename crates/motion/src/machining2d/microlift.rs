@@ -125,7 +125,7 @@ pub(super) fn link(b: &mut PathBuilder, ret: &Return, z: f64, mat_top: f64, m: &
     link_at_retract(b, ret, z, m.hop_z, m.feed, hz, (m.links.approach.retract_feed, LIFT_RUNGS * m.links.tune.lift()));
 }
 
-fn push_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, feed: f64, high: bool, ret_lift: (f64, Option<f64>, usize)) {
+fn push_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, feed: f64, high: bool, ret_lift: (f64, Option<f64>, [usize; 2])) {
     if high {
         // Up, across and down to the lift (fed to switch height if retract_feed is set, #4719).
         let Some(&(top, hz)) = prof.first() else { return };
@@ -136,20 +136,21 @@ fn push_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, fe
         super::move_role::rapid(b, Point3::new(top.x, top.y, hop));
         super::move_role::rapid(b, Point3::new(top.x, top.y, lattice(z + hz)));
     }
-    // The vertical arc of a lead-in is a descent in the air, not a link: it
-    // keeps the cutting feed where the links have their own.
-    let arc = prof.len().saturating_sub(ret_lift.2);
+    // The vertical arcs of the leads (the first lines, the last lines) are
+    // no links: they keep the cutting feed where the links have their own.
+    let [head, tail] = ret_lift.2;
+    let arc = prof.len().saturating_sub(tail);
     for (i, &(p, dz)) in prof.iter().enumerate().skip(1) {
         let to = Point3::new(p.x, p.y, if dz > 0.0 { lattice(z + dz) } else { z });
-        if i >= arc {
-            super::move_role::tagged(b, MoveRole::Descent { in_air: true }, |b| b.push(MoveKind::Feed, to, Some(feed)));
+        if i <= head || i >= arc {
+            super::move_role::tagged(b, super::move_role::Z_ARC, |b| b.push(MoveKind::Feed, to, Some(feed)));
         } else {
             super::move_role::floor_feed(b, to, feed);
         }
     }
 }
 
-fn try_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, feed: f64, high: bool, ret_lift: (f64, Option<f64>, usize)) -> bool {
+fn try_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, feed: f64, high: bool, ret_lift: (f64, Option<f64>, [usize; 2])) -> bool {
     if high && prof.len() < 2 {
         return false;
     }
@@ -207,7 +208,9 @@ fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: 
     };
     let adjusted = Return { lift, ..ret.clone() };
     let prof = profile(Point2::new(at.x, at.y), &adjusted);
-    let arc = adjusted.on.map_or(0, |r| r.points(lattice(lift)).len() - 1);
+    let lines = |r: Option<super::lead_rise::Rise>| r.map_or(0, |r| r.points(lattice(lift)).len() - 1);
+    // Over the retract plane the lead-out's is posted before the lift.
+    let arc = [lines(adjusted.off.filter(|_| !adjusted.high)), lines(adjusted.on)];
     if try_prof(b, &prof, z, hop_z, feed, adjusted.high, (hz, retract_feed, arc)) {
         return;
     }
