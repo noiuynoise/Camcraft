@@ -13,7 +13,6 @@
 
 use crate::geo2d::{Point2, Region, RingClip};
 
-mod approach;
 mod rate;
 use rate::{bites, projected, trim};
 use super::path::{Ring, densify, dist, length, nearest_on};
