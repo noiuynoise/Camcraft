@@ -131,9 +131,9 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             // The loops start in cleared space: run in straight from there,
             // past the end nearer to it, and out past the other where that
             // is open too.
-            let head = self.run_on(&line, b, false)?;
+            let head = self.lane_run_on(&line, b, false)?;
             line.reverse();
-            let tail = self.run_on(&line, b, false)?;
+            let tail = self.lane_run_on(&line, b, false)?;
             let start = match (head, tail) {
                 (Some(h), Some(t)) if dist(t, line[0]) < dist(h, line[line.len() - 1]) => t,
                 (None, Some(t)) => t,
@@ -147,7 +147,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 }
             };
             line.reverse();
-            let out = self.run_on(&line, b, true)?;
+            let out = self.lane_run_on(&line, b, true)?;
             line.reverse();
             if out.is_none() {
                 line = self.to_mouth(line, room);
@@ -196,7 +196,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     /// start), or, going `out`, where the band's width with the tool does
     /// (its last loop's ends are clear). `None` where the way there leaves
     /// the legal centres first.
-    fn run_on(&self, line: &[Point2], b: f64, out: bool) -> Result<Option<Point2>, ZoneError> {
+    fn lane_run_on(&self, line: &[Point2], b: f64, out: bool) -> Result<Option<Point2>, ZoneError> {
         let (Some(&p), Some(&q)) = (line.first(), line.get(1)) else { return Ok(None) };
         let l = dist(p, q);
         if l <= 1e-9 {
