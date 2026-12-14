@@ -67,6 +67,28 @@ impl LinkLaw<'_> {
         None
     }
 
+    /// The led return over the retract plane, where no lifted one reaches:
+    /// up off the plane, across in rapid, and down in rapid at the lead-in's
+    /// free end to the least lift, then onto the plane on its vertical arc.
+    /// The rapid's column and the arc's run stand over no stock on the
+    /// planner's cells and by `cut`, which reads the exact areas cut so far
+    /// (a strip thinner than a cell is never rapided onto, issue #1169).
+    /// `None` where the pass has no lead-in.
+    pub(super) fn led_high(&self, e: &Ends, cut: &dyn Fn(&[Point2]) -> bool) -> Option<Return> {
+        let &to = e.down.last()?;
+        let lift = LIFTS[0];
+        if !e.clear || e.off.is_some_and(|r| !self.rise_clear(&r, r.radius)) || e.on.is_some_and(|r| !self.rise_clear(&r, lift)) {
+            return None;
+        }
+        let top = e.on.map_or(to, |r| r.top(lift));
+        let run = if e.on.is_some() { vec![top, to] } else { vec![to] };
+        if !self.off_orbit(top, to) || !self.ras.stock_clear(top, self.r) || !self.ras.stock_clear(to, self.r) || !cut(&run) {
+            return None;
+        }
+        let ret = Return { lift, high: true, down: vec![to], off: e.off, on: e.on, ..Return::default() };
+        (!crosses_any(&legs(e.from, &ret), self.links)).then_some(ret)
+    }
+
     /// Does the part of the return under its lift, coming down, meet no
     /// stock: none at all for a lead's landing, no more than the planner's
     /// own landings where the pass starts as planned?

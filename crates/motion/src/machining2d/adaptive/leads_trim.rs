@@ -55,7 +55,7 @@ pub(super) fn covered<'a>(off: &[Point2], rest: impl Iterator<Item = &'a [Point2
 
 /// The stock that only `off` cuts; `None` where the kernel refuses.
 pub(super) fn left_of<'a>(off: &[Point2], rest: impl Iterator<Item = &'a [Point2]>, stock: Option<&Region>, r: f64) -> Option<Region> {
-    let near = |a: Point2, b: Point2| off.windows(2).any(|o| seg_dist(o[0], a, b).min(seg_dist(o[1], a, b)).min(seg_dist(a, o[0], o[1])).min(seg_dist(b, o[0], o[1])) < 2.0 * r);
+    let near = |a: Point2, b: Point2| off.iter().any(|&o| seg_dist(o, a, b) < 2.0 * r) || off.windows(2).any(|o| seg_dist(a, o[0], o[1]).min(seg_dist(b, o[0], o[1])) < 2.0 * r);
     let mut paths: Vec<Vec<Point2>> = Vec::new();
     for w in rest {
         let mut run: Vec<Point2> = Vec::new();

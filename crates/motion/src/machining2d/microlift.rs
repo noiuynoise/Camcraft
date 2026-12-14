@@ -34,6 +34,9 @@ pub(super) fn profile(a: Point2, ret: &Return) -> Vec<(Point2, f64)> {
     let snap = |p: Point2| Point2::new(lattice(p.x), lattice(p.y));
     let seg = |w: &[Point2]| (w[1].x - w[0].x).hypot(w[1].y - w[0].y);
     let hz = lattice(ret.lift);
+    if ret.high && let Some(r) = &ret.on {
+        return r.points(hz);
+    }
     if ret.high {
         // Over the retract plane: the feeds start at the ramp's top.
         let mut out = vec![(snap(ret.down[0]), hz)];
@@ -115,6 +118,9 @@ pub(super) fn profile(a: Point2, ret: &Return) -> Vec<(Point2, f64)> {
 /// the next pass's start on plane `z`.
 pub(super) fn link(b: &mut PathBuilder, ret: &Return, z: f64, mat_top: f64, m: &Motion) {
     let hz = crate::fed_retract::switch_z(&m.links.approach, mat_top, m.hop_z);
+    if ret.high && let Some(r) = &ret.off {
+        super::pocket_leads::rise_off(b, r, z, m);
+    }
     link_at_retract(b, ret, z, m.hop_z, m.feed, hz, m.links.approach.retract_feed);
 }
 
@@ -179,6 +185,7 @@ fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: 
         super::move_role::tagged(b, super::move_role::DESCENT, |b| {
             b.push(MoveKind::Plunge, Point3::new(end.x, end.y, z), Some(feed))
         });
+        plain_landing(b, ret, end);
         return;
     }
     let lift = match gap {
@@ -210,6 +217,15 @@ fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: 
     super::move_role::tagged(b, super::move_role::DESCENT, |b| {
         b.push(MoveKind::Plunge, Point3::new(end.x, end.y, z), Some(feed))
     });
+    plain_landing(b, ret, end);
+}
+
+/// Name the vertical arc of `ret`'s lead-in that its landing at `end` went
+/// down without.
+fn plain_landing(b: &mut PathBuilder, ret: &Return, end: Point2) {
+    if ret.on.is_some() {
+        b.note(format!("{} at 1 leads a level - a plain descent there: in ({:.1}, {:.1}) no lift fits between the levels", super::pocket_leads::PLAIN, end.x, end.y));
+    }
 }
 
 #[cfg(test)]

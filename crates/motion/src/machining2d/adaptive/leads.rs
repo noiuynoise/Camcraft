@@ -27,6 +27,7 @@ use crate::machining2d::lead_rise::Rise;
 
 use super::air_uncross::Kept;
 use super::leads_fit::{Shop, end_of, without_approach};
+use super::leads_trim::covered;
 use super::lift_lead::Ends;
 use super::lift_link::{LIFTS, Return, crosses_any, free_map, legs};
 use super::lift_swept::Swept;
@@ -285,26 +286,56 @@ fn reach(
         ras.walk(&prev.plain, shop.p.r, shop.p.rim, shop.p.step);
         ras
     };
-    let both = !on.plain() || !prev.off.plain();
-    if both && let Some(r) = shop.law().led(&ends(&prev.off, &prev.walk, on, walk), &|| free(shop)) {
-        return Some(r);
-    }
+    // The return with the most of the two ends given: lifted over the
+    // floor before over the retract plane, with both vertical arcs before
+    // one or none.
+    let go = |shop: &Shop<'_>, out: &Led, off: &End, w: &[Point2], on: &End, v: &[Point2]| -> Option<(Return, [bool; 2])> {
+        let cut = |run: &[Point2]| {
+            let done = out.walks.iter().take(k.saturating_sub(1)).map(Vec::as_slice).chain([w]);
+            covered(run, done, shop.p.stock, shop.p.r)
+        };
+        let keeps = [[true, true], [false, true], [true, false], [false, false]].into_iter().filter(|[a, b]| (*a || off.rise.is_some()) && (*b || on.rise.is_some()));
+        let with = |[a, b]: [bool; 2]| {
+            let e = ends(&End { arc: off.arc.clone(), rise: off.rise.filter(|_| a) }, w, &End { arc: on.arc.clone(), rise: on.rise.filter(|_| b) }, v);
+            (e, [a, b])
+        };
+        let all: Vec<_> = keeps.map(with).collect();
+        all.iter().find_map(|(e, b)| shop.law().led(e, &|| free(shop)).map(|r| (r, *b))).or_else(|| all.iter().find_map(|(e, b)| shop.law().led_high(e, &cut).map(|r| (r, *b))))
+    };
     let j = k.saturating_sub(1);
     let (p_at, at) = (prev.plain.last().copied().unwrap_or_default(), planned.first().copied().unwrap_or_default());
+    let no_rise_off = |out: &mut Led| {
+        if let Some(e) = out.ends.get_mut(j)
+            && e.off.rise.take().is_some()
+        {
+            out.missed.push(NoFit { walk: j, onto: false, at: p_at, why: Miss::Rise });
+        }
+    };
+    if (!on.plain() || !prev.off.plain()) && let Some((r, [a, b])) = go(shop, out, &prev.off, &prev.walk, on, walk) {
+        if !a {
+            no_rise_off(out);
+        }
+        on.rise = on.rise.filter(|_| b);
+        return Some(r);
+    }
     if !prev.off.plain() {
         // Off the last walk straight, onto this one led.
         let whole = bare(shop);
         let kept = std::mem::replace(&mut shop.ras, whole);
         if !on.plain()
-            && let Some(r) = shop.law().led(&ends(&none, &prev.plain, on, walk), &|| free(shop))
+            && let Some((r, [_, b])) = go(shop, out, &none, &prev.plain, on, walk)
         {
+            on.rise = on.rise.filter(|_| b);
             drop_off(out, j, &prev, p_at);
             return Some(r);
         }
         shop.ras = kept;
         if !on.plain()
-            && let Some(r) = shop.law().led(&ends(&prev.off, &prev.walk, &none, planned), &|| free(shop))
+            && let Some((r, [a, _])) = go(shop, out, &prev.off, &prev.walk, &none, planned)
         {
+            if !a {
+                no_rise_off(out);
+            }
             drop_on(out, on, (k, walk, planned), at, straight);
             return Some(r);
         }
