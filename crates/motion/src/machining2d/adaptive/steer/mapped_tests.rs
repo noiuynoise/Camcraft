@@ -158,7 +158,7 @@ fn descent_head(path: &Toolpath, seed: Point2) -> Vec<String> {
 fn one_case(id: &str, rho: Option<f64>, levels_asked: usize, area: &Region, stock: &Region, open: &Region, p: &Plan, entry: Entry3D, centre_cut: bool, rule: Rule) -> String {
     let stepdown = TOP / levels_asked as f64;
     let pp = params(entry, stepdown, rho, centre_cut);
-    let tag = format!("{id} r{} L{levels_asked}", rho.map_or(0.0, |r| r));
+    let tag = format!("{id} r{} L{levels_asked}", rho.unwrap_or(0.0));
     let (planned, vias, origin) = match mapped(p, open, pp.links.tune.lift(), rule) {
         Ok(x) => x,
         Err(e) => return format!("CASE {tag}: NOT MAPPED: {e}"),
@@ -303,8 +303,11 @@ fn tails(planned: &Planned) -> Vec<Option<(Point2, Point2)>> {
         .collect()
 }
 
+/// One case: id, min radius, area, stock, legal centres, plan.
+type Case = (String, Option<f64>, Region, Region, Region, Result<Plan, String>);
+
 /// The 8 steered plans (4 shapes x 2 radii), with their legal centres.
-fn plans(only: &str) -> Vec<(String, Option<f64>, Region, Region, Region, Result<Plan, String>)> {
+fn plans(only: &str) -> Vec<Case> {
     let mut jobs = Vec::new();
     for (id, _, area, stock) in shapes() {
         if !only.is_empty() && !only.split(',').any(|o| o == id) {
@@ -359,7 +362,7 @@ fn mapped_counts() {
             .map(|(id, rho, area, stock, open, res, lv)| {
                 s.spawn(move || match res {
                     Ok(p) => one_case(id, rho, lv, area, stock, open, p, entry, cc, rule),
-                    Err(e) => format!("CASE {id} r{} L{lv}: PLAN REFUSED: {e}", rho.map_or(0.0, |r| r)),
+                    Err(e) => format!("CASE {id} r{} L{lv}: PLAN REFUSED: {e}", rho.unwrap_or(0.0)),
                 })
             })
             .collect();

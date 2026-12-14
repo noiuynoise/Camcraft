@@ -41,7 +41,7 @@ const THIN_ROW: usize = 8;
 const MAX_LOOPS: usize = 2000;
 /// The way back through air may read this (of D) at most: it runs on the
 /// wrong side of the stock, so it must cut nothing.
-const BACK_LOAD: f64 = 0.005;
+pub(super) const BACK_LOAD: f64 = 0.005;
 /// The way back may finish the film its cutting half ended on over this
 /// much (mm) of its start, under the limit.
 const TAPER: f64 = 1.0;
@@ -117,7 +117,8 @@ pub(super) fn lane(fence: &Fence, p: Point2, r: f64, climb: bool, stock_at: impl
         }
         deg += FINE_DEG;
     }
-    if !(w < most) {
+    // NaN is refused too, as the negated `<` it replaces refused it.
+    if w.is_nan() || w >= most {
         return None;
     }
     let (f, b) = chord(at)?;
@@ -448,9 +449,6 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
     }
     if let Some(sp) = out.spans.last_mut() {
         *sp = (end, end);
-    }
-    if std::env::var_os("STEER_TRACE").is_some() {
-        eprintln!("loops: {} loops, ended: {why}", out.count);
     }
     Ok(out)
 }

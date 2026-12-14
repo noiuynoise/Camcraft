@@ -11,8 +11,17 @@
 
 **Why**: the planner already proves loads and legal links; the adapter must not re-decide them, and must refuse visibly where the plan cannot be posted safely (Prime Directive).
 
-**Known situation**: today the planner's walks on real shapes cross each other, so `first_crossing` refuses them. This is expected until the parallel crossing fix lands. The success path is tested with a hand-built crossing-free `Plan` through the private `post` step; `refuses_real_shapes_that_cross` pins the public refusal and is the test to turn into a success test then.
+**Added while building** (recorded here, not asked):
+
+- **d0 proof on the replay grid**: an Over link's d0 drop and ramp are proved on the same grid the planner replays on (`ramp_in`, `cut_item`); a drop that the grid does not clear is refused by name. The grid samples cell centres, so a test fixture needs a fine cell (0.05 mm) for `clear` to mean anything.
+- **Multi-leg links**: Floor links post every interior leg point as `Return.via` (lifted returns only); the Over d0 back-off comes from the LAST leg's heading.
+- **Crossing fix (X must not move)**: each pass's head (start to X) rides at the end of `link.legs` (za = zb = 0). A Floor link's polyline is its floor legs; a Floor landing has no back-off; the Over d0 ramp ends exactly at X. The head is posted as the high return's `down`. High returns ignore `up` and `via`, so Over links post no interior points.
+- **`Plan.stop` to `SteerStop`**: `Barren`, `Passes`, `Steps` (each with `rest_pct`) and `ClosedLane { share_pct }` (from the "LEFT BY THE MINIMUM RADIUS" note). `Caps` is `{passes, barren, steps}`.
+- **Visibility beyond the first list** (approved by the parent: "go"): the `grid` module and `Grid`, `GOUGE_TOL`, `LINK_FIT`, `SIDE_FILM`, `Stop`, and the `lifts` re-export (no longer `#[cfg(test)]`). Visibility only.
+- **Dead code**: `steer` and `adaptive_steered` carry `#[allow(dead_code)]` until the app calls the adapter (seam-map step 5).
+
+**Known situation**: the success path is tested with a hand-built, crossing-free `Plan` through the private `post` step (fixtures from the real planner crossed before the crossing fix). `refuses_real_shapes_that_cross` pins the public path: refused by name, or judged without a blocking warning. It can become a success test once step 5 shows the real shapes post.
 
 **Dropped**: copying `zone_ask`/`PLAN_TOL` (made `pub(crate)` instead); using the raster `worst` for the load gate.
 
-**Cost to change**: the module is `#[cfg(test)]` with `steer`'s until seam-map step 3; un-gate both together.
+**Cost to change**: remove the two `#[allow(dead_code)]` lines when the app calls `adaptive_op_steered`.

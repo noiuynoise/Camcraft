@@ -8,6 +8,8 @@ use crate::geo2d::{Point2, Region};
 
 /// The side of a square (mm).
 const SIDE: f64 = 0.25;
+/// Most squares held (the cap past which a region is refused).
+const MAX_FENCE_CELLS: f64 = 64e6;
 /// Distances are told up to this many squares.
 const FAR: usize = 24;
 
@@ -28,8 +30,14 @@ impl Fence {
         let Some((lo, hi)) = legal.bounds() else { return Err("there is no legal cutter centre".into()) };
         let (x0, y0) = (lo.x - SIDE, lo.y - SIDE);
         let (fx, fy) = ((hi.x - x0) / SIDE, (hi.y - y0) / SIDE);
-        if !(fx.is_finite() && fy.is_finite() && fx * fy < 64e6) {
-            return Err("the legal cutter centres are too far apart for the prototype".into());
+        if !(fx.is_finite() && fy.is_finite()) {
+            return Err("steered: the legal cutter centres have no finite extent".into());
+        }
+        if fx * fy >= MAX_FENCE_CELLS {
+            return Err(format!(
+                "steered: the legal cutter centres span {:.3e} fence cells of {SIDE} mm, over the cap of {MAX_FENCE_CELLS:.3e}; split the region",
+                fx * fy
+            ));
         }
         let (nx, ny) = (fx as usize + 2, fy as usize + 2);
         let mut f = Fence { x0, y0, nx, ny, near: vec![0.0; nx * ny], rows: vec![Vec::new(); ny] };

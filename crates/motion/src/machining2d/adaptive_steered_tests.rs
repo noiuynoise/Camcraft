@@ -5,7 +5,7 @@
 use crate::machining2d::adaptive::air_zones_tests::{poly, rect};
 use crate::machining2d::adaptive::steer::link::{Leg, Link, LinkKind};
 use crate::machining2d::adaptive::steer::path::End;
-use crate::machining2d::adaptive::steer::plan::{Plan, Walk};
+use crate::machining2d::adaptive::steer::plan::{Plan, Stop, Walk};
 use super::{Rule, SteerStop, SteeredOut, adaptive_op_steered, mapped, mapped_on, post, prepared, ramp_in};
 use crate::machining2d::adaptive::steer::grid::Grid;
 use crate::machining2d::pass_start::{PassStart, StartSide};
@@ -114,6 +114,7 @@ fn hand() -> (Region, Region, Plan) {
         cell: 1.0,
         left: Vec::new(),
         closed_pct: 0.0,
+        stop: None,
     };
     (area, stock, plan)
 }
@@ -180,6 +181,7 @@ fn stops_are_typed() {
     plan.notes = vec!["capped: 50 starts in a row cleared under 0.5 mm2".into(), "LEFT BY THE MINIMUM RADIUS: 4%".into()];
     plan.rest_pct = 7.5;
     plan.closed_pct = 4.0;
+    plan.stop = Some(Stop::Barren);
     let out = post_hand(Entry3D::Helix, true, &plan).2.expect("posts");
     assert_eq!(out.stops, vec![SteerStop::Barren { rest_pct: 7.5 }, SteerStop::ClosedLane { share_pct: 4.0 }]);
 }
@@ -260,6 +262,7 @@ fn mapper_refuses_helix_and_plunge_links() {
             cell: 1.0,
             left: Vec::new(),
             closed_pct: 0.0,
+            stop: None,
         };
         let e = match mapped(&plan, &open, 1.0, Rule::Tail) {
             Ok(_) => panic!("{kind:?}: mapped"),

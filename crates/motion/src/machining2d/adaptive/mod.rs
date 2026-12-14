@@ -75,8 +75,8 @@ mod route;
 mod slit;
 mod spiral;
 mod star;
-// The steered planner, a prototype (reached only from its tests and dump).
-#[cfg(test)]
+// The steered planner; the adapter in `machining2d/adaptive_steered.rs` calls it.
+#[allow(dead_code)] // nothing outside the adapter's tests calls the adapter until the app is wired (seam-map step 5)
 pub(in crate::machining2d) mod steer;
 mod tidy;
 mod troch_plan;
@@ -99,8 +99,6 @@ pub(crate) use zones::Ask as ZoneAsk;
 pub(crate) use zones::WINDOW_PER_R as ZONE_WINDOW_PER_R;
 pub(crate) use zones::Loops as ZoneLoops;
 pub(crate) use lift_link::Return;
-// TODO(seam-map step 3): drop the `cfg(test)` with `adaptive_steered`'s.
-#[cfg(test)]
 pub(crate) use lift_link::lifts;
 pub(crate) use loops::{boundary_dist, nearest_on_boundary};
 #[cfg(test)]

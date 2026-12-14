@@ -90,7 +90,9 @@ pub(super) fn settle(f: &Field, p: Point2, iso: f64) -> Option<Point2> {
     for _ in 0..4 {
         let g = f.grad(q);
         let gg = g.x * g.x + g.y * g.y;
-        if !(gg * f.side * f.side >= FLAT * FLAT) {
+        let flat = gg * f.side * f.side;
+        // NaN is refused too, as the negated `>=` it replaces refused it.
+        if flat.is_nan() || flat < FLAT * FLAT {
             return None;
         }
         let e = f.at(q) - iso;

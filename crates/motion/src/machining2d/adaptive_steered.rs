@@ -15,7 +15,7 @@ use crate::machining3d::LevelSeam;
 
 use super::adaptive::steer::grid::Grid;
 use super::adaptive::steer::link::{GOUGE_TOL, LINK_FIT, LinkKind};
-use super::adaptive::steer::plan::{Caps, Plan, plan};
+use super::adaptive::steer::plan::{Caps, Plan, Stop, plan};
 use super::adaptive::zones::Map;
 use super::adaptive::{Return, Travel, ZoneAsk, boundary_dist, first_crossing, lifts};
 use super::adaptive_auto_air::WithAir;
@@ -32,6 +32,10 @@ pub(in crate::machining2d) enum SteerStop {
     /// The plan stopped on its cap of barren starts (each cleared under
     /// 0.5 mm2): `rest_pct` of the stock stands.
     Barren { rest_pct: f64 },
+    /// The plan stopped on its cap of passes: `rest_pct` of the stock stands.
+    Passes { rest_pct: f64 },
+    /// The plan stopped on its cap of laps: `rest_pct` of the stock stands.
+    Steps { rest_pct: f64 },
     /// The minimum radius closes the lane to `share_pct` % of the stock in
     /// the area: the legal centres do not reach it.
     ClosedLane { share_pct: f64 },
@@ -97,9 +101,7 @@ pub(in crate::machining2d) fn adaptive_op_steered(
         return Err(refuse("no stock outline: the plan needs the stock to find its air"));
     }
     let (pz, ask) = prepared(p);
-    // The count caps; the time cap is the wall clock, so it is off.
-    let caps = Caps { secs: f64::INFINITY, ..Caps::default() };
-    let steered = plan(region, stock, &ask, pz.optimal_load, centre_cut, caps).map_err(refuse)?;
+    let steered = plan(region, stock, &ask, pz.optimal_load, centre_cut, Caps::default()).map_err(refuse)?;
     post(region, &pz, side, stock, &ask, &steered)
 }
 
@@ -122,7 +124,7 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     // What the plan leaves, said as notes.
     let mut left = super::zone_left::left_uncut(region, stock, &map.legal, pz)?;
     if let Some(rho) = rho {
-        let all = region.intersect(stock).map_err(|e| refuse(e))?.area();
+        let all = region.intersect(stock).map_err(refuse)?.area();
         left.extend(super::min_turn::corner_notes(&map.corners, all, pz.bottom_z, rho)?);
     } else if let Some(n) = super::zone_left::corners_left(region, stock, &map.legal, &planned.0, pz)? {
         left.push(n);
@@ -149,8 +151,12 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
         return Err(refuse(why));
     }
     let mut stops = Vec::new();
-    if steered.notes.iter().any(|n| n.starts_with("capped: ") && n.contains("starts in a row")) {
-        stops.push(SteerStop::Barren { rest_pct: steered.rest_pct });
+    let rest_pct = steered.rest_pct;
+    match steered.stop {
+        Some(Stop::Passes) => stops.push(SteerStop::Passes { rest_pct }),
+        Some(Stop::Barren) => stops.push(SteerStop::Barren { rest_pct }),
+        Some(Stop::Steps) => stops.push(SteerStop::Steps { rest_pct }),
+        None => {}
     }
     if steered.notes.iter().any(|n| n.starts_with("LEFT BY THE MINIMUM RADIUS")) {
         stops.push(SteerStop::ClosedLane { share_pct: steered.closed_pct });
@@ -356,6 +362,15 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
                     return Err(format!("the link onto walk {wi} runs ({:.3},{:.3})->({:.3},{:.3}), not from the last walk's end to the start", la.x, la.y, lb.x, lb.y));
                 }
                 let kind = if rule == Rule::OverLow && l.kind == LinkKind::Over { LinkKind::Floor } else { l.kind };
+                // A floor link posts every leg at the floor (a pass's head
+                // rides the link, steer-crossings); an over's own legs are
+                // lifted, so its polyline is the whole run.
+                let poly = if kind == LinkKind::Floor {
+                    let floor = l.legs.iter().filter(|g| g.za == 0.0 && g.zb == 0.0 && dist(g.a, g.b) > 1e-12).map(|g| g.b);
+                    std::iter::once(a).chain(floor).collect()
+                } else {
+                    poly
+                };
                 (poly, false, kind)
             }
         };
@@ -388,13 +403,37 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
                 if len <= 1e-9 {
                     return Err(format!("walk {i} has no heading"));
                 }
+                // A pass's head rides the link (the legs after the link's own:
+                // an over's three, a floor's one), all lifted, down to the cut
+                // at X: the planner cleared it, so it is posted as is and X
+                // does not move.
+                let tail: Vec<Point2> = match &items[i].back {
+                    None => into[items[i].origin.0].map_or(Vec::new(), |l| {
+                        let skip = if l.kind == LinkKind::Over { 3 } else { 1 };
+                        let legs: Vec<_> = l.legs.iter().skip(skip).filter(|g| g.za == 0.0 && g.zb == 0.0).collect();
+                        legs.first().map_or(Vec::new(), |f| std::iter::once(f.a).chain(legs.iter().map(|g| g.b)).collect())
+                    }),
+                    Some(_) => Vec::new(),
+                };
+                if tail.len() >= 2 {
+                    ramps.extend(segs(&tail));
+                    let via = match (kind, by_tail) {
+                        (LinkKind::Over, _) => Via::Over,
+                        (_, true) => Via::TailHigh,
+                        _ => Via::FloorHigh,
+                    };
+                    joins.push(Some(Return { lift, high: true, up: vec![], via: vec![], down: tail }));
+                    vias.push(via);
+                    if let Some((g, r)) = grid.as_mut() {
+                        cut_item(g, &items[i].pts, *r);
+                    }
+                    continue;
+                }
                 let mut dirs = Vec::new();
-                if !back {
-                    if let Some(&q) = poly.len().checked_sub(2).and_then(|k| poly.get(k)) {
-                        let m = dist(q, b);
-                        if m > 1e-9 {
-                            dirs.push(Point2::new((q.x - b.x) / m, (q.y - b.y) / m));
-                        }
+                if !back && let Some(&q) = poly.len().checked_sub(2).and_then(|k| poly.get(k)) {
+                    let m = dist(q, b);
+                    if m > 1e-9 {
+                        dirs.push(Point2::new((q.x - b.x) / m, (q.y - b.y) / m));
                     }
                 }
                 dirs.push(Point2::new((b.x - c.x) / len, (b.y - c.y) / len));

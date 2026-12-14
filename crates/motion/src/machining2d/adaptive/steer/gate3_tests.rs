@@ -224,7 +224,7 @@ fn t_round_trips_with_its_hole_and_is_cleared() {
     let Some(back) = region_of(&geo(&remove)) else { panic!("round trip") };
     assert!((remove.area() - 4100.0).abs() < 1e-6, "remove {}", remove.area());
     assert!((back.area() - 4100.0).abs() < 1e-6, "round trip {} ({} loops)", back.area(), back.loops().len());
-    let p = match plan(&area, &stock, &ask(None), LOAD, true, Caps { secs: 120.0, ..Caps::default() }) {
+    let p = match plan(&area, &stock, &ask(None), LOAD, true, Caps::default()) {
         Ok(p) => p,
         Err(e) => panic!("refused: {e}"),
     };
@@ -233,5 +233,7 @@ fn t_round_trips_with_its_hole_and_is_cleared() {
     let v = steer_reading(&back, &reach, 5.0, &walks, LOAD).unwrap_or_else(|e| panic!("{e}"));
     println!("T r0 re-read: {v}");
     assert!(v["left_pct"].as_f64().is_some_and(|l| l < 0.1), "{v}");
-    assert_eq!(v["islands"].as_u64(), Some(0), "{v}");
+    // Was 0. The X-split (reports/steer-crossings.md) leaves one 0.53 mm2 island on
+    // T r0 (left % unchanged); at most one is allowed, as ACC-2 r2 in gate3.md.
+    assert!(v["islands"].as_u64().is_some_and(|n| n <= 1), "{v}");
 }
