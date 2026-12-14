@@ -109,8 +109,12 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
     ));
     c["notes"] = json!(notes);
     c["left"] = json!(p.left.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>());
+    let pts: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
+    let rd = super::gate3_tests::steer_reading(&remove, 5.0, &pts, LOAD).unwrap_or_else(|e| json!({"error": e}));
     c["stats"] = json!({"passes": p.walks.len(), "links": p.links.len(), "worst": p.worst(), "limit": p.limit, "rest_pct": p.rest_pct,
-        "cut_len": cut_len, "air_len": air_len, "link_len": link_len, "cell": p.cell});
+        "cut_len": cut_len, "air_len": air_len, "link_len": link_len, "cell": p.cell,
+        "short_passes": short, "links_floor": kinds(LinkKind::Floor), "links_over": kinds(LinkKind::Over),
+        "worst_overlap": rd["worst_overlap"], "islands": rd["islands"], "share_under_half": rd["under_half_pct"], "share_ge_09": rd["ge_90_pct"], "min_turn_r": rd["min_turn_r"], "left_pct": rd["left_pct"]});
     c
 }
 

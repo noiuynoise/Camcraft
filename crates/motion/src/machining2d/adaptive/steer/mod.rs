@@ -17,6 +17,8 @@ mod plan;
 #[cfg(test)]
 mod front_tests;
 #[cfg(test)]
+mod gate3_tests;
+#[cfg(test)]
 mod overlap_tests;
 #[cfg(test)]
 mod plan_tests;

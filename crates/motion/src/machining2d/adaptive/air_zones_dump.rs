@@ -280,7 +280,24 @@ fn dump_sheet_plans() {
         case["left"] = json!(z.left.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>());
         case["notes"] = json!(z.notes);
         case["secs"] = json!(secs);
+        let short_passes = z.walks.iter().filter(|w| w.windows(2).map(|s| len(s[0], s[1])).sum::<f64>() < 20.0).count();
+        let links_all = case["links"].as_array().map_or(0, |v| v.len());
+        let links_over = case["links"].as_array().into_iter().flatten().filter(|l| l["high"].as_bool() == Some(true)).count();
+        let (mut under_half, mut at_target, mut cut_ld) = (0.0, 0.0, 0.0);
+        for w in case["walks"].as_array().into_iter().flatten() {
+            let (Some(p), Some(l)) = (w["pts"].as_array(), w["loads"].as_array()) else { continue };
+            for (i, ld) in l.iter().enumerate() {
+                let (Some(ld), Some(a), Some(b)) = (ld.as_f64(), p.get(i), p.get(i + 1)) else { continue };
+                if ld <= BITE_LOAD { continue }
+                let d = (b[0].as_f64().unwrap_or(0.0) - a[0].as_f64().unwrap_or(0.0)).hypot(b[1].as_f64().unwrap_or(0.0) - a[1].as_f64().unwrap_or(0.0));
+                cut_ld += d;
+                if ld < 0.5 * crate::load::DEFAULT_OPTIMAL_LOAD { under_half += d }
+                if ld >= 0.9 * crate::load::DEFAULT_OPTIMAL_LOAD { at_target += d }
+            }
+        }
         case["stats"] = json!({
+            "short_passes": short_passes, "links_over": links_over, "links_floor": links_all - links_over,
+            "share_under_half_old": 100.0 * under_half / cut_ld.max(1e-9), "share_ge_09_old": 100.0 * at_target / cut_ld.max(1e-9),
             "passes": z.walks.len(), "links": z.joins.iter().skip(1).filter(|j| j.is_some()).count(), "hops": z.hops(),
             "rest_pct": z.rest * 100.0, "worst": z.worst.0, "worst_at": [z.worst.1.x, z.worst.1.y], "limit": a.limit,
             "cut_len": cut_len, "air_len": air_len, "link_len": link_len, "air_share": z.air_share(),
