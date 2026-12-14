@@ -1,7 +1,7 @@
 //! Pins of the air side (#6102, #5568): the open bay of the handoff
 //! probe, a slot that ends on the stock edge, a closed pocket, a thin
 //! wall, a narrow mouth, a keep-out, an air piece that does not join the
-//! stock, and the descent check.
+//! stock, a band narrower than the tool, and the descent check.
 
 use super::*;
 use camcraft_geometry::geo2d::Loop;
@@ -131,6 +131,29 @@ fn a_narrow_mouth_does_not_pass_a_wide_path() {
     assert!(s.passes(1.5).expect("ok"));
     assert!(!s.passes(2.5).expect("ok"), "{NARROW_MOUTH}");
     assert!(s.passes(-1.0).is_err());
+}
+
+/// A band of stock narrower than the tool round a part (or on one side of
+/// it), open on its outer side, is cut from the air beside it: the tool
+/// centre never enters the stock.
+#[test]
+fn a_band_narrower_than_the_tool_has_an_air_side() {
+    for w in [0.5, 1.0, 2.0, 3.0, 4.0, 9.0] {
+        let part = rect(-35.0 + w, -35.0 + w, 35.0 - w, 35.0 - w);
+        let s = side(&stock().difference(&part).expect("ring")).unwrap_or_else(|| panic!("a {w} mm ring"));
+        assert!(s.clear(Point2::new(35.0 + R + 0.1, 0.0)), "{w}: a descent beside it");
+        assert!(!s.center().contains(Point2::new(35.0 - w + R - 0.01, 0.0)), "{w}: the part stays a wall");
+        let s = side(&rect(35.0 - w, -35.0, 35.0, 35.0)).unwrap_or_else(|| panic!("a {w} mm side"));
+        assert!(s.clear(Point2::new(35.0 + R + 0.1, 0.0)), "{w}: a descent beside it");
+    }
+}
+
+/// A slot narrower than the tool stays closed to it, though the disc dips
+/// into its mouth at the stock edge.
+#[test]
+fn a_slot_narrower_than_the_tool_has_no_air_side() {
+    assert_eq!(side(&rect(5.0, -3.0, 35.0, 3.0)), None);
+    assert_eq!(side(&rect(5.0, -4.9, 48.0, 4.9)), None);
 }
 
 #[test]

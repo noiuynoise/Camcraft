@@ -195,7 +195,7 @@ fn a_narrow_mouth_to_a_bay_clears_the_neck_then_the_bay() {
 
 #[test]
 fn around_a_boss_open_on_all_sides() {
-    air_share_is(&gated("G"), 0.085);
+    air_share_is(&gated("G"), 0.0755);
 }
 
 /// A run no floor link reaches is neither walked on the plan's stock nor
@@ -259,12 +259,13 @@ fn a_channel_entered_from_its_end_that_would_outlast_the_pass_cap_is_refused_by_
 #[ignore = "scratch readings"]
 fn readings() {
     let only = std::env::var("ZONES_ONLY").unwrap_or_default();
-    for (name, area, stock) in fixtures() {
-        if !only.is_empty() && !only.contains(&name[..1]) {
+    for f in super::air_zones_fixtures::sheet_fixtures() {
+        if !only.split(',').any(|o| o == f.id) {
             continue;
         }
+        let (name, area, stock) = (format!("{} {}", f.id, f.name), f.area, f.stock);
         let t = std::time::Instant::now();
-        let load = std::env::var("ZONES_LOAD").ok().and_then(|v| v.parse().ok()).unwrap_or(LOAD);
+        let load = f.load;
         match air_zones(&area, &stock, &ask_at(load)) {
             Ok(z) => println!(
                 "{name}: worst {:.3} at ({:.2}, {:.2}) rest {:.2}% cut {:.0} air {:.0} lift {:.0} noncut {:.2} air-share {:.3} hops {} walks {} crossings {} first {:?} off-legal {:.4} [{:.1}s] {:?}",
@@ -276,12 +277,13 @@ fn readings() {
     }
 }
 
-/// The 2D safety law on every sheet fixture that plans (A-U and the 5 and
+/// The 2D safety law on every sheet fixture that plans (A-AO and the 5 and
 /// t variants): a planned one must be [`safe`]; a refused one is visible,
 /// so it passes here. Skipped by name: the slow router-cap fixtures J, K,
 /// O, R, Rt, Jt (they refuse; their ignored pins cover them), and the
 /// fixtures that take over about 60 s in debug: H, I, L, M, S, U, Pt, Mt,
-/// Qt, Q5t. Covered: A-G, N, P, Q, T, E5, H5, P5, Et, E5t, P5t.
+/// Qt, Q5t. Covered: A-G, N, P, Q, T, V-AO, E5, H5, P5, V5, AE5, Et, E5t,
+/// P5t.
 #[test]
 fn every_planned_sheet_fixture_is_safe() {
     planned_sheet_fixtures_are_safe(|id| !SLOW_SHEET.contains(&id));

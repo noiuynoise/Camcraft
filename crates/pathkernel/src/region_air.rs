@@ -35,6 +35,13 @@ pub const NO_AIR_ROOM: &str = "no place in the air outside the stock has the roo
 /// test that a piece holds stock to cut.
 const STOCK_TOL: f64 = 1e-4;
 
+/// The share of a piece of the area's stock that the tool must reach from
+/// centre places outside the stock for that piece to count as cut from
+/// the air. A band narrower than the tool along the stock edge is reached
+/// whole, but for its inside corners; of a deep slot narrower than the
+/// tool only the mouth is (its disc dips in at the stock edge).
+const REACHED_SHARE: f64 = 0.5;
+
 fn geo<T>(r: Result<T, GeoError>) -> Result<T, Refusal> {
     r.map_err(|_| Refusal::new(Stage::Region, AIR_GEOMETRY))
 }
@@ -111,6 +118,19 @@ fn pieces(area: &Region) -> Result<Vec<Region>, Refusal> {
     Ok(out)
 }
 
+/// Does a disc of radius `r` (the tool's, and the stock to leave, which
+/// stays by the user's word) about the centres `piece` sweep at least
+/// [`REACHED_SHARE`] of one of the pieces `work` of the area's stock?
+fn reaches(piece: &Region, work: &[Region], r: f64) -> Result<bool, Refusal> {
+    let swept = geo(piece.offset(r))?;
+    for w in work {
+        if geo(w.intersect(&swept))?.area() >= REACHED_SHARE * w.area() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// The air side of the pocket area `area` (the picked area, the walls of
 /// the part round it) against the stock outline `stock`.
 ///
@@ -125,7 +145,7 @@ fn pieces(area: &Region) -> Result<Vec<Region>, Refusal> {
 ///
 /// `Ok(None)`: the area has no air side - the stock is empty, the area does
 /// not reach the stock outline through a mouth that the tool fits, or it
-/// holds no stock to cut. The caller then keeps its closed-region entry.
+/// holds no stock that the tool reaches. The caller then keeps its closed-region entry.
 pub fn air_side(area: &Region, stock: &Region, keep_out: &Region, ask: AirAsk) -> Result<Option<AirSide>, Refusal> {
     let AirAsk { r, leave, gap, reach } = ask;
     if !finite(&[r, leave, gap, reach]) || r <= KERNEL_TOL || leave < 0.0 || gap < 0.0 || reach < 0.0 {
@@ -142,10 +162,11 @@ pub fn air_side(area: &Region, stock: &Region, keep_out: &Region, ask: AirAsk) -
     let all = geo(open.offset(-(r + leave)))?;
     let off = geo(stock.offset(r + gap))?;
     let inside = geo(stock.offset(-STOCK_TOL))?;
+    let work = pieces(&geo(area.intersect(stock))?)?;
     let mut keep = Region::empty();
     for piece in pieces(&all)? {
         let down = geo(piece.difference(&off))?;
-        if has_area(&down) && has_area(&geo(piece.intersect(&inside))?) {
+        if has_area(&down) && (has_area(&geo(piece.intersect(&inside))?) || reaches(&piece, &work, r + leave)?) {
             keep = geo(keep.union(&piece))?;
         }
     }
@@ -233,7 +254,8 @@ impl AirSide {
 
     /// Can a path whose tool-centre stays `half` off the centre area's
     /// edge (0 for the tool alone; for a trochoid, the radius of its
-    /// tool-centre loop) pass from the descent area into the stock? True
+    /// tool-centre loop) pass from the descent area into the stock? (No path
+    /// does for a band cut from the air beside it.) True
     /// when one piece of the centre area eroded by `half` meets both.
     /// `false` names [`NARROW_MOUTH`].
     pub fn passes(&self, half: f64) -> Result<bool, Refusal> {

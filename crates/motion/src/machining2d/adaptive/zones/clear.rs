@@ -5,7 +5,7 @@
 //! walked on a clone of the stock first; over the load its depth shrinks
 //! and it is tried again; where no depth holds, the tool centre is held
 //! off the spot (the corner crumb is left, never overloaded). Closed
-//! rings morph into one spiral; every other pass is reached by a floor
+//! rings run on as one spiral (`turn`); every other pass is reached by a floor
 //! link. A pass keeps to the tool's front: a stretch the tool reaches
 //! only round standing material or out of the legal centres stands for a
 //! later pass. Offset pocketing from the in-process stock (Held 1991; Stori &
@@ -16,8 +16,8 @@ use crate::geo2d::{Point2, Region, RingClip};
 mod approach;
 mod rate;
 use rate::{bites, projected, trim};
-use super::path::{Ring, densify, dist, length, morph, nearest_on};
-use super::{Ask, FloorRouter, LoadOracle, Map, ZoneError, entry, refuse};
+use super::path::{Ring, densify, dist, length, nearest_on};
+use super::{Ask, FloorRouter, LoadOracle, Map, ZoneError, refuse};
 
 /// The fillet stages, in tool radii: big first (the corners held back),
 /// none last.
@@ -43,9 +43,7 @@ const PAD: f64 = 0.5;
 /// tolerance) before it is cut back to the free centres.
 const SNAP: f64 = 0.02;
 /// The longest segment of a pass (mm).
-const SEG: f64 = 1.0;
-/// A straight running this far (mm) over standing material crosses it.
-const OVER_STANDING: f64 = 0.01;
+pub(super) const SEG: f64 = 1.0;
 /// Caps: passes a zone, spots held off a zone (never hang).
 const MAX_PASSES: usize = 400;
 const MAX_HOLDS: usize = 120;
@@ -73,16 +71,10 @@ const HOLD_PER_R: f64 = 0.3;
 /// progress.
 const DONE_AREA: f64 = 0.05;
 const PROGRESS: f64 = 0.01;
-/// A closed ring reached by a link is approached from inside the free
-/// centres: this many starts tried, stepping this far (mm), this often.
-const APPROACH_STARTS: usize = 16;
-const APPROACH_STEP: f64 = 0.25;
-const APPROACH_STEPS: usize = 40;
-
 /// One stretch of a pass: its walk, the air before and after it, and
 /// its ring when it is a whole closed ring.
 pub(super) struct Stretch {
-    pts: Vec<Point2>,
+    pub pts: Vec<Point2>,
     lead: Vec<Point2>,
     tail: Vec<Point2>,
     pub ring: Option<Ring>,
@@ -250,16 +242,23 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 None => break,
             };
             let i = todo.remove(k);
-            let Some((mut pts, on)) = self.walk_of(&sts[i], here, prev, near.as_ref())? else { continue };
+            // A whole ring runs on from the last one where the tool is on it.
+            let turned = match (prev, &sts[i].ring, here) {
+                (Some(p), Some(ring), Some(h)) => self.run_on(&fork, p, ring, h)?,
+                _ => None,
+            };
+            let on = turned.is_some();
+            let mut pts = match turned {
+                Some(pts) => pts,
+                None => match self.walk_of(&sts[i], here, near.as_ref())? {
+                    Some(pts) => pts,
+                    None => continue,
+                },
+            };
             if self.spot.is_none() && t.entry.is_none() {
                 // The level's descent, in the air nearest this pass.
-                let Some((spot, start)) = entry::descent(&self.room, self.ask, pts[0]) else {
-                    return refuse("has no room for the descent in the air near its first pass");
-                };
-                if !entry::inside(&self.map.legal, start, pts[0])? {
-                    return refuse(format!("cannot lead in straight from the descent at ({:.2}, {:.2})", spot.x, spot.y));
-                }
-                pts.insert(0, start);
+                let (spot, led) = self.first(&fork, &sts[i], near.as_ref(), pts)?;
+                pts = led;
                 t.entry = Some(spot);
             }
             let marks = fork.walk(&pts);

@@ -17,7 +17,7 @@ root=$(cd "$here/../.." && pwd)
 py=${PY:-python3}
 jobs=${JOBS:-8}
 timeout_s=${TIMEOUT:-0}
-all="A B C D E F G H I J K L M N O P Q R S T U E5 H5 P5 Et Pt Qt Mt Rt Jt E5t P5t Q5t"
+all="A B C D E F G H I J K L M N O P Q R S T U V W X Y Z AA AB AC AD AE AF AG AH AI AJ AK AL AM AN AO E5 H5 P5 V5 AE5 Et Pt Qt Mt Rt Jt E5t P5t Q5t"
 ids=${ONLY:-$all}
 ids=${ids//,/ }
 
