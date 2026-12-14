@@ -230,6 +230,7 @@ mod setup_sheet_job_row;
 mod fields;
 mod fields_search;
 mod geo_page;
+mod loop_side_rows;
 #[cfg(test)]
 pub(crate) use boundary::hints as boundary_hints;
 #[cfg(test)]

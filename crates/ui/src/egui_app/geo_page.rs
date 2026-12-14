@@ -88,6 +88,7 @@ fn body(ui: &mut Ui, state: &mut State, target: &str, live_setup: Option<&str>, 
     }
     if state.op_ui.src_kind == 2 {
         crate::frame_cost::time("ui/properties.op.picks.chips", || chips(ui, state, target, pal));
+        super::loop_side_rows::stock_contour_row(ui, state, target);
         // #187, #5270: the 3-2-1 alignment reads the picks as datums - a
         // flat face for Z, a straight edge for X, a vertex or bore for
         // the origin. The app builds the frame (or names what to
@@ -226,6 +227,9 @@ fn chips(ui: &mut Ui, state: &mut State, target: &str, pal: &Tokens) {
                 // #1688: the remove button comes first, so it stays in reach
                 // however long the label is or however narrow the panel.
                 let x = small_button(ui, "×").on_hover_text("remove this pick");
+                if !missing {
+                    super::loop_side_rows::flip_button(ui, state, target, &sel);
+                }
                 // M13.4 stage 2 hook: a picked corner can place the WCS
                 // slot chosen in the WCS pane, through SetWcsOrigin.
                 if let Some((entity, id)) = &vertex
