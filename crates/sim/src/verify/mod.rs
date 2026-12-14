@@ -294,6 +294,7 @@ pub use first_traverse_posed::{first_traverse_low_posed, posed_top, PosedTurn, P
 pub use live_traverse::{live_first_traverse, LiveHit, LiveSolids, LiveStart, LiveUnjudged};
 pub use nc_rapids::{StockRapidSection, simulate_and_check_rapids};
 pub use entry_advice::{AdvisedEntry, entry_advice};
+pub use feed_link::LINK_SIDE_FILM;
 pub use types::{FallbackCause, FixturePart, Mode, VerifyContext, Warning};
 #[doc(hidden)]
 pub use crossing::{crossed_pairs, crossed_pairs_all};

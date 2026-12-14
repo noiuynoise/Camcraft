@@ -133,6 +133,8 @@ mod pocket_hsm;
 mod pocket_hsm_start;
 mod pocket_air_seat;
 mod zone_left;
+#[cfg(test)]
+mod zone_laws_tests;
 pub use zone_left::{LEFT_UNCUT, LeftPiece, left_uncut_pieces};
 pub use pocket_air_seat::zone_verify_region;
 mod part_fold;

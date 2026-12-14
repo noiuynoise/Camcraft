@@ -27,7 +27,7 @@ pub(super) fn air_descent(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutt
         if m.kind == MoveKind::Rapid || path.role_of(i) != Some(MoveRole::Descent { in_air: true }) {
             continue;
         }
-        if let Some(mm) = worst_in_stock(m, i, cx, rest, cutter) {
+        if let Some(mm) = worst_in_stock(m, i, cx, rest, cutter, 0.0) {
             warns.push(Warning::AirDescentHitsStock { at: i, mm });
         }
     }

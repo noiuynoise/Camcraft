@@ -14,13 +14,13 @@ use crate::load::DEFAULT_OPTIMAL_LOAD;
 const R: f64 = 5.0;
 pub(super) const LOAD: f64 = 0.5;
 
-pub(super) fn poly(p: &[(f64, f64)]) -> Region {
+pub(crate) fn poly(p: &[(f64, f64)]) -> Region {
     let Ok(l) = Loop::new(p.iter().map(|&(x, y)| Point2::new(x, y)).collect()) else { panic!("loop") };
     let Ok(r) = Region::new(vec![l]) else { panic!("region") };
     r
 }
 
-pub(super) fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Region {
+pub(crate) fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Region {
     poly(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
 }
 

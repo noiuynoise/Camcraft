@@ -106,3 +106,57 @@ fn unmarchable_link_convicts_with_a_finite_mm_that_round_trips() {
     let back = serde_json::to_string(&w[0]).and_then(|j| serde_json::from_str::<Warning>(&j));
     assert!(matches!(back, Ok(Warning::FeedLinkInStock { at: 0, .. })), "{back:?}");
 }
+
+/// The last quarter of a vertical arc of radius `rz` along +X, posted as short
+/// sloped lines: straight down at `x - rz`, level at `(x, y, z)`.
+fn landing(x: f64, y: f64, z: f64, rz: f64) -> Vec<Move> {
+    let at = |k: usize| {
+        let a = std::f64::consts::PI + std::f64::consts::FRAC_PI_2 * k as f64 / 12.0;
+        (x + rz * a.cos(), y, z + rz + rz * a.sin())
+    };
+    (0..12).map(|k| feed(at(k), at(k + 1))).collect()
+}
+
+/// A cut band at `z`, then the landing: what the link laws say of it.
+fn landed(z: f64, y: f64) -> Vec<Warning> {
+    let mut moves = vec![feed((-12.0, 0.0, z), (12.0, 0.0, z))];
+    moves.extend(landing(0.0, y, 10.0, 1.0));
+    let n = moves.len() - 1;
+    judged(moves, vec![span(0, 0, MoveRole::Cut), span(1, n, MoveRole::FloorLink)])
+}
+
+#[test]
+fn a_vertical_arc_onto_the_cleared_floor_is_clean() {
+    assert!(landed(10.0, 0.0).is_empty(), "{:?}", landed(10.0, 0.0));
+}
+
+#[test]
+fn a_vertical_arc_beside_the_cleared_band_blocks_the_post() {
+    let w = landed(10.0, 1.0);
+    assert!(!w.is_empty() && w.iter().all(Warning::blocks_post), "{w:?}");
+}
+
+/// A skin of 0.5 mm still to cut: the sloped lines are judged at their own
+/// height, so only those that go under the skin's top are named.
+#[test]
+fn a_vertical_arc_onto_uncut_floor_skin_blocks_only_below_the_skin() {
+    let w = landed(10.5, 0.0);
+    assert!(!w.is_empty() && w.len() < 12, "{w:?}");
+    assert!(matches!(w[0], Warning::FeedLinkInStock { at, .. } if at > 1), "{w:?}");
+}
+
+/// The wall the film tolerance must not hide: a link past a standing wall
+/// `t` thick between two cleared bands.
+#[test]
+fn a_link_through_a_wall_of_a_tenth_or_two_blocks_the_post() {
+    for t in [0.2, 0.1] {
+        let y = 5.0 + 0.5 * t;
+        let moves = vec![feed((-20.0, y, 10.0), (20.0, y, 10.0)), feed((20.0, -y, 10.0), (-20.0, -y, 10.0)), feed((-10.0, 0.0, 10.0), (10.0, 0.0, 10.0))];
+        let w = judged(moves, vec![span(0, 1, MoveRole::Cut), span(2, 2, MoveRole::FloorLink)]);
+        assert_eq!(w.len(), 1, "wall {t}: {w:?}");
+    }
+    // The same wall grazed by the rim alone, 0.1 mm deep.
+    let moves = vec![feed((-20.0, 0.0, 10.0), (20.0, 0.0, 10.0)), feed((-10.0, 0.1, 10.0), (10.0, 0.1, 10.0))];
+    let w = judged(moves, vec![span(0, 0, MoveRole::Cut), span(1, 1, MoveRole::FloorLink)]);
+    assert_eq!(w.len(), 1, "{w:?}");
+}

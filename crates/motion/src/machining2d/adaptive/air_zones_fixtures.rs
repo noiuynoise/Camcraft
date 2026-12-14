@@ -11,7 +11,7 @@ use crate::load::DEFAULT_OPTIMAL_LOAD;
 /// One plot fixture: `id` (a `t` ends the Trochoidal method's, a `5`
 /// the load 0.5's), its caption, area, stock and load (ae/D).
 #[derive(Clone)]
-pub(super) struct Fixture {
+pub(crate) struct Fixture {
     pub id: String,
     pub name: String,
     pub area: Region,
@@ -45,7 +45,7 @@ fn d(a: &Region, b: &Region) -> Region {
 }
 
 /// Every fixture, in the sheet's order.
-pub(super) fn sheet_fixtures() -> Vec<Fixture> {
+pub(crate) fn sheet_fixtures() -> Vec<Fixture> {
     let dl = DEFAULT_OPTIMAL_LOAD;
     let mut v: Vec<Fixture> = Vec::new();
     let mut add = |id: &str, name: &str, area: Region, stock: &Region, load: f64| {

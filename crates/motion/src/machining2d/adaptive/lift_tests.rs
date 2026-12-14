@@ -38,7 +38,7 @@ static NO_SWEEP: std::sync::LazyLock<super::lift_swept::Swept> = std::sync::Lazy
 
 fn law<'a>(ras: &'a Raster, center: &'a Region, links: &'a [Vec<super::lift_link::Leg>], orbit: (Point2, f64)) -> LinkLaw<'a> {
     let rim = crate::quality::rim_for(10.0, 0.1);
-    LinkLaw { ras, center, links, swept: &NO_SWEEP, r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), orbit }
+    LinkLaw { ras, center, links, swept: &NO_SWEEP, stock: None, r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), orbit }
 }
 
 fn ret(lift: f64, down: Point2) -> Return {

@@ -103,6 +103,12 @@ impl Raster {
         self.wall = std::rc::Rc::new(self.wall.iter().zip(&a).zip(&self.cells).map(|((&w, &c), &s)| w || (c && !s)).collect());
     }
 
+    /// The free cells `i` with `shut(i, center)` read wall (a routing map's).
+    pub(super) fn shut(&mut self, shut: impl Fn(usize, Point2) -> bool) {
+        let wall = (0..self.cells.len()).map(|i| self.blocked(i) || shut(i, self.center(i))).collect();
+        self.wall = std::rc::Rc::new(wall);
+    }
+
     /// What the rim sample at `p` stands in (off the grid: wall).
     #[inline]
     fn rim(&self, p: Point2) -> crate::quality::Rim {

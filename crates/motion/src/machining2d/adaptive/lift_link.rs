@@ -67,6 +67,11 @@ pub(super) struct LinkLaw<'a> {
     pub links: &'a [Vec<Leg>],
     /// The stock the pieces cut so far swept, exactly (issue #1169).
     pub swept: &'a Swept,
+    /// The stock the zone plan cuts: each leg of a return is then proved
+    /// clear on `swept` exactly (`Swept::link_clear`), not on the cells
+    /// alone, which miss a film thinner than one. `None`: the closed plan,
+    /// whose stock ends on its walls.
+    pub stock: Option<&'a Region>,
     pub r: f64,
     pub rim: f64,
     pub step: f64,
@@ -121,7 +126,18 @@ impl LinkLaw<'_> {
     /// off the orbit, its disc on no wall and on no stock but a graze of
     /// [`GRAZE`] (lifted over the floor: it never cuts).
     fn leg_ok(&self, a: Point2, b: Point2) -> bool {
-        dist(a, b) < ZERO_LEG || (chord_clears(self.center, a, b) && self.off_orbit(a, b) && self.ras.capsule_clear(a, b, self.r - GRAZE))
+        dist(a, b) < ZERO_LEG || (chord_clears(self.center, a, b) && self.off_orbit(a, b) && self.ras.capsule_clear(a, b, self.r - GRAZE) && self.exact(a, b))
+    }
+
+    /// [`Swept::link_clear`] where the stock is known.
+    fn exact(&self, a: Point2, b: Point2) -> bool {
+        self.stock.is_none_or(|s| self.swept.link_clear(a, b, s))
+    }
+
+    /// The clearance a routed return's cells keep: with the exact proof the
+    /// proved disc's, so the route does not hug stock its legs must clear.
+    fn route_rad(&self) -> f64 {
+        self.r - if self.stock.is_some() { crate::verify::LINK_SIDE_FILM } else { GRAZE }
     }
 
     /// May a descent down the chord plunge onto `t`? Its whole rim reads
@@ -158,6 +174,7 @@ impl LinkLaw<'_> {
             && lg.iter().all(|l| self.off_orbit(l.0, l.1))
             && self.ras.peek(&down, self.rim, self.step) <= self.bite
             && traverse.iter().all(|l| self.leg_ok(l.0, l.1))
+            && lg[..climb.min(lg.len())].iter().chain(&lg[lg.len().saturating_sub(lead)..]).all(|l| self.exact(l.0, l.1))
     }
 
     /// The first legal return from `a` (where a piece with air `tail`
@@ -176,10 +193,14 @@ impl LinkLaw<'_> {
                     continue;
                 }
                 // The route (when asked) is the same at every lift.
+                let from = up.last().copied().unwrap_or(a);
+                // Every leg's capsule holds its end discs.
+                if !self.exact(from, from) || !self.exact(down[0], down[0]) {
+                    continue;
+                }
                 let via = match routed {
                     Some(clear) => {
-                        let from = up.last().copied().unwrap_or(a);
-                        match route(self.ras, clear, from, down[0], (self.r - GRAZE, self.orbit, ORBIT_GAP), &|u, v| self.leg_ok(u, v)) {
+                        match route(self.ras, clear, from, down[0], (self.route_rad(), self.orbit, ORBIT_GAP), &|u, v| self.leg_ok(u, v)) {
                             Some(via) => via,
                             None => continue,
                         }

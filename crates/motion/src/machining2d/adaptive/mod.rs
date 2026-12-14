@@ -57,6 +57,7 @@ mod lift_coarse;
 mod lift_link;
 mod lift_split;
 mod lift_swept;
+mod swept_proof;
 mod link;
 mod loops;
 // Issue #5: the trochoidal fallback (`pocket_hsm`: spiral -> trochoid ->
@@ -363,10 +364,10 @@ mod lift_tests;
 #[cfg(test)]
 mod troch_tests;
 #[cfg(test)]
-mod air_zones_tests;
+pub(super) mod air_zones_tests;
 #[cfg(test)]
 mod air_zones_dump;
 #[cfg(test)]
-mod air_zones_fixtures;
+pub(super) mod air_zones_fixtures;
 #[cfg(test)]
 mod air_zones_pins;
