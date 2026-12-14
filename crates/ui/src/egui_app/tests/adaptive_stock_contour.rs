@@ -73,7 +73,7 @@ fn a_pick_is_one_undo_step_and_the_list_takes_remove() {
     let closed = chain(&h, "stock");
     take(&mut h, closed.clone(), Mods::default());
     let loops = saved(&h).1;
-    assert!(matches!(&loops.stock_contour[..], [StockContour::Picked { picks, .. }] if picks == &[closed.clone()]), "{loops:?}");
+    assert!(matches!(&loops.stock_contour[..], [StockContour::Picked { picks, .. }] if picks == std::slice::from_ref(&closed)), "{loops:?}");
     assert_eq!(h.query_all_by_label(STOCK_DECLARED).count(), 1, "the declared stock is said");
     assert_eq!(buttons(&h, "Stock on the left") + buttons(&h, "Stock on the right"), 0, "a closed loop has no side");
     h.state_mut().state.pending.push_back(CommandKind::Undo);

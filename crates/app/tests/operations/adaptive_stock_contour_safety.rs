@@ -162,6 +162,6 @@ fn a_contour_wholly_inside_the_part_is_refused_without_an_outside_loop() {
     let rows = picks.iter().map(|pick| LoopSideRow { pick: pick.clone(), side: LoopSide::Inside }).collect();
     j.h.execute(&j.world, SetOperationGeometry::with_loop_sides(&j.world, "A1", picks, rows).expect("sides"));
     j.pick("in", StockSide::Left).expect("picks");
-    let why = j.generate().err().expect("refused");
+    let why = j.generate().expect_err("refused");
     assert!(why.contains("wholly inside the part") && why.contains("nothing of the stock stands outside"), "{why}");
 }

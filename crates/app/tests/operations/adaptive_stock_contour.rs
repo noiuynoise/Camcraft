@@ -232,7 +232,7 @@ fn an_open_chain_takes_the_stock_on_its_side() {
 }
 
 fn refusal(j: &Job) -> String {
-    j.generate().err().expect("refused")
+    j.generate().expect_err("refused")
 }
 
 #[test]
@@ -256,7 +256,7 @@ fn every_contour_that_cannot_work_is_refused_by_name() {
 fn a_lost_pick_is_refused_and_never_replaced_by_the_setup_stock() {
     let mut j = job(&[("stock", true, CONTOUR)]);
     let lost = GeoSel { entity: "lines".into(), feature: FeatureSel::SketchChain(camcraft_app::geometry::sketch_chains::ChainId(7)) };
-    let why = j.declare(vec![StockContour::Picked { picks: vec![lost.clone()], side: StockSide::Left }]).err().expect("the door refuses it");
+    let why = j.declare(vec![StockContour::Picked { picks: vec![lost.clone()], side: StockSide::Left }]).expect_err("the door refuses it");
     assert!(why.contains("stock contour"), "{why}");
     // A document that already holds it (an older file) opens, and the plan refuses it by name.
     let mut params = op_of(&j.world).params;
@@ -265,6 +265,6 @@ fn a_lost_pick_is_refused_and_never_replaced_by_the_setup_stock() {
     }
     let mut old = op_of(&j.world);
     old.params = params;
-    let why = operation::generate(&j.world, &old, "A1").err().expect("refused").to_string();
+    let why = operation::generate(&j.world, &old, "A1").expect_err("refused").to_string();
     assert!(why.contains("stock contour") && why.contains("re-pick"), "{why}");
 }
