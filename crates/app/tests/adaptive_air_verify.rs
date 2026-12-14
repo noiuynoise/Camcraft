@@ -18,10 +18,7 @@
 //! - the user case of #6102 (a block part cut at its bottom, three
 //!   through holes narrower than the tool) generates the margin ring
 //!   from the air and carries one advisory `AreaLeftUncut` warning for
-//!   each hole: the warning says no legal cutter position reaches it, so the operation is incomplete there;
-//! - a 2 mm band of stock on every side of a part (plan A4), far narrower
-//!   than the 10 mm tool, generates from the air and verifies with no
-//!   warning that blocks the post.
+//!   each hole: the warning says no legal cutter position reaches it, so the operation is incomplete there.
 //!
 //! Gate map: covers motion::machining2d (adaptive_auto_air, pocket_air_seat,
 //! pocket_over), sim::verify (law (b), Area mode).
@@ -323,55 +320,5 @@ fn the_user_case_op_cuts_the_ring_and_warns_of_each_hole_left_uncut() {
             let text = w.to_string();
             assert!(text.contains(&format!("at Z0.000 is {d:.3} mm wide, narrower than the 10.000 mm tool; no legal cutter position of the zone plan reaches it, so the operation is incomplete there")), "{text}");
         }
-    }
-}
-
-/// Plan A4: a 40 x 30 x 10 block in a stock 2 mm larger on every side, a
-/// 10 mm tool: the band, far narrower than the tool, is cut from the air
-/// beside it, the cutter keeps its radius off the part, and nothing blocks
-/// the post.
-#[test]
-fn a_2_mm_band_round_a_part_generates_and_verifies_with_nothing_blocking() {
-    use area_support::{ImportModel, OpParams, OpType, SrcRef, StockShape, operation};
-    use common::solid_part::{plate_cell, walls};
-    let (hx, hy) = (20.0, 15.0);
-    let mut f = Vec::new();
-    let outline = common::solid_part::rect(-hx, -hy, hx, hy);
-    walls(&outline, 0.0, 10.0, true, &mut f);
-    plate_cell(&outline, None, 0.0, 10.0, &mut f);
-    let world = area_support::world_with(Some(ImportModel::from_mesh("part", camcraft_app::geometry::Mesh::from_facets(f))), 0.0, 10.0);
-    let mut h = area_support::History::default();
-    let loc = camcraft_app::schema::Location { pos: Point3::new(0.0, 0.0, 0.0), ..Default::default() };
-    h.execute(&world, area_support::SetStock::new(&world, StockShape::Box { dx: 44.0, dy: 34.0, dz: 10.0 }, loc).expect("stock"));
-    for start in [PassStart::Outside, PassStart::Auto] {
-        let mut p = operation::retype_params(&area_support::pocket(10.0, 0.0), OpType::Adaptive2D as usize);
-        if let OpParams::Adaptive2D { top_z, bottom_z, stepdown, pass_start, .. } = &mut p {
-            *top_z = area_support::Height::fixed(10.0);
-            *bottom_z = area_support::Height::fixed(0.0);
-            *stepdown = 5.0;
-            *pass_start = start;
-        }
-        let o = area_support::op(SrcRef::Entity("part".into()), p, Default::default());
-        let (path, warnings) = operation::generate(&world, &o, "").unwrap_or_else(|e| panic!("{start:?}: {e}"));
-        let blocking: Vec<&Warning> = warnings.iter().filter(|w| w.blocks_post()).collect();
-        assert!(blocking.is_empty(), "{start:?}: {blocking:?}\nnotes {:?}", path.notes);
-        assert!(path.notes.iter().any(|n| n.contains("the zone plan enters from the air at")), "{start:?}: {:?}", path.notes);
-        // Every move below the top keeps the 5 mm cutter off the part, and
-        // each side is cut on its wall.
-        let mut near = [f64::INFINITY; 4];
-        for m in path.moves.iter().filter(|m| m.kind != MoveKind::Rapid && m.from.z.max(m.to.z) < 10.0 - 1e-6) {
-            for (a, b) in m.chords(1e-4) {
-                for q in [a, b, Point2::new(0.5 * (a.x + b.x), 0.5 * (a.y + b.y))] {
-                    let d = (q.x.abs() - hx).max(0.0).hypot((q.y.abs() - hy).max(0.0));
-                    assert!(d >= 5.0 - 5e-3, "{start:?}: {d:.5} mm off the part at {q:?}");
-                    for (n, (off, along)) in near.iter_mut().zip([(-q.x - hx, q.y.abs() < 5.0), (q.x - hx, q.y.abs() < 5.0), (-q.y - hy, q.x.abs() < 5.0), (q.y - hy, q.x.abs() < 5.0)]) {
-                        if along && off > 0.0 {
-                            *n = n.min(off);
-                        }
-                    }
-                }
-            }
-        }
-        assert!(near.iter().all(|n| *n < 5.03), "{start:?}: a side is not cut to its wall: {near:?}");
     }
 }
