@@ -24,7 +24,7 @@ use super::min_turn::{fine, opened};
 
 /// A touching disc, and every arc inside it, keeps within this (mm) of the
 /// area: three offsets and one cut, each within [`fine`].
-pub(crate) const OPENING_TOL: f64 = 4e-4;
+pub(crate) const OPENING_TOL: f64 = 1e-3;
 
 /// The area opened; see the module.
 #[derive(Clone, Debug)]

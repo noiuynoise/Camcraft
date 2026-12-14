@@ -19,8 +19,8 @@ use super::pocket::PocketParams;
 /// true circle (mm), or this share of the radius where that is less: a chord
 /// is then short against the span a turn is read over, and the arc fit of
 /// the Adaptive walks finds the arc.
-const FINEST: f64 = 1e-4;
-const FINE_SHARE: f64 = 2e-4;
+const FINEST: f64 = 2.5e-4;
+const FINE_SHARE: f64 = 1e-4;
 
 /// See [`FINEST`]: the arc tolerance (mm) under the minimum radius `rho`.
 pub(super) fn fine(rho: f64) -> f64 {

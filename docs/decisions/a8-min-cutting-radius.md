@@ -24,7 +24,7 @@ planning.
 A lead has a radius of its own and is not measured against the minimum (user
 decision DG). A lead a little under the minimum always fits against the walls:
 `machining2d::opening` keeps, for each boundary point of the opened centres,
-the disc of the minimum radius that touches it, within 0.4 um of chords, and a
+the disc of the minimum radius that touches it, within 1 um of chords, and a
 test holds that over the synthetic fixtures.
 
 **Why.** A measured refusal alone would refuse nearly every part: the corners
