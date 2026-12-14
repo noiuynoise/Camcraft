@@ -274,3 +274,23 @@ fn a_channel_is_looped_and_its_closing_by_the_radius_named() {
     assert!(p.worst() <= p.limit, "worst {} over {}", p.worst(), p.limit);
     assert!(p.rest_pct < 0.5, "rest {} %: {:?}", p.rest_pct, p.notes);
 }
+
+/// Q at a 1.5 mm minimum cutting radius: the lane stays open, and the
+/// loops (their cutting halves and their ways back) never turn under it nor
+/// cut over the limit.
+#[test]
+fn loops_hold_a_minimum_radius_that_leaves_the_lane_open() {
+    const RHO: f64 = 1.5;
+    let Some((_, _, area, stock)) = shapes().into_iter().find(|s| s.0 == "Q") else { panic!("no Q") };
+    let p = match plan(&area, &stock, &ask(Some(RHO)), LOAD, true, Caps { secs: 120.0, ..Caps::default() }) {
+        Ok(p) => p,
+        Err(e) => panic!("refused: {e}"),
+    };
+    assert!(p.closed_pct < 0.1, "closed {} %", p.closed_pct);
+    let looped: Vec<_> = p.walks.iter().filter(|w| w.loops > 0).collect();
+    assert!(!looped.is_empty(), "no loops: {:?}", p.notes);
+    let least = looped.iter().map(|w| super::path::min_radius(&w.pts)).fold(f64::INFINITY, f64::min);
+    println!("{} loop passes, {} loops, smallest radius {least:.4}: {:?}", looped.len(), looped.iter().map(|w| w.loops).sum::<usize>(), p.notes);
+    assert!(least >= RHO - super::path::RADIUS_TOL, "turns at {least}");
+    assert!(p.worst() <= p.limit, "worst {} over {}", p.worst(), p.limit);
+}
