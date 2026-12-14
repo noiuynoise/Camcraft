@@ -23,6 +23,7 @@
 extern crate self as camcraft_motion;
 
 pub mod stock_top_frame;
+pub mod adaptive_tune;
 pub mod approach;
 // #4719: fed vertical retract out of a cut level for 2D Pocket.
 pub mod fed_retract;
@@ -37,6 +38,7 @@ pub mod entry;
 pub mod entry_arc;
 // #4720: where a vertical descent changes from rapid to feed.
 pub mod feed_start;
+pub mod lead_sizes;
 pub mod links;
 pub mod kernel_emit;
 // #1558: a zig-zag ramp flown as the ring's own helical arcs.

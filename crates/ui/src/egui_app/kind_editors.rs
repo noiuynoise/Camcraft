@@ -37,7 +37,7 @@ pub(super) fn roughing2d_pane(
     entry: &mut camcraft_app::machining3d::Entry3D,
     helix_radius: &mut f64,
     optimal_load: Option<&mut f64>,
-    mut troch: Option<(&mut camcraft_app::machining2d::AdaptiveMethod, &mut camcraft_app::machining2d::AdaptiveTrochParams)>,
+    mut troch: Option<super::adaptive_tune_rows::AdaptiveDraft<'_>>,
     links: &mut camcraft_app::links::Links,
     arc: (&mut bool, &mut Option<f64>),
     corner_relief: &mut camcraft_app::machining2d::CornerRelief,
@@ -57,8 +57,8 @@ pub(super) fn roughing2d_pane(
     if tab == SEC_PASSES {
         // #1509: how 2D Adaptive clears its region - the choice the
         // Adaptive operations own (maintainer, 2026-11-13).
-        let trochoidal = troch.as_ref().is_some_and(|(m, _)| **m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal);
-        if let Some((m, _)) = &mut troch {
+        let trochoidal = troch.as_ref().is_some_and(|(m, _, _)| **m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal);
+        if let Some((m, _, _)) = &mut troch {
             adaptive_method_row(ui, m);
         }
         // #1512: the adaptive twin steps by its optimal load and never
@@ -95,10 +95,11 @@ pub(super) fn roughing2d_pane(
                 hint(ui, "concentric rings from the boundary inward, one stepover apart");
             }
         }
-        if let Some((m, t)) = troch
-            && *m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal
-        {
-            adaptive_troch_passes(ui, u, t);
+        if let Some((m, t, tune)) = troch {
+            if *m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal {
+                adaptive_troch_passes(ui, u, t);
+            }
+            super::adaptive_tune_rows::passes_rows(ui, u, *m, tune);
         }
     } else if tab == SEC_LEADS {
         // #3748: the entry advice of the ring twin (2D Offset); the
@@ -107,7 +108,7 @@ pub(super) fn roughing2d_pane(
         lead_page::leads_tab_with_retract(ui, u, tag, Some((entry, helix_radius)), links, retract_z.is_some(), start);
         // The arc leads of 2D Adaptive; the ring twin has none.
         if optimal_load.is_some() {
-            super::adaptive_leads_page::adaptive_leads(ui, u, &mut links.approach);
+            super::adaptive_leads_page::adaptive_leads(ui, u, troch.as_ref().and_then(|t| t.2.min_radius), &mut links.approach);
         }
         // #3745: an Inside or Outside pass enters outside the stock edge.
         if let Some(s) = pass_start.as_deref() {
@@ -115,12 +116,13 @@ pub(super) fn roughing2d_pane(
         }
     } else if tab == SEC_FEEDS {
         prop_row(ui, "Feed", |ui| num_feed(ui, u, feed));
-        if let Some((m, t)) = troch
-            && *m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal
-        {
-            auto_opt(ui, "Return feed", "Cutting feed", &mut t.return_feed, "the cutting feed", *feed, |ui, v| {
-                num_feed(ui, u, v)
-            });
+        if let Some((m, t, tune)) = troch {
+            if *m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal {
+                auto_opt(ui, "Return feed", "Cutting feed", &mut t.return_feed, "the cutting feed", *feed, |ui, v| {
+                    num_feed(ui, u, v)
+                });
+            }
+            super::adaptive_tune_rows::link_feed_row(ui, u, *feed, tune);
         }
         prop_row(ui, "Plunge feed", |ui| num_feed(ui, u, plunge_feed));
         check_row(ui, "Climb milling", climb);

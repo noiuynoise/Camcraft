@@ -99,6 +99,7 @@ fn adaptive(method: AdaptiveMethod, top: f64) -> OpParams {
 
 fn adaptive_with(method: AdaptiveMethod, top: f64, troch: AdaptiveTrochParams) -> OpParams {
     OpParams::Adaptive2D {
+        tune: Default::default(),
         rest: None,
         blend_radius: None,
         blend_turns: false,

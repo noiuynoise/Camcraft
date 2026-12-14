@@ -12,6 +12,7 @@
 use crate::cl::{MoveKind, MoveRole, PathBuilder, lattice};
 use crate::geo2d::{Point2, Region};
 use crate::geometry::Point3;
+use crate::lead_sizes::LeadSize;
 
 use super::adaptive::{End, Ended, LeadArc, LeadAsk, LeadMiss, LeadSpec, Led, NoFit, Return, lead_plan};
 use super::descent_dive::feed_down_over;
@@ -20,10 +21,6 @@ use super::lead_rise::Rise;
 use super::levels::Motion;
 use super::pocket::PocketParams;
 use super::pocket_hsm::{EntryRoom, PLAN_TOL, in_air};
-
-/// The horizontal and the vertical radius of a lead by default, per tool
-/// diameter.
-pub const LEAD_PER_D: f64 = 0.1;
 
 /// The first words of the note of the horizontal arcs left out.
 pub const STRAIGHT: &str = "2D Adaptive leads: no room for the horizontal arc";
@@ -39,15 +36,12 @@ const PLACES: usize = 12;
 
 /// The leads `p` asks of a 2D Adaptive plan, `None` where it asks none.
 pub(super) fn asked(p: &PocketParams) -> Option<LeadAsk> {
-    let (a, d) = (&p.links.approach, p.tool_diameter);
-    let spec = |radius: f64, sweep: f64, rise: Option<f64>| LeadSpec {
-        arc: Some(LeadArc { radius: if radius > 0.0 { radius } else { LEAD_PER_D * d }, sweep: if sweep > 0.0 { sweep.min(90.0) } else { 90.0 }.to_radians() }),
-        rise: rise.unwrap_or(LEAD_PER_D * d),
+    let a = &p.links.approach;
+    let spec = |onto: bool| {
+        let s = LeadSize::of(a, onto, p.tool_diameter, p.links.tune.min_radius);
+        LeadSpec { arc: Some(LeadArc { radius: s.radius, sweep: s.sweep.to_radians() }), rise: s.rise }
     };
-    let ask = LeadAsk {
-        on: a.arc_xy.then(|| spec(a.arc_radius, a.arc_sweep, a.arc_rise)),
-        off: a.arc_out.then(|| spec(a.arc_out_radius, a.arc_out_sweep, a.arc_out_rise)),
-    };
+    let ask = LeadAsk { on: a.arc_xy.then(|| spec(true)), off: a.arc_out.then(|| spec(false)) };
     (ask.on.is_some() || ask.off.is_some()).then_some(ask)
 }
 
@@ -74,7 +68,7 @@ pub(super) fn put(b: &mut PathBuilder, (walks, joins): (Vec<Vec<Point2>>, Vec<Op
     };
     // Every height of the level's descent in the air stands in no stock.
     let column = |a: Point2, b: Point2| stock.is_some_and(|s| column_in_air(s, a, b, r));
-    let led = lead_plan(&walks, &joins, center, stock, (r, deg_bound(p)), p.climb, orbit, &column, ask)?;
+    let led = lead_plan(&walks, &joins, center, stock, (r, deg_bound(p), p.links.tune.lift()), p.climb, orbit, &column, ask)?;
     say(b, &led.missed);
     let Led { walks, joins, ends, .. } = led;
     Ok((walks, joins, ends))

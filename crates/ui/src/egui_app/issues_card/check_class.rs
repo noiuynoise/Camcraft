@@ -62,6 +62,7 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::StandInDive { .. }
         | Warning::LeadStraight { .. }
         | Warning::EngagementExceeded { .. }
+        | Warning::CornerLeft { .. }
         | Warning::AreaLeftUncut { .. } => CheckClass::Advisory,
     }
 }
@@ -107,6 +108,7 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::RapidNotJudged { at: 0 },
         Warning::FeedLinkInStock { at: 0, mm: 1.0 },
         Warning::AreaLeftUncut { at: 0, x_mm: 20.0, y_mm: 25.4, z_mm: 0.0, width_mm: Some(5.105), tool_mm: 10.0, leave_mm: 0.0 },
+        Warning::CornerLeft { at: 0, x_mm: -5.0, y_mm: -5.0, z_mm: 0.0, area_mm2: 10.5, share_pct: 0.2, radius_mm: 2.0 },
     ]
 }
 
@@ -152,7 +154,8 @@ mod tests {
             Warning::RapidNotJudged { .. } => 30,
             Warning::AreaLeftUncut { .. } => 31,
             Warning::FeedLinkInStock { .. } => 32,
-            Warning::LeadStraight { .. } => 33,
+            Warning::CornerLeft { .. } => 33,
+            Warning::LeadStraight { .. } => 34,
         }
     }
 

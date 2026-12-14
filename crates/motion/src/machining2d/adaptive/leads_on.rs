@@ -12,7 +12,8 @@ use super::{BITE_LOAD, GRID_PER_D, GenError};
 
 /// The plan `walks`, `joins` in the legal centres `center` with the leads
 /// `a`: cut by a tool of radius `r` on `stock` (`None`: material
-/// everywhere), no lead over `load` (ae/D). `orbit`, `column`: as
+/// everywhere), no lead over `load` (ae/D), its returns at
+/// least `lift` over the floor. `orbit`, `column`: as
 /// [`Plan`]'s.
 #[allow(clippy::too_many_arguments)] // a plan, its area and stock, and what its leads are read with
 pub(crate) fn lead_plan(
@@ -20,7 +21,7 @@ pub(crate) fn lead_plan(
     joins: &[Option<Return>],
     center: &Region,
     stock: Option<&Region>,
-    (r, load): (f64, f64),
+    (r, load, lift): (f64, f64, f64),
     climb: bool,
     orbit: Option<(Point2, f64)>,
     column: &dyn Fn(Point2, Point2) -> bool,
@@ -55,6 +56,7 @@ pub(crate) fn lead_plan(
         // A larger arc is no lead to the verifier's crossing law.
         over_cut: [a.on, a.off].iter().flatten().filter_map(|s| s.arc).all(|l| l.radius <= crate::verify::LEAD_OVER_CUT_PER_D * d),
         trim: true,
+        lift,
         stock,
         orbit,
         column: Some(column),

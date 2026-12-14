@@ -50,7 +50,7 @@ impl Shop<'_> {
 
     fn law_on<'b>(&'b self, ras: &'b Raster) -> LinkLaw<'b> {
         let p = self.p;
-        LinkLaw { ras, center: p.legal, links: &self.links, swept: &self.swept, r: p.r, rim: p.rim, step: p.step, bite: p.bite, orbit: p.orbit.unwrap_or_default() }
+        LinkLaw { ras, center: p.legal, links: &self.links, swept: &self.swept, r: p.r, rim: p.rim, step: p.step, bite: p.bite, orbit: p.orbit.unwrap_or_default(), lift: p.lift }
     }
 
     /// Walk `pts` at the floor: its worst reading.

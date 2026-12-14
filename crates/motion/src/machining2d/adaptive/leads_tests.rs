@@ -62,11 +62,11 @@ pub(super) fn fixtures() -> Vec<(String, Region, Region, f64, bool)> {
 pub(super) fn plan_of<'a>(z: &'a AirZones, stock: &'a Region, a: &Ask, ras: &'a Raster, trim: bool) -> Plan<'a> {
     let d = 2.0 * a.r;
     let rim = crate::quality::rim_for(d, ras.h);
-    Plan { walks: &z.walks, joins: &z.joins, legal: &z.map.legal, ras, climb: a.climb, r: a.r, rim, step: a.r / 10.0, bound: deg_at_rim(a.limit, d, rim), bite: deg_at_rim(BITE_LOAD, d, rim), over_cut: true, trim, stock: Some(stock), orbit: None, column: None }
+    Plan { walks: &z.walks, joins: &z.joins, legal: &z.map.legal, ras, climb: a.climb, r: a.r, rim, step: a.r / 10.0, bound: deg_at_rim(a.limit, d, rim), bite: deg_at_rim(BITE_LOAD, d, rim), over_cut: true, trim, lift: a.tune.lift(), stock: Some(stock), orbit: None, column: None }
 }
 
 #[test]
-#[ignore = "scratch: how many lead arcs fit"]
+#[ignore = "measures how many lead arcs fit, minutes in release"]
 fn measure() {
     let jobs = fixtures();
     let next = std::sync::atomic::AtomicUsize::new(0);
@@ -74,37 +74,74 @@ fn measure() {
         for _ in 0..16 {
             s.spawn(|| {
                 while let Some((id, area, stock, load, troch)) = jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                    let a = Ask { loops: troch.then_some(Loops { width: None }), ..ask_at(*load) };
-                    let z = match air_zones(area, stock, &a) {
-                        Ok(z) => z,
-                        Err(e) => {
-                            println!("FIT|{id}|refused|{e}");
-                            continue;
-                        }
-                    };
+                    // Without a minimum radius: the radius and the trim; with
+                    // one: the default sizes under it, and the vertical one
+                    // at the most that is sure to fit.
+                    let sets: [(Option<f64>, &[(f64, f64, bool)]); 3] =
+                        [(None, &[(1.0, 1.0, false), (1.0, 1.0, true), (1.8, 1.0, true), (3.0, 1.0, false), (3.0, 1.0, true)]), (Some(1.0), &[(0.9, 0.5, false), (0.9, 0.5, true)]), (Some(2.0), &[(1.8, 1.0, false), (1.8, 1.0, true)])];
                     let mut said = String::new();
-                    let ras = fresh(&z, stock, a.r);
-                    let rim = crate::quality::rim_for(2.0 * a.r, ras.h);
-                    for (rho, deg, rise, trim) in [(1.0, 90.0, 1.0, false), (1.0, 90.0, 1.0, true), (1.8, 90.0, 1.0, false), (1.8, 90.0, 1.0, true), (3.0, 90.0, 1.0, false), (3.0, 90.0, 1.0, true), (1.0, 45.0, 1.0, false)] {
-                        let s = LeadSpec { arc: Some(LeadArc { radius: rho, sweep: f64::to_radians(deg) }), rise };
-                        let p = plan_of(&z, stock, &a, &ras, trim);
-                        let l = led(&p, &LeadAsk { on: Some(s), off: Some(s) });
-                        let (cut_off, left) = trimmed(&z.walks, &l, stock, a.r);
+                    for (min, sizes) in sets {
+                        let mut a = Ask { loops: troch.then_some(Loops { width: None }), ..ask_at(*load) };
+                        a.tune.min_radius = min;
+                        let z = match air_zones(area, stock, &a) {
+                            Ok(z) => z,
+                            Err(e) => {
+                                println!("FIT|{id}|refused|R {min:?}: {e}");
+                                continue;
+                            }
+                        };
+                        let ras = fresh(&z, stock, a.r);
+                        let rim = crate::quality::rim_for(2.0 * a.r, ras.h);
                         let mut bare = ras.clone();
                         let planned = z.walks.iter().map(|w| bare.walk(w, a.r, rim, a.r / 10.0).0).fold(0.0, f64::max);
-                        let load = format!("worst {:.2} of {:.2} planned {:.2}|standing {} of {}|cut back {cut_off}, left {left:.5}", l.worst.0, p.bound, planned, l.standing, bare.standing());
-                        let mut why: BTreeMap<String, usize> = BTreeMap::new();
-                        l.missed.iter().for_each(|m| *why.entry(format!("{}{:?}", if m.onto { "on:" } else { "off:" }, m.why)).or_insert(0) += 1);
-                        let n = |on: bool| l.ends.iter().filter(|e| if on { e.on.arc.is_some() } else { e.off.arc.is_some() }).count();
-                        let at: Vec<String> = l.missed.iter().filter(|m| m.why != Miss::Cross).take(4).map(|m| format!("{}{:?}({:.1},{:.1})", m.walk, m.why, m.at.x, m.at.y)).collect();
-                        let read = if !trim && deg == 90.0 { format!("{:.5?}", exact(&l, stock, a.r)) } else { String::new() };
-                        said += &format!("FIT|{id}|{} walks|r{rho} s{deg} rz{rise} trim {trim}|on {}/{}|off {}/{}|{why:?}|{at:?}|{load}|{read}\n", z.walks.len(), n(true), z.walks.len(), n(false), z.walks.len());
+                        for &(rho, rise, trim) in sizes {
+                            let s = LeadSpec { arc: Some(LeadArc { radius: rho, sweep: std::f64::consts::FRAC_PI_2 }), rise };
+                            let p = plan_of(&z, stock, &a, &ras, trim);
+                            let l = led(&p, &LeadAsk { on: Some(s), off: Some(s) });
+                            let (cut_off, left) = trimmed(&z.walks, &l, stock, a.r);
+                            let mut why: BTreeMap<String, usize> = BTreeMap::new();
+                            l.missed.iter().for_each(|m| *why.entry(format!("{}{:?}", if m.onto { "on:" } else { "off:" }, m.why)).or_insert(0) += 1);
+                            let n = |on: bool| l.ends.iter().filter(|e| if on { e.on.arc.is_some() } else { e.off.arc.is_some() }).count();
+                            let at: Vec<String> = l.missed.iter().take(6).map(|m| format!("{}{}{:?}({:.1},{:.1})", m.walk, if m.onto { "on" } else { "off" }, m.why, m.at.x, m.at.y)).collect();
+                            let load = format!("worst {:.2} of {:.2} planned {:.2}|standing {} of {}|cut back {cut_off}, left {left:.5}", l.worst.0, p.bound, planned, l.standing, bare.standing());
+                            said += &format!("FIT|{id}|{} walks|R{} r{rho} rz{rise} trim {trim}|on {}/{}|off {}/{}|{why:?}|{at:?}|{load}|{:.5?}|{:?}\n", z.walks.len(), min.unwrap_or(0.0), n(true), z.walks.len(), n(false), z.walks.len(), exact(&l, stock, a.r), roads(&z, &l, &ras, &p));
+                        }
                     }
                     print!("{said}");
                 }
             });
         }
     });
+}
+
+/// How the returns of `l` run, and why one is not lifted over the floor:
+/// the planned one went over the retract plane already, or the straight
+/// chord between the leads runs over the part, over stock, or is free (the
+/// vertical arcs, or an earlier link, stand in the way).
+fn roads(z: &AirZones, l: &Led, fresh: &Raster, p: &Plan<'_>) -> BTreeMap<&'static str, usize> {
+    let mut ras = fresh.clone();
+    let mut n: BTreeMap<&'static str, usize> = BTreeMap::new();
+    for (k, (w, e)) in l.walks.iter().zip(&l.ends).enumerate() {
+        let gone = l.missed.iter().any(|m| m.why == Miss::Link && (m.onto && m.walk == k || !m.onto && m.walk + 1 == k));
+        let led_high = l.joins[k].as_ref().is_some_and(|j| j.high);
+        let was_high = z.joins.get(k).is_some_and(|j| j.as_ref().is_some_and(|j| j.high));
+        if let Some(j) = k.checked_sub(1).filter(|_| gone || led_high || was_high) {
+            let free = |w: &[Point2], a: Option<Point2>, on: bool| a.or(if on { w.first().copied() } else { w.last().copied() }).unwrap_or_default();
+            let a = free(&l.walks[j], l.ends[j].off.arc.as_ref().map(|a| a.free(false)), false);
+            let b = free(w, e.on.arc.as_ref().map(|a| a.free(true)), true);
+            let why = match (was_high, crate::machining2d::slots::chord_clears(p.legal, a, b), ras.capsule_clear(a, b, p.r - super::lift_link::GRAZE)) {
+                (true, ..) => ("planned over the plane: led", "planned over the plane: LOST"),
+                (_, false, _) => ("part between: over the plane", "part between: LOST"),
+                (_, _, false) => ("stock between: over the plane", "stock between: LOST"),
+                _ => ("chord free: over the plane", "chord free: LOST"),
+            };
+            *n.entry(if gone { why.1 } else { why.0 }).or_insert(0) += 1;
+        }
+        for path in e.on.arc.iter().map(|a| &a.fan[..]).chain([&w[..]]).chain(e.off.arc.iter().map(|a| &a.fan[..])) {
+            ras.walk(path, p.r, p.rim, p.step);
+        }
+    }
+    n
 }
 
 /// The walk ends cut back for a lead, and the most stock (mm2) that only

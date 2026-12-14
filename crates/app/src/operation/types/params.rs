@@ -280,6 +280,12 @@ pub enum OpParams {
         /// `Trochoidal` (engagement limit, return mode, return feed,
         /// loop width).
         troch: crate::machining2d::AdaptiveTrochParams,
+        /// The settings over every planner of the kind (2D Adaptive plan
+        /// A8, A9): the minimum cutting radius, the Spiral's microlift
+        /// height and the link feed. Generation
+        /// lays them over its own copy of the links. Unset is every
+        /// earlier file.
+        tune: crate::links::AdaptiveTune,
         /// Arc turns at the spiral's corners (#1733), see
         /// [`OpParams::Pocket`]; `false` is every earlier file. The
         /// Trochoidal method's loops are arcs already: it refuses the

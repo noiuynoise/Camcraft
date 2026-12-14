@@ -29,7 +29,7 @@ use super::air_uncross::Kept;
 use super::leads_fit::{Shop, end_of, without_approach};
 use super::leads_trim::covered;
 use super::lift_lead::Ends;
-use super::lift_link::{LIFTS, Return, crosses_any, free_map, legs};
+use super::lift_link::{Return, crosses_any, free_map, legs, lifts};
 use super::lift_swept::Swept;
 use super::raster::Raster;
 use super::zones::{Lead, LeadArc};
@@ -114,6 +114,8 @@ pub(super) struct Plan<'a> {
     pub over_cut: bool,
     /// May a walk be cut back where its lead then fits?
     pub trim: bool,
+    /// The least lift of a return (mm).
+    pub lift: f64,
     /// The outline of the stock (`None`: material everywhere).
     pub stock: Option<&'a Region>,
     /// The descent's circle where it goes down in material: that walk owes
@@ -182,7 +184,7 @@ pub(super) fn led(p: &Plan<'_>, a: &LeadAsk) -> Led {
         let (mut on, mut walk) = lead.map_or((Ok(End::default()), planned.clone()), |s| {
             let bare = without_approach(planned, &shop.ras, p.r);
             shop.own = (k, own(&bare));
-            let h = if k == 0 { s.rise } else { LIFTS[0] };
+            let h = if k == 0 { s.rise } else { p.lift };
             match shop.place(&bare, &s, true, h, &shop.ras, &out.walks) {
                 Ok((e, w)) => (Ok(e), w),
                 Err(why) => {
@@ -226,7 +228,7 @@ pub(super) fn led(p: &Plan<'_>, a: &LeadAsk) -> Led {
         if let Some(s) = a.off {
             shop.own = (k, own(&walk));
             // Off to a return's lift, or all the way up.
-            let h = if p.joins.get(k + 1).is_some_and(Option::is_some) { LIFTS[0] } else { s.rise };
+            let h = if p.joins.get(k + 1).is_some_and(Option::is_some) { p.lift } else { s.rise };
             let end = walk.last().copied().unwrap_or(at);
             match shop.place(&walk, &s, false, h, &before, &out.walks) {
                 Ok((e, w)) => {
@@ -349,7 +351,7 @@ fn reach(
     let mut ret = join.clone();
     if !ret.high {
         let first = ret.lift;
-        for lift in std::iter::once(first).chain(LIFTS) {
+        for lift in std::iter::once(first).chain(lifts(shop.p.lift)) {
             ret.lift = lift;
             if !crosses_any(&legs(p_at, &ret), &shop.links) {
                 return Some(ret);

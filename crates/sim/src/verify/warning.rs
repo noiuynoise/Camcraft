@@ -223,14 +223,20 @@ pub enum Warning {
     /// than the tool (or has no open edge) and that no pass of the plan
     /// reaches it.
     AreaLeftUncut { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, width_mm: Option<f64>, tool_mm: f64, leave_mm: f64 },
+    /// 2D Adaptive plan A8: a corner, or a neck, that the minimum cutting radius
+    /// leaves standing for a rest pass - the centre of its bounds, the floor
+    /// level, its area, its share of the stock of the operation's area and
+    /// the radius asked; `at` is the first cut. Advisory: the user asked
+    /// for the radius, and no cut of the path is wrong.
+    CornerLeft { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, area_mm2: f64, share_pct: f64, radius_mm: f64 },
 }
 
 impl Warning {
     /// Whether this warning holds the post: every kind but the advisory
     /// readings - the scallop (M13.9), the probe search, the sinker
     /// order, the undersize drill, the strategy fallback, the flute
-    /// reach (#3525), the plunge depth (#3679) and a piece left uncut
-    /// (#6102) - which name a risk
+    /// reach (#3525), the plunge depth (#3679), a piece left uncut
+    /// (#6102) and a corner left by a minimum radius - which name a risk
     /// the collision laws alone decide.
     #[must_use]
     pub fn blocks_post(&self) -> bool {
@@ -247,7 +253,8 @@ impl Warning {
                 | Warning::StandInDive { .. }
                 | Warning::LeadStraight { .. }
                 | Warning::EngagementExceeded { .. }
-                | Warning::AreaLeftUncut { .. })
+                | Warning::AreaLeftUncut { .. }
+                | Warning::CornerLeft { .. })
     }
 
     /// The envelope report's unjudged hidden half, as the warning that

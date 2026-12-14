@@ -23,6 +23,9 @@ pub fn generate(
 mod run_job;
 pub use run_job::run_job;
 
+/// The Spiral's microlift height stored on a Trochoidal operation.
+const MICROLIFT_NOT_READ: &str = "microlift height is not read by the Trochoidal method - its Return sets the lift of its loops";
+
 /// #3035: the areas the Offset rings cut in place of the planned order -
 /// a warning, not only a note; advisory (the rings are verified). #3542:
 /// the cause comes from the notes, not from the op kind - a Pocket, an
@@ -54,6 +57,17 @@ pub fn area_left_uncut(path: &Toolpath) -> Vec<Warning> {
     crate::machining2d::left_uncut_pieces(&path.notes)
         .into_iter()
         .map(|p| Warning::AreaLeftUncut { at, x_mm: p.x, y_mm: p.y, z_mm: p.z, width_mm: p.width, tool_mm: p.tool, leave_mm: p.leave })
+        .collect()
+}
+
+/// Plan A8: each corner the minimum cutting radius leaves standing - one
+/// advisory warning a corner, with its place and its share, for a rest pass.
+#[must_use]
+pub fn corners_left(path: &Toolpath) -> Vec<Warning> {
+    let at = path.moves.iter().position(|m| m.kind != crate::cl::MoveKind::Rapid).unwrap_or(0);
+    crate::machining2d::corners_left(&path.notes)
+        .into_iter()
+        .map(|c| Warning::CornerLeft { at, x_mm: c.x, y_mm: c.y, z_mm: c.z, area_mm2: c.area, share_pct: c.share, radius_mm: c.radius })
         .collect()
 }
 
@@ -1258,6 +1272,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             optimal_load,
             method,
             troch,
+            tune,
             blend_turns,
             blend_radius,
             rest,
@@ -1289,6 +1304,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 m_gen,
                 frame.as_ref(),
             )?;
+            // Plan A9: the operation's settings ride its planners' links. The
+            // Trochoidal method has its own Return; the Spiral's height is
+            // not read there, and that is said below.
+            let trochoidal_method = *method == machining2d::AdaptiveMethod::Trochoidal;
+            lk.tune = crate::links::AdaptiveTune { microlift: tune.microlift.filter(|_| !trochoidal_method), ..*tune };
             let mut pp = PocketParams {
                 links: lk,
                 tool_diameter: d,
@@ -1310,6 +1330,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 blend_radius: *blend_radius,
             };
             pp.validate()?;
+            if let Some(why) = lk.tune.refusal().or_else(|| lk.tune.lift_refusal(pp.clearance_z - pp.top_z)).or_else(|| lk.tune.radius_refusal(0.5 * d)) {
+                return Err(GenError::Invalid(format!("2D Adaptive: {why}")));
+            }
             let (relieved_region, zones) = super::corner_relief::check_op_relief(
                 &region,
                 &super::corner_relief::JobReliefCtx {
@@ -1443,6 +1466,16 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 pp.links.approach.material_top = Some(m);
                 lk = pp.links;
                 (path, air) = adaptive(&pp)?;
+            }
+            // Plan A8 (F18): whatever road planned it, no cut of the finished
+            // path turns tighter than the minimum asked.
+            if let Some(why) = tune.min_radius.and_then(|rho| machining2d::min_radius_refusal(&path, rho)) {
+                return Err(GenError::Invalid(format!("2D Adaptive: {why}")).with_ghost(&path));
+            }
+            // Plan A9 (F34): the links at the link feed, on the finished path.
+            lk.tune.feed_links(&mut path, *feed);
+            if trochoidal_method && tune.microlift.is_some() {
+                super::predrilled_entry::say(&mut path, vec![MICROLIFT_NOT_READ.to_owned()]);
             }
             // #1446 / #3355: the rest pass keeps its own order; a pass
             // start choice is named as not used, never dropped silently.
@@ -5056,6 +5089,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             warns.extend(strategy_fallback(&path));
             // #6102: pieces a zone plan left uncut - advisory, one each.
             warns.extend(area_left_uncut(&path));
+            // Plan A8: corners a minimum cutting radius leaves - advisory.
+            warns.extend(corners_left(&path));
             // #3849: trochoidal clean-up passes that still exceed the
             // engagement limit - advisory (verified path, load risk).
             warns.extend(cleanup_engagement_warning(&path));

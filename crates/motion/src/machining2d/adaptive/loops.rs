@@ -40,7 +40,7 @@ pub(crate) fn boundary_dist(reg: &Region, p: Point2) -> f64 {
 }
 
 /// The point of `reg`'s boundary nearest `p`.
-pub(super) fn nearest_on_boundary(reg: &Region, p: Point2) -> Point2 {
+pub(crate) fn nearest_on_boundary(reg: &Region, p: Point2) -> Point2 {
     let mut best = (f64::INFINITY, p);
     for l in reg.loops() {
         let pts = l.points();

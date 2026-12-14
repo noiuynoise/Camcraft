@@ -60,6 +60,7 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         // #6102: a piece left uncut is a place no move reaches.
         Warning::RestUnjudged { .. }
         | Warning::AreaLeftUncut { .. }
+        | Warning::CornerLeft { .. }
         | Warning::StrategyFallback { .. }
         | Warning::EntryStandIn { .. }
         | Warning::LeadStraight { .. }

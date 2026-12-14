@@ -10,7 +10,7 @@
 use crate::geo2d::Point2;
 use crate::machining2d::lead_rise::Rise;
 
-use super::lift_link::{GRAZE, LIFTS, Leg, LinkLaw, ORBIT_GAP, Return, crosses_any, legs};
+use super::lift_link::{GRAZE, Leg, LinkLaw, ORBIT_GAP, Return, crosses_any, legs, lifts};
 use super::route::route;
 
 /// The ends of a led return: where the last pass ended and how the tool
@@ -41,7 +41,7 @@ impl LinkLaw<'_> {
     /// not legal. `None` where there is none.
     pub(super) fn led(&self, e: &Ends, map: &dyn Fn() -> std::rc::Rc<Vec<f64>>) -> Option<Return> {
         let &to = e.down.last()?;
-        for lift in LIFTS {
+        for lift in lifts(self.lift) {
             // A higher lift asks for no less room.
             if [&e.off, &e.on].into_iter().flatten().any(|r| !self.rise_clear(r, lift)) {
                 return None;
@@ -76,7 +76,7 @@ impl LinkLaw<'_> {
     /// `None` where the pass has no lead-in.
     pub(super) fn led_high(&self, e: &Ends, cut: &dyn Fn(&[Point2]) -> bool) -> Option<Return> {
         let &to = e.down.last()?;
-        let lift = LIFTS[0];
+        let lift = self.lift;
         if !e.clear || e.off.is_some_and(|r| !self.rise_clear(&r, r.radius)) || e.on.is_some_and(|r| !self.rise_clear(&r, lift)) {
             return None;
         }

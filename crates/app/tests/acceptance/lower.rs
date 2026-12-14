@@ -25,8 +25,6 @@ pub const OP: &str = "ACC";
 /// plan that a later phase builds; `lower` then maps it.
 pub const NO_LOOP_SIDE: &str = "a machining side per picked loop is not supported yet (A1/A2)";
 pub const NO_CONTOUR: &str = "a selected stock contour is not supported yet (P5, DA)";
-pub const NO_MIN_RADIUS: &str = "a minimum cutting radius is not supported yet (F18, A8)";
-pub const NO_LINK_FEED: &str = "a link feed is not supported yet (F34, A9)";
 
 /// The three things that make an operation.
 #[derive(Clone, Debug)]
@@ -85,6 +83,7 @@ pub fn params(f: &Fixture) -> OpParams {
         (links.approach.arc_out, links.approach.arc_out_radius, links.approach.arc_out_sweep) = (true, r, 90.0);
     }
     OpParams::Adaptive2D {
+        tune: camcraft_app::links::AdaptiveTune { min_radius: f.asks.min_radius, link_feed: f.asks.link_feed, ..Default::default() },
         rest: None,
         stepover: 4.0,
         stock_to_leave: 0.0,
@@ -120,12 +119,7 @@ pub fn lower(world: &World, f: &Fixture) -> Result<Lowered, &'static str> {
     if f.contour.is_some() {
         return Err(NO_CONTOUR);
     }
-    if f.asks.min_radius.is_some() {
-        return Err(NO_MIN_RADIUS);
-    }
-    if f.asks.link_feed.is_some() {
-        return Err(NO_LINK_FEED);
-    }
+
     // Today a picked face is cleared inside its own border: what the side
     // Inside says.
     let [one] = f.picks[..] else { return Err(NO_LOOP_SIDE) };

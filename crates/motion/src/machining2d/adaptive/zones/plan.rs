@@ -79,7 +79,12 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
             // cleared space is not planned.
             return refuse(format!("cannot reach {label} from cleared space ({open:.1} mm of its side open)"));
         }
-        shop.lanes(zones[i].1, troch, &label)?;
+        // A lane's loops meet their way back at a corner: under a minimum
+        // cutting radius the passes clear the zone alone (plan A8).
+        match ask.tune.min_radius {
+            Some(rho) if ask.loops.is_some() => shop.notes.push(format!("{label}: takes no trochoidal loops - they turn sharp onto the way back, under the {rho:.3} mm minimum cutting radius")),
+            _ => shop.lanes(zones[i].1, troch, &label)?,
+        }
         kinds.resize(shop.walks.len(), WalkKind::Lane);
         shop.clear(zones[i].1, &label)?;
         kinds.resize(shop.walks.len(), if troch { WalkKind::Neck } else { WalkKind::Spiral });

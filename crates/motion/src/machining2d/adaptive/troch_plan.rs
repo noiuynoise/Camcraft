@@ -17,7 +17,7 @@ use crate::load::{deg_at_rim, load_at_rim};
 use crate::machining2d::slots::chord_clears;
 
 use super::front::{dist, rotate_to, tail};
-use super::lift_link::{GRAZE, LIFTS, Leg, Return, crosses_any, legs};
+use super::lift_link::{GRAZE, Leg, Return, crosses_any, legs, lifts};
 use super::lift_split::seg_dist;
 use super::loops::boundary_dist;
 use super::medial::{Spine, spine};
@@ -129,6 +129,8 @@ struct Law<'a> {
     /// The landing law (rim, step, bite): the ramp's last run reads air
     /// - a descent onto stock is one more descent into it.
     land: Option<(f64, f64, f64)>,
+    /// The least lift of a return (mm).
+    lift: f64,
 }
 
 impl Law<'_> {
@@ -149,7 +151,7 @@ impl Law<'_> {
         if !self.ras.stock_clear(b, self.r - GRAZE - self.ras.h) {
             return Err("lands on standing stock");
         }
-        let mut ret = Return { lift: LIFTS[0], high: false, up: Vec::new(), via: Vec::new(), down: vec![b], ..Return::default() };
+        let mut ret = Return { lift: self.lift, high: false, up: Vec::new(), via: Vec::new(), down: vec![b], ..Return::default() };
         if let Some(why) = legs(a, &ret).iter().find_map(|l| self.leg_bad(l)) {
             return Err(why);
         }
@@ -158,7 +160,7 @@ impl Law<'_> {
         {
             return Err("lands on a loop start already in cut (a descent into stock every loop, over the one-descent law)");
         }
-        for lift in LIFTS {
+        for lift in lifts(self.lift) {
             ret.lift = lift;
             if !crosses_any(&legs(a, &ret), links) {
                 return Ok(ret);
@@ -279,7 +281,7 @@ pub(super) fn plan_with(reach: &Region, center: &Region, s: &AdaptiveSpec, landi
     let mut links: Vec<Vec<Leg>> = Vec::new();
     for (k, arc) in arcs.iter().enumerate().skip(1) {
         let (Some(&at), Some(&b)) = (passes.last().and_then(|p| p.last()), arc.first()) else { continue };
-        let law = Law { ras: &ras, center, r: s.r, orbit: (s.seed, s.helix_r), land: landing.then_some((rim, step, bite)) };
+        let law = Law { ras: &ras, center, r: s.r, orbit: (s.seed, s.helix_r), land: landing.then_some((rim, step, bite)), lift: s.tune.lift() };
         let ret = match law.ret(at, b, &links) {
             Ok(r) => r,
             Err(why) => return refuse(format!("has no lifted return onto loop {k} at ({:.2}, {:.2}): it {why}", b.x, b.y)),
