@@ -2242,6 +2242,9 @@ pub enum AdaptiveMethodDto {
     #[default]
     Spiral,
     Trochoidal,
+    /// Opt-in steered method (2D Adaptive only). An older reader
+    /// given `"steered"` fails to load the file.
+    Steered,
 }
 
 /// The file mirror of 2D Adaptive Trochoidal's return choice (#1588);

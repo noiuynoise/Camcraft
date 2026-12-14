@@ -355,6 +355,7 @@ impl ParamsDto {
                     method: match method {
                         crate::machining2d::AdaptiveMethod::Spiral => AdaptiveMethodDto::Spiral,
                         crate::machining2d::AdaptiveMethod::Trochoidal => AdaptiveMethodDto::Trochoidal,
+                        crate::machining2d::AdaptiveMethod::Steered => AdaptiveMethodDto::Steered,
                     },
                     blend_turns: *blend_turns,
                     blend_radius: *blend_radius,
@@ -635,6 +636,7 @@ impl ParamsDto {
                 method: match method {
                     crate::machining2d::AdaptiveMethod::Spiral => AdaptiveMethodDto::Spiral,
                     crate::machining2d::AdaptiveMethod::Trochoidal => AdaptiveMethodDto::Trochoidal,
+                        crate::machining2d::AdaptiveMethod::Steered => AdaptiveMethodDto::Steered,
                 },
                 max_engagement: None,
                 optimal_load: Some(*optimal_load),
@@ -1871,6 +1873,7 @@ impl ParamsDto {
                 method: match method {
                     AdaptiveMethodDto::Spiral => crate::machining2d::AdaptiveMethod::Spiral,
                     AdaptiveMethodDto::Trochoidal => crate::machining2d::AdaptiveMethod::Trochoidal,
+                    AdaptiveMethodDto::Steered => crate::machining2d::AdaptiveMethod::Steered,
                 },
                 troch: crate::machining2d::AdaptiveTrochParams {
                     max_engagement: if optimal_load.is_some() {
@@ -2157,6 +2160,7 @@ impl ParamsDto {
                 method: match method {
                     AdaptiveMethodDto::Spiral => crate::machining2d::AdaptiveMethod::Spiral,
                     AdaptiveMethodDto::Trochoidal => crate::machining2d::AdaptiveMethod::Trochoidal,
+                    AdaptiveMethodDto::Steered => crate::machining2d::AdaptiveMethod::Steered,
                 },
                 optimal_load: load_from_file(*optimal_load, *max_engagement),
                 feed_opt: *feed_opt,
