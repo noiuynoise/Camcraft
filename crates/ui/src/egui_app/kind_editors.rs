@@ -105,6 +105,10 @@ pub(super) fn roughing2d_pane(
         // Adaptive twin (an optimal load) has no Arc entry from the air.
         let start = pass_start.as_deref().copied().filter(|_| optimal_load.is_none()).unwrap_or_default();
         lead_page::leads_tab_with_retract(ui, u, tag, Some((entry, helix_radius)), links, retract_z.is_some(), start);
+        // The arc leads of 2D Adaptive; the ring twin has none.
+        if optimal_load.is_some() {
+            super::adaptive_leads_page::adaptive_leads(ui, u, &mut links.approach);
+        }
         // #3745: an Inside or Outside pass enters outside the stock edge.
         if let Some(s) = pass_start.as_deref() {
             super::approach_page::approach_distance_group(ui, u, *s, &mut links.approach);

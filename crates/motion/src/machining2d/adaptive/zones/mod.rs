@@ -15,6 +15,7 @@ use crate::geo2d::{GeoError, Point2};
 
 mod clear;
 mod entry;
+mod lead;
 mod map;
 mod medial;
 mod path;
@@ -22,6 +23,7 @@ mod plan;
 mod post;
 mod troch;
 
+pub(crate) use lead::{Arc as LeadArc, Lead, arc_at};
 pub use map::Map;
 pub(crate) use map::WINDOW_PER_R;
 #[cfg(test)]

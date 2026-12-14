@@ -59,6 +59,7 @@ pub(super) fn crossings(path: &Toolpath, cx: &VerifyContext, chord_tol: f64) -> 
     }
     crossed_pairs(path, chord_tol)
         .into_iter()
+        .filter(|&[early, late]| !super::crossing_lead::over_cut(path, early, late, 2.0 * cx.tool.radius))
         .map(|moves| Warning::Crossing { moves })
         .collect()
 }

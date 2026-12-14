@@ -150,6 +150,9 @@ pub(super) struct Motion {
     /// Per pass: reached from the last by a microlift return (the HSM
     /// plan's, `microlift`) instead of the pass link; empty: none is.
     pub(super) micro: Vec<Option<super::adaptive::Return>>,
+    /// Per pass: the arc leads of the 2D Adaptive plan (`pocket_leads`);
+    /// empty: none.
+    pub(super) leads: Vec<super::adaptive::Ended>,
     /// The pocket's horizontal arc entry (M11.3, `descent_xy`): only a
     /// ladder that opts in reads `Approach::arc_xy`.
     pub(super) xy_arc: bool,
@@ -201,6 +204,7 @@ impl Motion {
             links: Links::PLANAR,
             top_z: clearance_z,
             micro: Vec::new(),
+            leads: Vec::new(),
             xy_arc: false,
             holes: Vec::new(),
             ring_zig: false,
@@ -247,6 +251,12 @@ impl Motion {
     /// The HSM plan's microlift returns, per pass (M11.4 C round 4).
     pub(super) fn with_microlift(mut self, joins: Vec<Option<super::adaptive::Return>>) -> Self {
         self.micro = joins;
+        self
+    }
+
+    /// The arc leads of the plan's walks, per pass.
+    pub(super) fn with_leads(mut self, leads: Vec<super::adaptive::Ended>) -> Self {
+        self.leads = leads;
         self
     }
 
@@ -379,6 +389,7 @@ pub(super) fn walk_one_level(
     prev_center: Option<&Region>,
     ws: &mut WalkState,
 ) {
+    let mut off = None;
     for (pi, pass) in passes.iter().enumerate() {
         let Some((_, rest)) = pass.split_first() else {
             continue;
@@ -394,13 +405,19 @@ pub(super) fn walk_one_level(
         }
         let mat_top = ws.above;
         let lv = LevelWalk { passes, pass, walk, z, prev_z, mat_top, lift_mat_top, prev_center };
-        if ws.first {
+        let lead = m.leads.get(pi);
+        if ws.last_cut_z != Some(z) && super::pocket_leads::enter(b, lead, (z, mat_top, lift_mat_top), m, ws.first) {
+            ws.st.begin_level(Vec::new());
+        } else if ws.first {
             let dove = descend(b, m.entry, false, center, &lv, m.clearance_z, m);
             ws.st.begin_level(dove);
         } else if ws.last_cut_z == Some(z) {
             if let Some(Some(ret)) = m.micro.get(pi) {
                 super::microlift::link(b, ret, z, lift_mat_top, m);
             } else {
+                if let Some(r) = off.take() {
+                    super::pocket_leads::rise_off(b, &r, z, m);
+                }
                 pass_link(b, &lv, m, links_cert, &mut ws.st);
             }
         } else {
@@ -413,6 +430,9 @@ pub(super) fn walk_one_level(
         let entered = ws.last_cut_z != Some(z);
         let scale = m.links.approach.engagement_scale();
         ws.first = false;
+        if let Some(l) = lead {
+            super::pocket_leads::arc(b, &l.on, z, m.links.approach.lead_feed(m.feed));
+        }
         super::move_role::tagged(b, crate::cl::MoveRole::Cut, |b| {
             if entered && scale < 1.0 && m.arc_radius > 0.0 {
                 let segs = match walk {
@@ -427,7 +447,15 @@ pub(super) fn walk_one_level(
                 }
             }
         });
+        if let Some(l) = lead {
+            super::pocket_leads::arc(b, &l.off, z, m.feed);
+        }
+        off = lead.and_then(|l| l.off.rise);
         ws.last_cut_z = Some(z);
+    }
+    // The level's last lift, on the vertical arc of its last lead-out.
+    if let Some(r) = off {
+        super::pocket_leads::rise_off(b, &r, z, m);
     }
 }
 

@@ -1,0 +1,55 @@
+## #0 - Arc lead-in and lead-out of 2D Adaptive
+
+**Decided.** The user's decisions DD to DG of 2026-12-13.
+
+- Each pass of a 2D Adaptive plan can start and end on two arcs. The Z part
+  comes down clear of all stock and runs out level on a vertical arc of its
+  own radius. A horizontal arc at the cutting Z then runs tangent onto the
+  pass. The lead-out is the mirror. The lead-in and the lead-out have their
+  own switch, radius, sweep and vertical radius, all off by default.
+- The horizontal arc may cut. It holds the load of the plan (Spiral) or the
+  Max engagement (Trochoidal). The vertical arc never cuts.
+- **A lead arc may cross the path of an EARLIER cut at the same Z.** This
+  loosens law (a) of the verifier for one pair only: a later move with the
+  role Lead, over an earlier move with the role Cut or Lead, both planar at
+  one Z. The role alone is not trusted: the move must be one XY arc of at
+  most 90 degrees, of a radius of at most 2 D, at one end of a cut. Cut over
+  cut, a link over a cut, and a lead that a later pass crosses still block.
+- **A lead that does not fit becomes straight**, that one lead and that one
+  part of it only. The notes name each place, and the operation carries one
+  advisory warning, `LeadStraight`, with the two counts. No arc is made
+  smaller and no operation is refused for it.
+- A pass end that runs into the wall at an angle is moved back by up to 2 mm
+  where its lead-out then fits, only when no more stock is left standing.
+- A closed pocket enters in its material on the helix or ramp, so its first
+  pass has no arc lead-in, and that is no miss.
+
+**Why.** Passes of a zone plan start on the wall 0.75 to 1.5 mm apart, so a
+3 mm lead-in sweeps over the passes before it. With law (a) as it was, 66 of
+1449 lead-ins fit; with the exemption, 1414 do. Where two paths cross, the
+whole tool disc stands on floor that the earlier move cut with the same
+disc. The gouge, stock and load laws still read every lead.
+
+**Not served, and named.** The Offset rings fallback, the bored lanes of
+Trochoidal and the levels planned round a Do not touch item take no arc
+leads. Each says so in a note, and its leads are in the count of the
+warning.
+
+**Changed for files that ask it.** `arc_xy` was readable on 2D Adaptive
+before (over MCP): it shrank the arc or left it out, on the first pass of a
+level only. It now means the lead-in of each pass. This holds also for a 2D
+Pocket on the Adaptive strategy, which runs the same plan. A file that does
+not set it is the same to the byte.
+
+**No project version step.** The new fields are written only when they are
+not the default. A CamCraft before this one drops them and cuts straight
+leads, which is a safe path.
+
+**Dropped.** A smaller arc where the asked one does not fit; a refusal of the
+operation; a refusal of a lead radius under the minimum cutting radius; a
+true G18/G19 arc for the vertical part (it is posted as short lines within
+tolerance; the arc stays a value up to one function, `lead_rise`).
+
+**Cost to change.** Low. The leads are a step after the plan
+(`adaptive/leads.rs`, `pocket_leads.rs`); the exemption is one filter
+(`crossing_lead.rs`).

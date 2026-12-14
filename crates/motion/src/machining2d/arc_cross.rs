@@ -154,6 +154,11 @@ fn chords(path: &Toolpath, keys: &HashSet<Key>, blends: &HashSet<Key>) -> (Vec<C
         if m.kind != MoveKind::Feed {
             continue;
         }
+        // A lead may stand over the earlier passes; its own laws keep it
+        // off the later ones (`adaptive::leads`), and the verifier reads it.
+        if path.role_of(i) == Some(crate::cl::MoveRole::Lead) {
+            continue;
+        }
         let (z0, z1) = (m.from.z, m.to.z);
         let own = move_key(m).filter(|k| keys.contains(k));
         let bracketed = own.and_then(|_| {

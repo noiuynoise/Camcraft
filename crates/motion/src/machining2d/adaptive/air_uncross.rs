@@ -50,11 +50,16 @@ impl Kept {
     /// Does chord `ab` cross a kept chord of a pass other than `own`
     /// (`None`: of any pass)?
     fn hits_but(&self, a: Point2, b: Point2, own: Option<usize>) -> bool {
+        self.hits_of(a, b, &|w| Some(w) != own)
+    }
+
+    /// Does chord `ab` cross a kept chord of a pass `of` names?
+    fn hits_of(&self, a: Point2, b: Point2, of: &dyn Fn(usize) -> bool) -> bool {
         let Some((x0, y0, x1, y1)) = cell_range(a, b) else { return true };
         for cx in x0..=x1 {
             for cy in y0..=y1 {
                 let Some(ids) = self.cells.get(&(cx, cy)) else { continue };
-                if ids.iter().filter_map(|&i| self.segs.get(i)).any(|&(c, d, w)| Some(w) != own && crosses(a, b, c, d)) {
+                if ids.iter().filter_map(|&i| self.segs.get(i)).any(|&(c, d, w)| of(w) && crosses(a, b, c, d)) {
                     return true;
                 }
             }
@@ -85,6 +90,11 @@ impl Kept {
     /// `own`? A join that grows a pass by its lead is kept only if not.
     pub(super) fn crosses_but(&self, pass: &[Point2], own: usize) -> bool {
         pass.windows(2).any(|s| cell_range(s[0], s[1]).is_none() || self.hits_but(s[0], s[1], Some(own)))
+    }
+
+    /// Does a chord of `pass` cross a kept chord of a pass `of` names?
+    pub(super) fn crosses_of(&self, pass: &[Point2], of: &dyn Fn(usize) -> bool) -> bool {
+        pass.windows(2).any(|s| self.hits_of(s[0], s[1], of))
     }
 
     /// Does a chord of `pass` cross a kept chord of any pass?

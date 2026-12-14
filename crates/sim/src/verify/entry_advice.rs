@@ -72,6 +72,17 @@ pub(super) fn stand_in_dive(at: usize, dives: usize) -> String {
     )
 }
 
+/// The text of `Warning::LeadStraight`: the leads of a level that are not
+/// the arcs asked, from move `at`.
+pub(super) fn straight_lead(at: usize, arcs: usize, rises: usize) -> String {
+    let part = |n: usize, what: &str| (n > 0).then(|| format!("{n} lead{} a level {what}", plural(n)));
+    let said: Vec<String> = [part(arcs, "had no room for the horizontal arc and are straight"), part(rises, "had no room for the vertical arc")].into_iter().flatten().collect();
+    format!(
+        "{}, from move {at}: the notes name each place - use a smaller lead radius or sweep there (the post is not held: the cut is verified)",
+        said.join("; ")
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AdvisedEntry, entry_advice};

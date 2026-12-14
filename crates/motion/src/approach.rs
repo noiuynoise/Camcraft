@@ -105,6 +105,22 @@ pub struct Approach {
     /// turn when `0`) runs tangentially onto the first pass. `false` -
     /// the default - descends onto the pass start itself, as before.
     pub arc_xy: bool,
+    /// 2D Adaptive's vertical lead-in radius (mm): the descent or the
+    /// link runs out level on it at the cut, onto the horizontal arc
+    /// ([`Self::arc_xy`]); `None` is a tenth of the tool diameter, `0` no
+    /// vertical arc. A lead's own [`Self::arc_radius`] of `0` is a tenth
+    /// of the tool diameter too.
+    pub arc_rise: Option<f64>,
+    /// 2D Adaptive's horizontal lead-out arc: the mirror of
+    /// [`Self::arc_xy`] off each pass, before the tool lifts. `false` -
+    /// the default - lifts off the pass end itself.
+    pub arc_out: bool,
+    /// The lead-out arc's radius (mm); `0` is a tenth of the tool diameter.
+    pub arc_out_radius: f64,
+    /// The lead-out arc's sweep (degrees, at most 90); `0` is 90.
+    pub arc_out_sweep: f64,
+    /// [`Self::arc_rise`] of the lead-out.
+    pub arc_out_rise: Option<f64>,
     /// Enter down holes an earlier drilling operation opened (#1449, the
     /// 2-D pocket only): where the application has PROVED a hole open
     /// under the tool's disc to a level's depth, the level's entry is a

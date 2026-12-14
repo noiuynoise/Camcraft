@@ -52,8 +52,13 @@ mod front;
 mod grow;
 mod guard;
 mod kernel;
+// F42, F43: the horizontal lead arcs on and off the walks of a level.
+mod leads;
+mod leads_fit;
+mod leads_on;
 mod lift;
 mod lift_coarse;
+mod lift_lead;
 mod lift_link;
 mod lift_split;
 mod lift_swept;
@@ -93,7 +98,10 @@ pub(crate) use air_zones::air_zones;
 pub(crate) use zones::Ask as ZoneAsk;
 pub(crate) use zones::WINDOW_PER_R as ZONE_WINDOW_PER_R;
 pub(crate) use zones::Loops as ZoneLoops;
+pub(crate) use leads::{End, Ended, LeadAsk, LeadSpec, Led, Miss as LeadMiss, NoFit};
+pub(crate) use leads_on::lead_plan;
 pub(crate) use lift_link::Return;
+pub(crate) use zones::LeadArc;
 pub(crate) use loops::boundary_dist;
 pub(crate) use medial::{Spine, spine as medial_spine};
 /// The plan's chord sagitta (`morph`): the finest tessellation the
@@ -358,6 +366,8 @@ impl Planner<'_> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod leads_tests;
 #[cfg(test)]
 mod lift_tests;
 #[cfg(test)]

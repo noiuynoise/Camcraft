@@ -25,7 +25,6 @@ pub const OP: &str = "ACC";
 /// plan that a later phase builds; `lower` then maps it.
 pub const NO_LOOP_SIDE: &str = "a machining side per picked loop is not supported yet (A1/A2)";
 pub const NO_CONTOUR: &str = "a selected stock contour is not supported yet (P5, DA)";
-pub const NO_LEAD_OUT: &str = "an arc lead-out is not supported yet (P2, A7)";
 pub const NO_MIN_RADIUS: &str = "a minimum cutting radius is not supported yet (F18, A8)";
 pub const NO_LINK_FEED: &str = "a link feed is not supported yet (F34, A9)";
 
@@ -82,6 +81,9 @@ pub fn params(f: &Fixture) -> OpParams {
     if let Some(r) = f.asks.lead_in {
         (links.approach.arc_xy, links.approach.arc_radius, links.approach.arc_sweep) = (true, r, 90.0);
     }
+    if let Some(r) = f.asks.lead_out {
+        (links.approach.arc_out, links.approach.arc_out_radius, links.approach.arc_out_sweep) = (true, r, 90.0);
+    }
     OpParams::Adaptive2D {
         rest: None,
         stepover: 4.0,
@@ -123,9 +125,6 @@ pub fn lower(world: &World, f: &Fixture) -> Result<Lowered, &'static str> {
     }
     if f.asks.link_feed.is_some() {
         return Err(NO_LINK_FEED);
-    }
-    if f.asks.lead_out.is_some() {
-        return Err(NO_LEAD_OUT);
     }
     // Today a picked face is cleared inside its own border: what the side
     // Inside says.

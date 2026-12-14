@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::check::Check::{self, *};
 use super::fixture::{Asks, Fixture, acc5, all};
 use super::geom::{area, inside};
-use super::lower::{self, NO_CONTOUR, NO_LEAD_OUT, NO_LINK_FEED, NO_LOOP_SIDE, NO_MIN_RADIUS, world_of};
+use super::lower::{self, NO_CONTOUR, NO_LINK_FEED, NO_LOOP_SIDE, NO_MIN_RADIUS, world_of};
 use super::probes::{Area, Probe};
 use super::report::{Judged, failing, judged, rows};
 use super::run::{Outcome, run, run_by};
@@ -46,8 +46,7 @@ fn the_product_has_no_field_for_these_yet() {
     let f = acc5();
     assert_eq!(why(&Fixture { contour: Some(f.stock_outline()), ..f.clone() }), Some(NO_CONTOUR));
     let ask = |asks| why(&f.clone().asking(asks));
-    assert_eq!(ask(Asks { lead_in: Some(3.0), ..Asks::default() }), None, "the arc entry has a field");
-    assert_eq!(ask(Asks { lead_out: Some(3.0), ..Asks::default() }), Some(NO_LEAD_OUT));
+    assert_eq!(ask(Asks { lead_in: Some(3.0), lead_out: Some(3.0), ..Asks::default() }), None, "the arc leads have their fields");
     assert_eq!(ask(Asks { min_radius: Some(2.0), ..Asks::default() }), Some(NO_MIN_RADIUS));
     assert_eq!(ask(Asks { link_feed: Some(3000.0), ..Asks::default() }), Some(NO_LINK_FEED));
 }
@@ -78,14 +77,14 @@ fn jobs() -> Vec<(Fixture, String, Option<Probe>)> {
             add(f, Area::StockLessPart, Outside, Spiral);
         }
     }
-    let arcs = Asks { lead_in: Some(3.0), ..Asks::default() };
+    let arcs = Asks { lead_in: Some(3.0), lead_out: Some(3.0), ..Asks::default() };
     for f in all() {
         out.push((f.clone(), "pin".into(), None));
         if f.part.shelf.is_some() {
-            out.push((f.asking(arcs), "pin, lead-in asked".into(), None));
+            out.push((f.asking(arcs), "pin, leads asked".into(), None));
         } else if f.contour.is_none() {
             let p = Probe { area: Area::WholePart, start: Auto, method: Spiral };
-            out.push((f.asking(arcs), "WholePart/Auto/Spiral, lead-in asked".into(), Some(p)));
+            out.push((f.asking(arcs), "WholePart/Auto/Spiral, leads asked".into(), Some(p)));
         }
     }
     out
@@ -137,7 +136,7 @@ const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
     ("ACC-1", "PlusStock/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-1", "StockLessPart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-1", "WholePart/Auto/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
-    ("ACC-1", "WholePart/Auto/Spiral, lead-in asked", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-1", "WholePart/Auto/Spiral, leads asked", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
     ("ACC-1", "WholePart/Auto/Trochoidal", Some(&[AreaLeft, Load, DescentInAir, LinkClear, LeadIn, LeadOut, Post])),
     ("ACC-1", "pin", None),
     ("ACC-2", "Outside/Auto/Spiral", Some(&[Strategy, Load, DescentInAir, LeadOut])),
@@ -145,7 +144,7 @@ const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
     ("ACC-2", "PlusStock/Outside/Spiral", None),
     ("ACC-2", "StockLessPart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-2", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
-    ("ACC-2", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-2", "WholePart/Auto/Spiral, leads asked", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-2", "WholePart/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
     ("ACC-2", "pin", None),
     ("ACC-3", "pin", None),
@@ -154,7 +153,7 @@ const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
     ("ACC-3b/2", "PlusStock/Outside/Spiral", None),
     ("ACC-3b/2", "StockLessPart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-3b/2", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
-    ("ACC-3b/2", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-3b/2", "WholePart/Auto/Spiral, leads asked", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-3b/2", "WholePart/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
     ("ACC-3b/2", "pin", None),
     ("ACC-3b/3", "Outside/Auto/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
@@ -162,7 +161,7 @@ const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
     ("ACC-3b/3", "PlusStock/Outside/Spiral", None),
     ("ACC-3b/3", "StockLessPart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-3b/3", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
-    ("ACC-3b/3", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-3b/3", "WholePart/Auto/Spiral, leads asked", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-3b/3", "WholePart/Auto/Trochoidal", Some(&[Load, LinkClear, LeadIn, LeadOut, Post])),
     ("ACC-3b/3", "pin", None),
     ("ACC-4", "Outside/Auto/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
@@ -170,7 +169,7 @@ const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
     ("ACC-4", "PlusStock/Outside/Spiral", None),
     ("ACC-4", "StockLessPart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-4", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
-    ("ACC-4", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-4", "WholePart/Auto/Spiral, leads asked", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-4", "WholePart/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
     ("ACC-4", "pin", None),
     ("ACC-5", "ShelfFace/Auto/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
@@ -180,7 +179,7 @@ const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
     ("ACC-5", "WholePart/Auto/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
     ("ACC-5", "WholePart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-5", "pin", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
-    ("ACC-5", "pin, lead-in asked", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-5", "pin, leads asked", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
     ("ACC-5/5 levels", "ShelfFace/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-5/5 levels", "ShelfFace/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
     ("ACC-5/5 levels", "ShelfFace/Outside/Spiral", Some(&[LeadIn, LeadOut, Post])),

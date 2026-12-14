@@ -62,6 +62,7 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         | Warning::AreaLeftUncut { .. }
         | Warning::StrategyFallback { .. }
         | Warning::EntryStandIn { .. }
+        | Warning::LeadStraight { .. }
         | Warning::StandInDive { .. } => [None, None],
     }
 }

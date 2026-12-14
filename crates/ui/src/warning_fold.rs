@@ -69,6 +69,8 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             Warning::CenterCutPlunge { .. } => (231, false),
             // #5730: a stand-in axial dive on a planar ladder - advisory, its own line.
             Warning::StandInDive { .. } => (232, false),
+            // A 2D Adaptive lead that is not the arc asked - advisory.
+            Warning::LeadStraight { .. } => (236, false),
             // #6030: the station budget stopped before this rapid was
             // judged. It holds the post, and it is not a stock hit.
             Warning::RapidNotJudged { .. } => (233, false),
@@ -114,6 +116,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::EntryStandIn { at, .. }
             | Warning::PlungeIntoStock { at }
             | Warning::StandInDive { at, .. }
+            | Warning::LeadStraight { at, .. }
             | Warning::EngagementExceeded { at, .. }
             | Warning::AreaLeftUncut { at, .. } => *at,
         }

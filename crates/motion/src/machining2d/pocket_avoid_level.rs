@@ -235,7 +235,7 @@ pub(super) fn emit_rest_avoid(
             strategy: p.strategy,
             passes,
             room: None,
-            joins: Vec::new(),
+            joins: Vec::new(), leads: Vec::new(),
             hold_crossings: true,
             holes: &[],
             corner_reliefs: &corner_reliefs,

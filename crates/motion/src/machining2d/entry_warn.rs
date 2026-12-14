@@ -277,5 +277,9 @@ pub fn entry_warnings(path: &Toolpath, advised: bool) -> Vec<Warning> {
         let dives = path.notes.iter().filter(|n| is_stand_in_dive(n)).count();
         out.push(Warning::StandInDive { at, dives: dives.max(1) });
     }
+    let (arcs, rises) = super::pocket_leads::plain_leads(&path.notes);
+    if arcs > 0 || rises > 0 {
+        out.push(Warning::LeadStraight { at, arcs, rises });
+    }
     out
 }

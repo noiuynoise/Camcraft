@@ -172,6 +172,7 @@ pub(super) fn pocket_avoid_over(
     let mut noted_relief_misses: Vec<Point2> = Vec::new();
     let mut tally = FilletTally::default();
     let mut proof = ProofTally::default();
+    let mut most = 0usize;
 
     for &z in &zs {
         let ko = avoid.keepout_region(z, z, AVOID_PAD).map_err(GenError::Invalid)?;
@@ -275,7 +276,7 @@ pub(super) fn pocket_avoid_over(
             .with_arc_radius(p.tool_diameter)
             .with_pocket_links(p.links, hr)
             .with_top(p.links.approach.entry_top(p.top_z))
-            .with_xy_arc(p.links.approach.arc_xy)
+            .with_xy_arc(p.links.approach.arc_xy && p.strategy != PocketStrategy::Adaptive)
             .with_microlift(joins)
             .with_holes(holes)
             .with_solid_restart()
@@ -333,6 +334,11 @@ pub(super) fn pocket_avoid_over(
             &mut ws,
         );
         prev_center = Some(links_center);
+        most = most.max(passes.len());
+    }
+    // The arc leads of 2D Adaptive are not planned round a Do not touch.
+    if p.strategy == PocketStrategy::Adaptive && super::pocket_leads::asked(p).is_some() {
+        b.note(super::pocket_leads::none_taken("levels cut round a Do not touch item", most));
     }
 
     if ws.last_cut_z.is_none() {

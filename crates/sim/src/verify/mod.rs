@@ -190,6 +190,7 @@ mod c_steel;
 mod contact;
 mod crossing;
 mod crossing_arcs;
+mod crossing_lead;
 mod cut_index;
 mod engine;
 mod entry_advice;
@@ -296,6 +297,7 @@ pub use entry_advice::{AdvisedEntry, entry_advice};
 pub use types::{FallbackCause, FixturePart, Mode, VerifyContext, Warning};
 #[doc(hidden)]
 pub use crossing::{crossed_pairs, crossed_pairs_all};
+pub use crossing_lead::MOST_RADIUS_PER_D as LEAD_OVER_CUT_PER_D;
 pub use laws::CROSSING_TOUCH;
 pub use engine::{verify, verify_bodies, verify_bodies_with_prior};
 pub use flute_reach::{flute_note, flute_reach};

@@ -196,6 +196,11 @@ pub enum Warning {
     /// not fit at `dives` levels, from the first cut at `at`: a named axial
     /// dive into the stock at the plunge feed stood in. Advisory (verified).
     StandInDive { at: usize, dives: usize },
+    /// A 2D Adaptive level where `arcs` leads had no room for the horizontal
+    /// arc asked and are straight, and `rises` had none for the vertical arc
+    /// and go down (up) plainly; the notes name each place. Advisory: the
+    /// path is verified, so the post is not held.
+    LeadStraight { at: usize, arcs: usize, rises: usize },
     /// #5681: the feed plunge at move `at` of a tool that is not
     /// centre-cutting goes down into stock that the cuts before it left
     /// standing (law (d4), [`super::thin_stock`]). It holds the post: the
@@ -240,6 +245,7 @@ impl Warning {
                 | Warning::EntryStandIn { .. }
                 | Warning::PlungeIntoStock { .. }
                 | Warning::StandInDive { .. }
+                | Warning::LeadStraight { .. }
                 | Warning::EngagementExceeded { .. }
                 | Warning::AreaLeftUncut { .. })
     }

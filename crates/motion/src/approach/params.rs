@@ -21,6 +21,11 @@ impl Approach {
         arc_radius: 0.0,
         arc_sweep: 0.0,
         arc_xy: false,
+        arc_rise: None,
+        arc_out: false,
+        arc_out_radius: 0.0,
+        arc_out_sweep: 0.0,
+        arc_out_rise: None,
         predrilled: false,
         predrilled_only: false,
         plunge_height: DEFAULT_PLUNGE_HEIGHT,
@@ -101,6 +106,15 @@ impl Approach {
         }
         if !(self.arc_sweep.is_finite() && (0.0..=90.0).contains(&self.arc_sweep)) {
             return Err("the arc sweep must be 0 (cover the drop) or up to 90 degrees");
+        }
+        if !len(self.arc_out_radius) {
+            return Err("the lead-out arc radius must be zero (a tenth of the tool diameter) or positive");
+        }
+        if !(self.arc_out_sweep.is_finite() && (0.0..=90.0).contains(&self.arc_out_sweep)) {
+            return Err("the lead-out arc sweep must be 0 (90 degrees) or up to 90 degrees");
+        }
+        if [self.arc_rise, self.arc_out_rise].into_iter().flatten().any(|v| !len(v)) {
+            return Err("the vertical lead radius must be zero (no vertical arc) or positive");
         }
         if !len(self.plunge_height) || !len(self.lead_height) || !len(self.overlap) {
             return Err("the plunge height, vertical lead-in height and overlap must be zero or positive");

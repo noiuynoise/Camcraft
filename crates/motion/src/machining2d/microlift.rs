@@ -60,11 +60,23 @@ pub(super) fn profile(a: Point2, ret: &Return) -> Vec<(Point2, f64)> {
         }
     };
     // The climb.
-    let top = ret.up.last().copied().unwrap_or(a);
-    if ret.up.is_empty() {
+    let top = match (&ret.off, ret.up.last()) {
+        (Some(r), _) => snap(r.top(hz)),
+        (None, up) => up.copied().unwrap_or(a),
+    };
+    if let Some(r) = &ret.off {
+        out.extend(r.points(hz).into_iter().skip(1));
+    } else if ret.up.is_empty() {
         out.push((snap(a), hz));
     } else {
         ramp(&mut out, a, &ret.up, (0.0, hz));
+    }
+    if let Some(r) = &ret.on {
+        // Across at the lift, and down the vertical arc.
+        out.extend(ret.via.iter().map(|&q| (snap(q), hz)));
+        out.extend(r.points(hz));
+        out.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+        return out;
     }
     // The traverse, all at the lift but a one-point ramp's last run.
     let mut trav: Vec<Point2> = ret.via.clone();
@@ -226,6 +238,7 @@ mod tests {
                 up: vec![Point2::new(0.0, -3.0)],
                 via: vec![Point2::new(0.0, 3.0)],
                 down: vec![Point2::new(0.0, 5.0)],
+                ..Return::default()
             };
             link_at(&mut b, &ret, z_lvl, 5.0, 500.0);
             b.push(MoveKind::Feed, Point3::new(0.0, 10.0, z_lvl), Some(500.0));
@@ -255,6 +268,7 @@ mod tests {
                 up: vec![Point2::new(0.0, -3.0)],
                 via: vec![Point2::new(0.0, 3.0)],
                 down: vec![Point2::new(0.0, 5.0)],
+                ..Return::default()
             };
             let before = b.moves_len();
             link_at(&mut b, &ret, -0.50, 5.0, 500.0);
@@ -283,6 +297,7 @@ mod tests {
                     up: vec![Point2::new(0.0, -3.0)],
                     via: vec![Point2::new(0.0, 3.0)],
                     down: vec![Point2::new(0.0, 5.0)],
+                    ..Return::default()
                 };
                 let before = b.moves_len();
                 link_at(&mut b, &ret, 0.0, 5.0, 500.0);

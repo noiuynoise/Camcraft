@@ -37,6 +37,7 @@ pub(in crate::mcp) fn finding(op: &str, w: &Warning) -> Value {
         Warning::EntryStandIn { at, .. } => ("entry_stand_in", *at),
         Warning::PlungeIntoStock { at } => ("plunge_into_stock", *at),
         Warning::StandInDive { at, .. } => ("stand_in_dive", *at),
+        Warning::LeadStraight { at, .. } => ("lead_straight", *at),
         Warning::EngagementExceeded { at, .. } => ("engagement_exceeded", *at),
         Warning::AreaLeftUncut { at, .. } => ("area_left_uncut", *at),
     };

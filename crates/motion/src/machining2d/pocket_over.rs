@@ -154,6 +154,16 @@ pub(super) fn pocket_over_opened(
             b.note(super::pass_start::PASS_START_ZIGZAG_NOTE.to_owned());
         }
     }
+    // The arc leads of the 2D Adaptive operation, on its finished plan.
+    let mut leads = Vec::new();
+    let mut joins = joins;
+    if let Some(ask) = super::pocket_leads::asked(p).filter(|_| p.strategy == PocketStrategy::Adaptive) {
+        if strategy == PocketStrategy::Adaptive {
+            (passes, joins, leads) = super::pocket_leads::put(&mut b, (passes, joins), &ask, p, center, room.as_ref(), side.stock.as_ref())?;
+        } else {
+            b.note(super::pocket_leads::none_taken("Offset rings", passes.len()));
+        }
+    }
     let hold_crossings = hold_crossings || zigzag;
     // #3746: a start-side ring plan round a part enters from the air
     // outside the stock box.
@@ -182,6 +192,7 @@ pub(super) fn pocket_over_opened(
             passes,
             room,
             joins,
+            leads,
             hold_crossings,
             holes,
             corner_reliefs,

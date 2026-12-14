@@ -34,6 +34,8 @@ pub(super) struct PocketWalks<'a> {
     pub(super) passes: Vec<Vec<Point2>>,
     pub(super) room: Option<EntryRoom>,
     pub(super) joins: Vec<Option<Return>>,
+    /// The arc leads of the 2D Adaptive plan, per pass; empty: none.
+    pub(super) leads: Vec<super::adaptive::Ended>,
     pub(super) hold_crossings: bool,
     pub(super) holes: &'a [PreHole],
     pub(super) corner_reliefs: &'a [ResolvedRelief],
@@ -61,7 +63,7 @@ pub(super) fn emit_pocket_passes(
         strategy,
         passes,
         room,
-        joins,
+        joins, leads,
         hold_crossings,
         holes,
         corner_reliefs,
@@ -72,7 +74,7 @@ pub(super) fn emit_pocket_passes(
     } = walks;
     // The horizontal arc entry (M11.3) lands on the first pass: a closed
     // first ring starts mid its longest edge, where an arc has room.
-    let passes = if p.links.approach.arc_xy && room.is_none() {
+    let passes = if p.links.approach.arc_xy && p.strategy != PocketStrategy::Adaptive && room.is_none() {
         super::descent_xy::reseat_first(passes)
     } else {
         passes
@@ -108,8 +110,8 @@ pub(super) fn emit_pocket_passes(
         .with_arc_radius(p.tool_diameter)
         .with_pocket_links(p.links, helix_r)
         .with_top(p.links.approach.entry_top(p.top_z))
-        .with_xy_arc(p.links.approach.arc_xy)
-        .with_microlift(joins)
+        .with_xy_arc(p.links.approach.arc_xy && p.strategy != PocketStrategy::Adaptive)
+        .with_microlift(joins).with_leads(leads)
         .with_holes(holes)
         .with_solid_restart()
         .with_cleared_links(cleared_links)
@@ -298,7 +300,7 @@ mod tests {
                 strategy: pp.strategy,
                 passes: vec![vec![Point2::new(23.0, 23.0), Point2::new(27.0, 23.0)]],
                 room: None,
-                joins: Vec::new(),
+                joins: Vec::new(), leads: Vec::new(),
                 hold_crossings: false,
                 holes: &[],
                 corner_reliefs: &reliefs,
@@ -379,7 +381,7 @@ mod tests {
                 strategy: PocketStrategy::OffsetRings,
                 passes: vec![pass],
                 room: None,
-                joins: Vec::new(),
+                joins: Vec::new(), leads: Vec::new(),
                 hold_crossings: false,
                 holes: &[],
                 corner_reliefs: &[],

@@ -149,7 +149,7 @@ impl Law<'_> {
         if !self.ras.stock_clear(b, self.r - GRAZE - self.ras.h) {
             return Err("lands on standing stock");
         }
-        let mut ret = Return { lift: LIFTS[0], high: false, up: Vec::new(), via: Vec::new(), down: vec![b] };
+        let mut ret = Return { lift: LIFTS[0], high: false, up: Vec::new(), via: Vec::new(), down: vec![b], ..Return::default() };
         if let Some(why) = legs(a, &ret).iter().find_map(|l| self.leg_bad(l)) {
             return Err(why);
         }

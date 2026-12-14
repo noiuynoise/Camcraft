@@ -42,7 +42,7 @@ fn law<'a>(ras: &'a Raster, center: &'a Region, links: &'a [Vec<super::lift_link
 }
 
 fn ret(lift: f64, down: Point2) -> Return {
-    Return { lift, high: false, up: Vec::new(), via: Vec::new(), down: vec![down] }
+    Return { lift, high: false, up: Vec::new(), via: Vec::new(), down: vec![down], ..Return::default() }
 }
 
 #[test]

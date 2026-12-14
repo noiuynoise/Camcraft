@@ -14,6 +14,7 @@ use super::lift_split::{Piece, seg_dist};
 use super::lift_swept::{EDGE, Swept};
 use super::raster::Raster;
 use super::route::{ZERO_LEG, clearance, route};
+use crate::machining2d::lead_rise::Rise;
 use crate::machining2d::slots::chord_clears;
 
 /// The XY run of a return's ramp down (mm; `microlift`'s rise times its
@@ -36,7 +37,7 @@ pub(super) const LIFTS: [f64; 5] = [MICROLIFT, 2.0 * MICROLIFT, 3.0 * MICROLIFT,
 pub(super) const GRAZE: f64 = 0.05;
 
 /// A return keeps this far off the entry helix's circle (mm).
-const ORBIT_GAP: f64 = 0.05;
+pub(super) const ORBIT_GAP: f64 = 0.05;
 
 /// A microlift return: the XY polyline it climbs along from where the
 /// last piece ended (that piece's own air tail; empty: straight up), the
@@ -55,6 +56,11 @@ pub(crate) struct Return {
     pub up: Vec<Point2>,
     pub via: Vec<Point2>,
     pub down: Vec<Point2>,
+    /// The vertical arc it leaves the plane on (a lead-out's; `up` is then
+    /// empty), and the one it comes onto it on (a lead-in's; `down` is
+    /// then the arc's end alone).
+    pub off: Option<Rise>,
+    pub on: Option<Rise>,
 }
 
 /// A return's legs: XY ends and their heights over the plane.
@@ -120,17 +126,17 @@ impl LinkLaw<'_> {
     /// May a traverse leg run from `a` to `b`? Inside the center area,
     /// off the orbit, its disc on no wall and on no stock but a graze of
     /// [`GRAZE`] (lifted over the floor: it never cuts).
-    fn leg_ok(&self, a: Point2, b: Point2) -> bool {
+    pub(super) fn leg_ok(&self, a: Point2, b: Point2) -> bool {
         dist(a, b) < ZERO_LEG || (chord_clears(self.center, a, b) && self.off_orbit(a, b) && self.ras.capsule_clear(a, b, self.r - GRAZE))
     }
 
     /// May a descent down the chord plunge onto `t`? Its whole rim reads
     /// no stock (the hop's landing law, `landing`).
-    fn plunge_clear(&self, t: Point2) -> bool {
+    pub(super) fn plunge_clear(&self, t: Point2) -> bool {
         self.ras.stock_clear(t, self.rim + self.ras.h)
     }
 
-    fn off_orbit(&self, a: Point2, b: Point2) -> bool {
+    pub(super) fn off_orbit(&self, a: Point2, b: Point2) -> bool {
         self.orbit.1 <= 1e-6 || seg_dist(self.orbit.0, a, b) > self.orbit.1 + ORBIT_GAP
     }
 
@@ -186,7 +192,7 @@ impl LinkLaw<'_> {
                     }
                     None => Vec::new(),
                 };
-                let mut ret = Return { lift: LIFTS[0], high: false, up: up.clone(), via, down };
+                let mut ret = Return { lift: LIFTS[0], high: false, up: up.clone(), via, down, ..Return::default() };
                 if !self.legal_xy(a, &ret) {
                     continue;
                 }
@@ -219,7 +225,7 @@ impl LinkLaw<'_> {
             if run < RAMP_RUN || !self.ras.stock_clear(p.lead[k], self.r) || !self.swept.covers(p.lead[k], self.r - EDGE) {
                 continue;
             }
-            let ret = Return { lift: LIFTS[0], high: true, up: Vec::new(), via: Vec::new(), down: p.lead[k..].to_vec() };
+            let ret = Return { lift: LIFTS[0], high: true, up: Vec::new(), via: Vec::new(), down: p.lead[k..].to_vec(), ..Return::default() };
             let lg = legs(p.lead[k], &ret);
             let ok = lg.iter().all(|l| self.off_orbit(l.0, l.1))
                 && self.ras.peek(&ret.down, self.rim, self.step) <= self.bite

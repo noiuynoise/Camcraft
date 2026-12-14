@@ -310,6 +310,10 @@ fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketPa
         bld.note(format!("{WHO}: the loops enter by their own bore helix at the lane's start - the Entry setting is not read"));
     }
 
+    if super::pocket_leads::asked(p).is_some() {
+        bld.note(super::pocket_leads::none_taken("bored lanes", planned.layouts.len()));
+    }
+
     let path = bld.finish();
     check_path(&path, center)?;
     // A custom limit is held by the WHOLE path - lanes, links, clean-up,

@@ -161,6 +161,7 @@ impl core::fmt::Display for Warning {
             ),
             Warning::EntryStandIn { at, entries } => f.write_str(&super::entry_advice::stand_in(*at, *entries)),
             Warning::StandInDive { at, dives } => f.write_str(&super::entry_advice::stand_in_dive(*at, *dives)),
+            Warning::LeadStraight { at, arcs, rises } => f.write_str(&super::entry_advice::straight_lead(*at, *arcs, *rises)),
             Warning::CenterCutPlunge { at } => write!(
                 f,
                 "move {at}: a tool that is not centre-cutting plunges into stock that the cuts before it left standing - \

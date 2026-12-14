@@ -380,6 +380,7 @@ impl OpParams {
 }
 
 mod digest;
+mod digest_leads;
 mod mill2d;
 mod mill3d;
 mod multiaxis;

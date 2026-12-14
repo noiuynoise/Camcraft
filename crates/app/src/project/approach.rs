@@ -74,6 +74,19 @@ pub struct ApproachDto {
     /// The pocket's horizontal (G17) arc entry (M11.3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arc_xy: Option<bool>,
+    /// 2D Adaptive's vertical lead-in radius, and its lead-out arc: each
+    /// written only when it differs from the default, so every earlier
+    /// file reads and writes as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc_rise: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc_out: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc_out_radius: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc_out_sweep: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arc_out_rise: Option<f64>,
     /// Pre-drilled entry (#1449): written only when on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub predrilled: Option<bool>,
@@ -200,6 +213,11 @@ pub fn approach_to_dto(a: &Approach) -> Option<ApproachDto> {
         axis_start: flag(a.axis_start, d.axis_start),
         axis_tol: num(a.axis_tol, d.axis_tol),
         arc_xy: flag(a.arc_xy, d.arc_xy),
+        arc_rise: a.arc_rise,
+        arc_out: flag(a.arc_out, d.arc_out),
+        arc_out_radius: num(a.arc_out_radius, d.arc_out_radius),
+        arc_out_sweep: num(a.arc_out_sweep, d.arc_out_sweep),
+        arc_out_rise: a.arc_out_rise,
         predrilled: flag(a.predrilled, d.predrilled),
         predrilled_only: flag(a.predrilled_only, d.predrilled_only),
         control_comp: (a.compensation == Compensation::Control).then_some(true),
@@ -252,6 +270,11 @@ pub fn approach_from_dto(d: Option<&ApproachDto>) -> Approach {
         axis_start: d.axis_start.unwrap_or(a.axis_start),
         axis_tol: d.axis_tol.unwrap_or(a.axis_tol),
         arc_xy: d.arc_xy.unwrap_or(a.arc_xy),
+        arc_rise: d.arc_rise.or(a.arc_rise),
+        arc_out: d.arc_out.unwrap_or(a.arc_out),
+        arc_out_radius: d.arc_out_radius.unwrap_or(a.arc_out_radius),
+        arc_out_sweep: d.arc_out_sweep.unwrap_or(a.arc_out_sweep),
+        arc_out_rise: d.arc_out_rise.or(a.arc_out_rise),
         predrilled: d.predrilled.unwrap_or(a.predrilled),
         predrilled_only: d.predrilled_only.unwrap_or(a.predrilled_only),
         compensation: if d.control_comp == Some(true) {

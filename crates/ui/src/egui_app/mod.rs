@@ -123,6 +123,7 @@ pub(crate) mod machine_axis_chain;
 pub(crate) mod machine_file_editor;
 mod feeds_page;
 mod spindle_row;
+mod adaptive_leads_page;
 pub(crate) mod approach_page;
 mod lead_page;
 mod offset_pick_rows;
