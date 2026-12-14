@@ -41,7 +41,7 @@ pub(super) fn ask(rho: Option<f64>) -> Ask {
 }
 
 /// A region as the dump draws it: pieces, each its loops closed.
-fn geo(reg: &Region) -> Value {
+pub(super) fn geo(reg: &Region) -> Value {
     let close = |pts: &[Point2]| {
         let mut v: Vec<[f64; 2]> = pts.iter().map(|q| [q.x, q.y]).collect();
         if let Some(&f) = v.first() {
@@ -96,6 +96,7 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
     let link_len: f64 = p.links.iter().flat_map(|(_, l)| l.legs.iter().map(|g| g.len())).sum();
     c["keep"] = geo(&p.keep);
     c["unreach"] = geo(&remove.difference(&p.reach).map(|u| u.without_slivers(1e-3)).unwrap_or_default());
+    c["reach"] = geo(&p.reach);
     c["walks"] = json!(walks);
     c["links"] = json!(p.links.iter().map(|(to, l)| json!({"to": to, "kind": match l.kind { LinkKind::Floor => "floor", LinkKind::Over => "over", LinkKind::Helix => "helix", LinkKind::Plunge => "plunge" }, "high": l.kind == LinkKind::Over,
         "legs": l.legs.iter().map(|g| [g.a.x, g.a.y, g.za, g.b.x, g.b.y, g.zb, 0.0]).collect::<Vec<_>>()})).collect::<Vec<_>>());
@@ -110,7 +111,7 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
     c["notes"] = json!(notes);
     c["left"] = json!(p.left.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>());
     let pts: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
-    let rd = super::gate3_tests::steer_reading(&remove, 5.0, &pts, LOAD).unwrap_or_else(|e| json!({"error": e}));
+    let rd = super::gate3_tests::steer_reading(&remove, &p.reach, 5.0, &pts, LOAD).unwrap_or_else(|e| json!({"error": e}));
     c["stats"] = json!({"passes": p.walks.len(), "links": p.links.len(), "worst": p.worst(), "limit": p.limit, "rest_pct": p.rest_pct,
         "cut_len": cut_len, "air_len": air_len, "link_len": link_len, "cell": p.cell,
         "short_passes": short, "links_floor": kinds(LinkKind::Floor), "links_over": kinds(LinkKind::Over),

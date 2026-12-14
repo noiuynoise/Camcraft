@@ -73,15 +73,37 @@ fn rect(lo: Point2, hi: Point2) -> Result<Region, ZoneError> {
 /// [`Map::new`], #6102.)
 pub fn pieces(reg: &Region) -> Result<Vec<Region>, ZoneError> {
     let (outers, holes): (Vec<&Loop>, Vec<&Loop>) = reg.loops().iter().partition(|l| l.area() > 0.0);
-    let mut out = Vec::with_capacity(outers.len());
-    for o in outers {
-        let shell = Region::new(vec![o.clone()])?;
-        let mut loops = vec![o.clone()];
-        loops.extend(holes.iter().filter(|h| h.points().first().is_some_and(|&p| shell.contains(p))).map(|h| (*h).clone()));
-        out.push(Region::new(loops)?);
+    let shells = outers.iter().map(|o| Region::new(vec![(*o).clone()])).collect::<Result<Vec<_>, _>>()?;
+    let mut cut: Vec<Region> = vec![Region::empty(); shells.len()];
+    // A hole goes to the smallest shell that holds all of it, by area: a
+    // vertex of the hole may lie on its shell (T's diamond touches the
+    // stock edge), where a point test cannot tell. It is taken out by a
+    // boolean: `Region::new` would read such a hole as a second shell.
+    for h in holes {
+        let fill = Region::new(vec![Loop::new(h.points().iter().rev().copied().collect())?])?;
+        let mut best: Option<(usize, f64)> = None;
+        for (i, s) in shells.iter().enumerate() {
+            let a = s.area();
+            if best.is_some_and(|b| b.1 <= a) {
+                continue;
+            }
+            if fill.difference(s)?.area().abs() < HOLE_OUT * fill.area().abs().max(1.0) {
+                best = Some((i, a));
+            }
+        }
+        if let Some(c) = best.and_then(|(i, _)| cut.get_mut(i)) {
+            *c = c.union(&fill)?;
+        }
+    }
+    let mut out = Vec::with_capacity(shells.len());
+    for (s, c) in shells.iter().zip(&cut) {
+        out.push(if c.is_empty() { s.clone() } else { s.difference(c)? });
     }
     Ok(out)
 }
+
+/// A hole is in a shell when less than this share of it lies outside.
+const HOLE_OUT: f64 = 1e-6;
 
 impl Map {
     /// The map of `area` picked on `stock` for the tool of `ask`.

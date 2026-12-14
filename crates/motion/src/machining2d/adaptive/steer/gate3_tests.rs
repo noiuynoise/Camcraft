@@ -23,14 +23,16 @@ fn len(a: Point2, b: Point2) -> f64 {
     (b.x - a.x).hypot(b.y - a.y)
 }
 
-/// What the replay of `walks` on the stock `remove` reads, in the steer
-/// overlap: the worst, the shares of the cut length (a read over the bite)
-/// under half and at or over 0.9 of `target`, the stock left (%) and its
-/// islands, and the smallest turn radius of a walk.
-pub(super) fn steer_reading(remove: &Region, r: f64, walks: &[Vec<Point2>], target: f64) -> Result<Value, String> {
+/// What the replay of `walks` reads, in the steer overlap: on a grid of
+/// `read_on` (the planner's reach, so its cells lie where the planner's lay)
+/// the worst and the shares of the cut length (a read over the bite) under
+/// half and at or over 0.9 of `target`; on a grid of the stock `remove` the
+/// stock left (%) and its islands; and the smallest turn radius of a walk.
+pub(super) fn steer_reading(remove: &Region, read_on: &Region, r: f64, walks: &[Vec<Point2>], target: f64) -> Result<Value, String> {
     let mut grid = Grid::new(remove, cell_for(0.02, 2.0 * r))?;
+    let mut on = Grid::new(read_on, cell_for(0.02, 2.0 * r))?;
     let all = grid.standing().max(1);
-    let cutter = Cutter::new(r, grid.h);
+    let cutter = Cutter::new(r, on.h);
     let (mut worst, mut cut, mut half, mut high) = (0.0f64, 0.0, 0.0, 0.0);
     let mut min_r = f64::INFINITY;
     for w in walks {
@@ -46,7 +48,7 @@ pub(super) fn steer_reading(remove: &Region, r: f64, walks: &[Vec<Point2>], targ
             let mut prev = a;
             for k in 1..=n {
                 let q = Point2::new(a.x + l * k as f64 / n as f64 * u.x, a.y + l * k as f64 / n as f64 * u.y);
-                let o = cutter.overlap(&grid, q, u);
+                let o = cutter.overlap(&on, q, u);
                 worst = worst.max(o);
                 if o > BITE_LOAD {
                     let d = l / n as f64;
@@ -59,6 +61,7 @@ pub(super) fn steer_reading(remove: &Region, r: f64, walks: &[Vec<Point2>], targ
                     }
                 }
                 grid.cut(prev, q, r);
+                on.cut(prev, q, r);
                 prev = q;
             }
         }
@@ -130,18 +133,28 @@ pub(super) fn raster_worst(remove: &Region, r: f64, walks: &[Vec<Point2>]) -> Re
     Ok(worst)
 }
 
-fn region_of(v: &Value) -> Option<Region> {
-    let mut loops = Vec::new();
+/// The region of a dump's pieces: each the first loop less the others, by
+/// a boolean (a hole may touch its shell, which `Region::new` would read as
+/// a second shell).
+pub(super) fn region_of(v: &Value) -> Option<Region> {
+    let mut out = Region::empty();
     for piece in v.as_array()? {
+        let mut loops = Vec::new();
         for l in piece.as_array()? {
             let mut pts: Vec<Point2> = l.as_array()?.iter().filter_map(|p| Some(Point2::new(p.get(0)?.as_f64()?, p.get(1)?.as_f64()?))).collect();
             if pts.len() > 1 && pts.first() == pts.last() {
                 pts.pop();
             }
-            loops.push(Loop::new(pts).ok()?);
+            loops.push(Region::new(vec![Loop::new(pts).ok()?]).ok()?);
         }
+        let mut it = loops.into_iter();
+        let mut p = it.next()?;
+        for h in it {
+            p = p.difference(&h).ok()?;
+        }
+        out = out.union(&p).ok()?;
     }
-    Region::new(loops).ok()
+    Some(out)
 }
 
 fn walks_of(c: &Value) -> Vec<Vec<Point2>> {
@@ -174,7 +187,10 @@ fn reread_dumped_plans() {
             let Some(remove) = region_of(&c["remove"]) else { panic!("{id}: remove region") };
             let walks = walks_of(&c);
             let target = c["load"].as_f64().filter(|l| *l < 0.3).unwrap_or(LOAD);
-            let mut v = match steer_reading(&remove, r, &walks, target) {
+            // The load on the planner's own reach where the dump has it
+            // (a steered plan), else on the remove (the old planner).
+            let reach = c.get("reach").and_then(region_of).unwrap_or_else(|| remove.clone());
+            let mut v = match steer_reading(&remove, &reach, r, &walks, target) {
                 Ok(v) => v,
                 Err(e) => json!({"error": e}),
             };
@@ -193,4 +209,29 @@ fn reread_dumped_plans() {
             panic!("write {o}");
         }
     }
+}
+
+/// T's remove (4100 mm2: the 4900 mm2 square less the 800 mm2 diamond,
+/// which touches the stock edge at (35, 0)) comes back whole from the dump's
+/// JSON, the diamond a hole; and the steered plan replayed on it leaves
+/// under 0.1 % and no island.
+#[test]
+fn t_round_trips_with_its_hole_and_is_cleared() {
+    use super::plan::{Caps, plan};
+    use super::plan_tests::{ask, geo, shapes};
+    let Some((_, _, area, stock)) = shapes().into_iter().find(|s| s.0 == "T") else { panic!("no T") };
+    let Ok(remove) = stock.intersect(&area) else { panic!("remove") };
+    let Some(back) = region_of(&geo(&remove)) else { panic!("round trip") };
+    assert!((remove.area() - 4100.0).abs() < 1e-6, "remove {}", remove.area());
+    assert!((back.area() - 4100.0).abs() < 1e-6, "round trip {} ({} loops)", back.area(), back.loops().len());
+    let p = match plan(&area, &stock, &ask(None), LOAD, true, Caps { secs: 120.0, ..Caps::default() }) {
+        Ok(p) => p,
+        Err(e) => panic!("refused: {e}"),
+    };
+    let walks: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
+    let Some(reach) = region_of(&geo(&p.reach)) else { panic!("reach round trip") };
+    let v = steer_reading(&back, &reach, 5.0, &walks, LOAD).unwrap_or_else(|e| panic!("{e}"));
+    println!("T r0 re-read: {v}");
+    assert!(v["left_pct"].as_f64().is_some_and(|l| l < 0.1), "{v}");
+    assert_eq!(v["islands"].as_u64(), Some(0), "{v}");
 }

@@ -123,17 +123,19 @@ fn oracle(s: &State) -> f64 {
     load_at_rim(ras.engage(s.c, s.u, rim), d, rim)
 }
 
-/// The overlap read on the grid is never under the exact answer by more than
-/// a third of the margin between the full step (14.64 % of D) and the limit
-/// (15.38 %), at every place of the cells, for the cells the planner takes
-/// (D / 500 and finer); over it by at most half the margin (a safe reading,
-/// the most in a tight bore). Slivers thinner than a few cells, and a film
-/// square across the way, are printed and not held: a film thinner than a
-/// cell may stand unseen, or read as a whole cell.
+/// The overlap read on the grid's safe layer is never under the exact
+/// answer, at every place of the cells, for every cell, on every state:
+/// slivers and films square across the way included (a film thinner than a
+/// cell is read as the cell). Over it (the safe side) by at most three
+/// quarters of the margin between the full step (14.64 % of D) and the
+/// limit (15.38 %) for the cells the planner takes (D / 500 and finer), the
+/// most in a tight bore (+0.52 % of D at 0.02 mm); slivers and films are
+/// printed and not held on that side.
 #[test]
 fn the_overlap_reads_the_exact_width() {
     let cells = [0.08, 0.04, 0.025, 0.02, 0.01];
     let mut worst = [(0.0f64, 0.0f64); 5];
+    let mut under = 0.0f64;
     for s in states() {
         let want = exact(&s);
         if let Some(by_hand) = s.hand {
@@ -144,6 +146,7 @@ fn the_overlap_reads_the_exact_width() {
             let e: Vec<f64> = (0..16).map(|i| read(&s, h, p(h * f64::from(i % 4) / 4.0 + 0.1 * h, h * f64::from(i / 4) / 4.0 + 0.1 * h)) - want).collect();
             let (lo, hi) = e.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |m, &v| (m.0.min(v), m.1.max(v)));
             row += &format!(" {h}: {:+.2}..{:+.2}", 100.0 * lo, 100.0 * hi);
+            under = under.min(lo);
             if !s.name.starts_with("sliver") || s.name.contains("0.3") && !s.name.contains("across") {
                 worst[k] = (worst[k].0.min(lo), worst[k].1.max(hi));
             }
@@ -152,7 +155,8 @@ fn the_overlap_reads_the_exact_width() {
     }
     println!("worst (slivers under 0.3 and across aside), % of D, cells {cells:?}: {:?}", worst.map(|w| ((1e4 * w.0).round() / 100.0, (1e4 * w.1).round() / 100.0)));
     let margin = 0.05 * crate::load::DEFAULT_OPTIMAL_LOAD;
-    assert!(worst[3..].iter().all(|w| w.0 > -margin / 3.0 && w.1 < margin / 2.0), "{worst:?}");
+    assert!(under >= -1e-12, "read under the exact answer by {under}");
+    assert!(worst[3..].iter().all(|w| w.1 < 0.75 * margin), "{worst:?}");
 }
 
 /// A cut is taken back exactly.

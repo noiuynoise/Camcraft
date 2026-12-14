@@ -385,6 +385,11 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         links.len(), kind(LinkKind::Floor), kind(LinkKind::Over), kind(LinkKind::Helix), kind(LinkKind::Plunge)
     ));
     notes.push(format!("rest is of the stock the tool can reach, read on the {cell:.3} mm grid"));
+    notes.push(format!(
+        "the load is read on cells where any stock may stand: {:.2} mm2 of them stand at the end, of which {:.2} mm2 hold no uncut cell centre (films under a cell)",
+        grid.standing_safe() as f64 * cell * cell,
+        grid.standing_safe().saturating_sub(grid.standing()) as f64 * cell * cell
+    ));
     let mut closed_pct = 0.0;
     if let Ok(remove) = stock.intersect(area) {
         let all = remove.area();
