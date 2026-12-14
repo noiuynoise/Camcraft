@@ -1297,6 +1297,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             {
                 return Err(GenError::Invalid(why));
             }
+            // Steered: refused by name until its planner arm exists.
+            if *method == machining2d::AdaptiveMethod::Steered {
+                return Err(GenError::Invalid("Steered method not wired yet".into()));
+            }
             if *method == machining2d::AdaptiveMethod::Trochoidal && !corner_relief.is_off() {
                 return Err(GenError::Invalid(
                     "corner relief is not supported with the Trochoidal adaptive method".into(),
@@ -1468,6 +1472,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     (None, machining2d::AdaptiveMethod::Trochoidal, None) => {
                         machining2d::adaptive_op_trochoidal(&region, pp, troch, &side, air_stock.as_ref())
                     }
+                    // Refused above; kept total, never a Spiral fallback.
+                    (None, machining2d::AdaptiveMethod::Steered, _) => Err(GenError::Invalid("Steered method not wired yet".into())),
                 }
             };
             let (mut path, mut air) = adaptive(&pp)?;

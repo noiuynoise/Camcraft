@@ -146,6 +146,8 @@ impl Fixture {
         match self.method {
             AdaptiveMethod::Spiral => self.load,
             AdaptiveMethod::Trochoidal => 0.5 * (1.0 - DEFAULT_MAX_ENGAGEMENT.to_radians().cos()),
+            // Not generated yet (refused at generate); no case uses it.
+            AdaptiveMethod::Steered => self.load,
         }
     }
 
