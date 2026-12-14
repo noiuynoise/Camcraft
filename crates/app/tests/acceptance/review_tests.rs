@@ -117,7 +117,7 @@ fn a_reversed_lap_a_dive_by_rapid_and_a_slanted_rapid_are_read_right() {
     (s[DOWN].rapid, s[DOWN].role) = (true, None);
     says(&fixture(), &s, Check::DescentInAir, "rapid move 1 goes down to the height of the cut");
     let mut s = good();
-    s[0].to = (0.0, 0.0, 25.0);
+    s[0].to = (0.0, 0.0, 12.0);
     s.insert(1, Step { to: (18.0, -23.0, 9.9), ..s[0] });
     passes(&fixture(), &s, &[Check::PartClear]);
     s[1].to.2 = 2.0;
