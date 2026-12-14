@@ -7,10 +7,12 @@
 use super::cut::{self, CutLog, Use};
 use super::fixture::Fixture;
 use super::geom::{P2, edges, seg_seg};
+use super::lead_law;
+use super::leads::{self, Want};
 use super::run::{Made, NcMove};
 use super::shape;
 use super::stock::{CELL, Z_EPS};
-use camcraft_app::cl::Toolpath;
+use camcraft_app::cl::{MoveRole, Toolpath};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Check {
@@ -22,15 +24,17 @@ pub enum Check {
     Strategy,
     /// Sustained engagement at or under the target and its margin.
     Load,
-    /// Every descent lands in air where the area is open to it.
+    /// The Z part (a descent, a landing, a lift) meets no stock, but for
+    /// the one way into a closed pocket's level (DD1, A6).
     DescentInAir,
-    /// No stock under a link, a lead or a rapid.
+    /// No stock under a link or a rapid, and no cut that is called a lead.
     LinkClear,
-    /// A tangent arc onto each walk that owes one.
+    /// A tangent arc onto each walk that owes one, engaged from nothing up
+    /// to the target at most (DD2), and the upright arc before it (DD6).
     LeadIn,
-    /// A tangent arc off each walk.
+    /// The same off each walk, read backwards (DD4).
     LeadOut,
-    /// No turn tighter than the setting.
+    /// No pass turns tighter than the setting; a lead has its own radius.
     MinRadius,
     /// Cuts at the cut feed, links at the link feed.
     Feeds,
@@ -64,7 +68,7 @@ pub enum Verdict {
 /// What a stretch may read over the target load: the planner's own margin
 /// (`machining2d::PLAN_TOL`, 5% of the target) and one grid cell of rim.
 pub fn load_limit(f: &Fixture) -> f64 {
-    f.load * 1.05 + CELL / f.tool_d
+    f.target() * 1.05 + CELL / f.tool_d
 }
 
 /// "Sustained" (mm): a quarter of the diameter. A shorter stretch is the
@@ -76,7 +80,12 @@ pub fn sustained(f: &Fixture) -> f64 {
 /// The overload no cut may read however short: the planner's own cap, 2.0
 /// times the target (`OVERLOAD_CAP`, decision D5), and the cell.
 fn peak_limit(f: &Fixture) -> f64 {
-    2.0 * f.load + CELL / f.tool_d
+    2.0 * f.target() + CELL / f.tool_d
+}
+
+fn want(f: &Fixture, onto: bool) -> Want {
+    let (radius, rise) = if onto { (f.asks.lead_in, f.asks.rise_in) } else { (f.asks.lead_out, f.asks.rise_out) };
+    Want { radius, straight: lead_law::straight(radius, f.asks.min_radius), rise, limit: load_limit(f), none: CELL / f.tool_d, widest: f.tool_d }
 }
 
 /// The D3 floor (mm^2) for `reachable` mm^2: 1 mm^2 or 0.1%, the larger.
@@ -93,6 +102,13 @@ pub fn judge(f: &Fixture, m: &Made) -> Vec<(Check, Verdict)> {
     let path = &m.path;
     let uses = cut::uses(path);
     let log = cut::run(f, path, load_limit(f));
+    let [on, off] = [true, false].map(|onto| leads::read(path, &uses, &log, onto, &want(f, onto)));
+    // An arc is let off the least turn only where a lead radius is asked,
+    // and then only the one arc at a walk's end that is that lead.
+    let mut leads = Vec::new();
+    for (r, asked) in [(&on, f.asks.lead_in), (&off, f.asks.lead_out)] {
+        leads.extend(r.flat.iter().filter(|_| asked.is_some()).copied());
+    }
     CHECKS
         .iter()
         .map(|&c| {
@@ -101,12 +117,12 @@ pub fn judge(f: &Fixture, m: &Made) -> Vec<(Check, Verdict)> {
                 Check::AreaLeft => area_left(f, &log),
                 Check::Strategy => strategy(m),
                 Check::Load => load(f, &log),
-                Check::DescentInAir => descents(f, &log, &uses),
-                Check::LinkClear => links(path, &log, &uses),
-                Check::LeadIn => leads(f, path, &log, &uses, true),
-                Check::LeadOut => leads(f, path, &log, &uses, false),
-                Check::MinRadius => min_radius(f, path, &uses),
-                Check::Feeds => feeds(f, path, &uses),
+                Check::DescentInAir => descents(&log, &uses),
+                Check::LinkClear => links(path, &log, &uses, &[&on.arcs[..], &off.arcs[..]].concat()),
+                Check::LeadIn => lead_law::judge(&on, &want(f, true), &m.named, true),
+                Check::LeadOut => lead_law::judge(&off, &want(f, false), &m.named, false),
+                Check::MinRadius => min_radius(f, path, &uses, &leads),
+                Check::Feeds => feeds(f, path, &uses, &[&on.upright[..], &off.upright[..]].concat()),
                 Check::Post => post(m),
             };
             (c, v)
@@ -184,7 +200,7 @@ fn strategy(m: &Made) -> Verdict {
 fn load(f: &Fixture, log: &CutLog) -> Verdict {
     let (limit, cap) = (load_limit(f), peak_limit(f));
     let long: Vec<_> = log.over.iter().filter(|o| o.length > sustained(f)).collect();
-    let head = format!("target {:.1}% D, peak {:.1}%, {:.0} mm in cut", 100.0 * f.load, 100.0 * log.peak, log.cut_length);
+    let head = format!("target {:.1}% D, peak {:.1}%, {:.0} mm in cut", 100.0 * f.target(), 100.0 * log.peak, log.cut_length);
     if log.cut_length <= 0.0 {
         return Verdict::NotJudged("nothing cuts".into());
     }
@@ -205,40 +221,34 @@ fn load(f: &Fixture, log: &CutLog) -> Verdict {
     }
 }
 
-fn descents(f: &Fixture, log: &CutLog, uses: &[Use]) -> Verdict {
-    let bad: Vec<_> = log.descents.iter().filter(|b| f.air_owed(b.p)).collect();
-    let n = uses.iter().filter(|u| **u == Use::Descent).count();
+fn descents(log: &CutLog, uses: &[Use]) -> Verdict {
+    let bad: Vec<_> = log.descents.iter().filter(|b| !log.entries.contains(&b.at)).collect();
+    let n = uses.iter().filter(|u| matches!(u, Use::Descent | Use::Lift)).count();
     match bad.first() {
-        Some(b) => Verdict::Fail(format!("{} of {n} descent moves go down into stock; move {} meets {:.2} mm of it, {:.2} mm in from the rim, at {}", bad.len(), b.at, b.over, b.into, place(b.p))),
-        None if n == 0 => Verdict::NotJudged("no descent on this path".into()),
-        None => Verdict::Pass(format!("{n} descent moves, {} in a closed pocket's stock", log.descents.len())),
+        Some(b) => Verdict::Fail(format!("{} of {n} descent and lift moves meet stock; move {} meets {:.2} mm of it, {:.2} mm in from the rim, at {}", bad.len(), b.at, b.over, b.into, place(b.p))),
+        None if n == 0 => Verdict::NotJudged("no Z part on this path".into()),
+        None => Verdict::Pass(format!("{n} descent and lift moves, {} the way into a closed pocket", log.entries.len())),
     }
 }
 
-fn links(path: &Toolpath, log: &CutLog, uses: &[Use]) -> Verdict {
+fn links(path: &Toolpath, log: &CutLog, uses: &[Use], arcs: &[usize]) -> Verdict {
     if path.roles.is_empty() {
         return Verdict::NotJudged("the path states no roles: a link cannot be told from a cut".into());
     }
-    let n = |u: Use| uses.iter().filter(|x| **x == u).count();
+    let called = path.roles.iter().filter(|s| s.role == MoveRole::Lead).flat_map(|s| s.first..=s.last);
+    let lie = |&i: &usize| uses[i] == Use::Cut && !arcs.contains(&i) && log.loads[i].iter().any(|&l| l > 0.01);
+    if let Some(i) = called.clone().find(lie) {
+        return Verdict::Fail(format!("{} cuts are called leads, the first: move {i}", called.filter(lie).count()));
+    }
+    let n = uses.iter().filter(|u| **u == Use::Link).count();
     match log.links.iter().max_by(|a, b| a.into.total_cmp(&b.into)) {
-        Some(b) => Verdict::Fail(format!("{} links, leads or rapids meet stock; the worst {:.2} mm in from the rim and {:.2} mm tall, move {} ({:?}) at {}", log.links.len(), b.into, b.over, b.at, uses[b.at], place(b.p))),
-        None => Verdict::Pass(format!("{} link and {} lead moves; a film reaches {:.3} mm into one at most", n(Use::Link), n(Use::Lead), log.skim)),
+        Some(b) => Verdict::Fail(format!("{} links or rapids meet stock; the worst {:.2} mm in from the rim and {:.2} mm tall, move {} ({:?}) at {}", log.links.len(), b.into, b.over, b.at, uses[b.at], place(b.p))),
+        None => Verdict::Pass(format!("{n} link moves; a film reaches {:.3} mm into one at most", log.skim)),
     }
 }
 
-fn leads(f: &Fixture, path: &Toolpath, log: &CutLog, uses: &[Use], onto: bool) -> Verdict {
-    let radius = if onto { f.asks.lead_in } else { f.asks.lead_out };
-    let (bad, owed) = shape::bad_leads(path, uses, &log.descents, onto, radius);
-    let all = shape::walks(uses).len();
-    match bad.first() {
-        Some((i, why)) => Verdict::Fail(format!("{} of {owed} owed arcs missing or wrong ({all} walks); move {i}: {why}", bad.len())),
-        None if all == 0 => Verdict::NotJudged("no walk".into()),
-        None => Verdict::Pass(format!("{owed} arcs owed by {all} walks")),
-    }
-}
-
-fn min_radius(f: &Fixture, path: &Toolpath, uses: &[Use]) -> Verdict {
-    let Some((r, i)) = shape::tightest(path, uses) else { return Verdict::NotJudged("nothing turns".into()) };
+fn min_radius(f: &Fixture, path: &Toolpath, uses: &[Use], leads: &[usize]) -> Verdict {
+    let Some((r, i)) = shape::tightest(path, uses, leads) else { return Verdict::NotJudged("nothing turns".into()) };
     let said = format!("the tightest turn has radius {r:.3} mm, move {i}");
     match f.asks.min_radius {
         None => Verdict::NotJudged(format!("no radius asked; {said}")),
@@ -248,12 +258,16 @@ fn min_radius(f: &Fixture, path: &Toolpath, uses: &[Use]) -> Verdict {
     }
 }
 
-fn feeds(f: &Fixture, path: &Toolpath, uses: &[Use]) -> Verdict {
+fn feeds(f: &Fixture, path: &Toolpath, uses: &[Use], upright: &[usize]) -> Verdict {
     let wrong = |u: Use, want: f64| {
         path.moves.iter().zip(uses).enumerate().filter(|(_, (_, x))| **x == u).find(|(_, (m, _))| m.feed.is_none_or(|v| (v - want).abs() > 0.5)).map(|(i, (m, _))| (i, m.feed))
     };
     if let Some((i, v)) = wrong(Use::Cut, f.feed) {
         return Verdict::Fail(format!("cut move {i} at {v:?} mm/min, {:.0} asked", f.feed));
+    }
+    // The upright arc runs at the cut feed (DD6).
+    if let Some(&i) = upright.iter().find(|&&i| path.moves[i].feed.is_none_or(|v| (v - f.feed).abs() > 0.5)) {
+        return Verdict::Fail(format!("upright arc move {i} at {:?} mm/min, {:.0} asked", path.moves[i].feed, f.feed));
     }
     let links = uses.iter().filter(|u| **u == Use::Link).count();
     let Some(want) = f.asks.link_feed else { return Verdict::NotJudged(format!("no link feed asked; {links} feed links, cuts at {:.0}", f.feed)) };

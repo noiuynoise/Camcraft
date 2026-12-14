@@ -1,12 +1,13 @@
-//! The acceptance fixtures ACC-1 to ACC-5 of the 2D Adaptive plan (A10):
+//! The acceptance fixtures ACC-1 to ACC-6 of the 2D Adaptive plan (A10):
 //! plain data, no product type but the entry. A fixture says what the user
 //! has (a part, a setup stock), what he picks (loops with a machining side,
 //! at will a stock contour) and what he asks; `lower` turns it into an
 //! operation, `check` judges the result against the fixture alone.
 //! Provenance: our own synthetic geometry; no user part, no vendor material.
 
-use super::geom::{P2, arc, area, circle, inside, offset_convex, prism, rect, stepped};
+use super::geom::{P2, arc, area, circle, edges, inside, offset_convex, pedestal, pocketed, prism, pt_seg, rect, stepped};
 use camcraft_app::geometry::Mesh;
+use camcraft_app::machining2d::{AdaptiveMethod, DEFAULT_MAX_ENGAGEMENT};
 
 /// The side of a picked loop that is machined.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +40,10 @@ pub struct Asks {
     pub lead_in: Option<f64>,
     /// A tangent arc off each walk, its radius (mm).
     pub lead_out: Option<f64>,
+    /// The radius of the upright arc that ends the Z part before a walk,
+    /// and starts the one after it (mm, DD6).
+    pub rise_in: Option<f64>,
+    pub rise_out: Option<f64>,
     /// The tightest radius the cutter centre may turn (mm).
     pub min_radius: Option<f64>,
     /// The feed of the moves that cut nothing (mm/min).
@@ -57,6 +62,15 @@ pub struct Part {
     pub base: Option<Vec<P2>>,
 }
 
+/// The stock an earlier operation left (ACC-6, decision DD5).
+#[derive(Clone, Copy, Debug)]
+pub struct Rough {
+    /// The skin over the whole floor (mm).
+    pub skin: f64,
+    /// What stands on the pocket's wall, full height (mm).
+    pub side: f64,
+}
+
 #[derive(Clone, Debug)]
 pub struct Fixture {
     pub id: &'static str,
@@ -65,6 +79,9 @@ pub struct Fixture {
     /// The setup stock box in XY, (lower, upper) corner.
     pub stock: (P2, P2),
     pub picks: Vec<LoopPick>,
+    /// What an earlier operation left, where the stock is no plain box.
+    pub rough: Option<Rough>,
+    pub method: AdaptiveMethod,
     /// The stock contour the user selects (DA: trusted as the stock).
     pub contour: Option<Vec<P2>>,
     pub tool_d: f64,
@@ -87,6 +104,8 @@ impl Fixture {
             part: Part { wall, hole: None, shelf: None, base: None },
             stock: ((-half, -half), (half, half)),
             picks: vec![LoopPick { at: Loop::Outline, side: MachiningSide::Outside }],
+            rough: None,
+            method: AdaptiveMethod::Spiral,
             contour: None,
             tool_d: 10.0,
             top: 10.0,
@@ -110,9 +129,44 @@ impl Fixture {
         0.5 * self.tool_d
     }
 
+    /// The most a cut may engage, ae/D: the Spiral's load, or the
+    /// Trochoidal method's own Max engagement (half its versine).
+    pub fn target(&self) -> f64 {
+        match self.method {
+            AdaptiveMethod::Spiral => self.load,
+            AdaptiveMethod::Trochoidal => 0.5 * (1.0 - DEFAULT_MAX_ENGAGEMENT.to_radians().cos()),
+        }
+    }
+
+    /// The stock's top at `p` before the operation.
+    pub fn top_at(&self, p: P2) -> f64 {
+        match self.rough {
+            Some(r) if r.side > 0.0 && self.part.hole.as_deref().is_some_and(|h| edges(h).any(|(a, b)| pt_seg(p, a, b) < r.side)) => self.top,
+            Some(r) => self.bottom + r.skin,
+            None => self.top,
+        }
+    }
+
+    /// Where the operation starts down from: the tallest stock it cuts.
+    pub fn op_top(&self) -> f64 {
+        self.rough.filter(|r| r.side <= 0.0).map_or(self.top, |r| self.bottom + r.skin)
+    }
+
+    /// The stock an earlier operation left, as a solid.
+    pub fn rough_mesh(&self) -> Option<Mesh> {
+        let (r, base) = (self.rough?, self.part.base.as_deref()?);
+        let floor = self.bottom + r.skin;
+        Some(match &self.part.hole {
+            Some(h) => pocketed(base, &offset_convex(h, -r.side), 0.0, floor, self.top),
+            None => pedestal(base, &self.part.wall, 0.0, floor, self.top),
+        })
+    }
+
     /// The part's solid. Its top is the stock's top, its bottom the stock's.
     pub fn mesh(&self) -> Mesh {
         match (&self.part.base, &self.part.shelf) {
+            (Some(base), _) if self.part.hole.is_some() => pocketed(base, self.part.hole.as_deref().unwrap_or(&[]), 0.0, self.bottom, self.top),
+            (Some(base), Some(shelf)) if shelf == base => pedestal(base, &self.part.wall, 0.0, self.bottom, self.top),
             (Some(base), Some(shelf)) => stepped(base, &self.part.wall, shelf, 0.0, self.bottom, self.top),
             _ => prism(&self.part.wall, self.part.hole.as_deref(), self.bottom, self.top),
         }
@@ -215,6 +269,32 @@ pub fn acc5() -> Fixture {
     f
 }
 
+/// ACC-6 (DD5), floor finishing: the boss of ACC-2 on a plate, its walls at
+/// size, one level of a 0.2 mm skin over the floor, which runs out to the
+/// stock's edge all round.
+pub fn acc6() -> Fixture {
+    let floor = rect(-44.0, -44.0, 44.0, 44.0);
+    let mut f = Fixture::new("ACC-6", "floor finishing round a boss, 0.2 mm skin, open all round", heptagon(), 44.0);
+    (f.part.shelf, f.part.base) = (Some(floor.clone()), Some(floor));
+    f.picks = vec![LoopPick { at: Loop::Shelf, side: MachiningSide::Inside }];
+    f.rough = Some(Rough { skin: 0.2, side: 0.0 });
+    (f.top, f.bottom, f.stepdown) = (15.0, 5.0, 10.0);
+    f
+}
+
+/// ACC-6 (DD5), closed: the floor of a pocket with round corners, a 0.2 mm
+/// skin on it and 0.3 mm left on its wall.
+pub fn acc6c() -> Fixture {
+    let (x, y, r) = (30.0, 20.0, 8.0);
+    let pocket: Vec<P2> = [(x - r, y - r, 0.0), (r - x, y - r, 90.0), (r - x, r - y, 180.0), (x - r, r - y, 270.0)].into_iter().flat_map(|(cx, cy, a)| arc((cx, cy), r, a, a + 90.0, 12)).collect();
+    let mut f = Fixture { part: Part { wall: rect(-40.0, -30.0, 40.0, 30.0), hole: Some(pocket), shelf: None, base: None }, ..acc6() };
+    (f.id, f.what) = ("ACC-6c", "floor finishing in a pocket, 0.2 mm skin, 0.3 mm on the wall");
+    (f.part.shelf, f.part.base) = (f.part.hole.clone(), Some(f.part.wall.clone()));
+    f.stock = ((-40.0, -30.0), (40.0, 30.0));
+    f.rough = Some(Rough { skin: 0.2, side: 0.3 });
+    f
+}
+
 pub fn all() -> Vec<Fixture> {
-    vec![acc1(), acc2(), acc3(), acc3b2(), acc3b3(), acc4(), acc5()]
+    vec![acc1(), acc2(), acc3(), acc3b2(), acc3b3(), acc4(), acc5(), acc6(), acc6c()]
 }

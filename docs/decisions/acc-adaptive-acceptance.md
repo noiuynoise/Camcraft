@@ -2,7 +2,7 @@
 
 **Decided:** `crates/app/tests/adaptive_acceptance.rs` with the support
 directory `tests/acceptance/` judges the whole rework on the fixtures ACC-1
-to ACC-5. A fixture is plain data; `lower` makes it a real operation; the real
+to ACC-6. A fixture is plain data; `lower` makes it a real operation; the real
 Generate command and post gate run; one checker judges the path. One pin for
 each fixture and theme, ignored with `ACC: <phase>` until that phase.
 
@@ -19,14 +19,27 @@ each fixture and theme, ignored with `ACC: <phase>` until that phase.
 - **Links, leads and rapids** may skim a film of 0.05 mm. The verifier's V1
   gives 0.02 mm of depth but 0.01 mm sideways: what it convicts beyond this
   fails the pin of the post, not this one.
-- **A lead is judged as strictly as a link.** Plan 3.5 lets a lead-in arc bite
-  up to the load at its landing point; A10 and law V1 allow a lead no stock.
-  The stricter reading holds until the plan settles it.
 - **A helix** is read in steps of 0.005 mm of fall, so that the reading
   leaves no stair of its own.
 - **A pin never passes on the Offset rings fallback,** whatever its theme.
-- **Leads.** An arc is owed at every walk's start but after a descent that
-  met stock (A6), and at every walk's end, a floor link included (DB).
+- **A lead is two parts, read by shape** (the user's decisions DD to DF). What
+  a move is called proves nothing: a level feed that cuts is a cut.
+  - The Z part (descent, landing, lift) meets no stock. The one exception is
+    the first way into a level of a closed pocket (A6), which owes no arc.
+  - The flat arc is tangent to the pass (5 deg). The engagement starts under
+    1% of D and stays under the load limit at every point of the arc.
+  - The upright arc, where asked, is read on its short lines within 0.012 mm
+    (chord tolerance and posted lattice), in the plane of the flat arc's
+    start. Over it the tool comes straight down.
+  - A walk is parted at links, Z parts and corners over 30 deg in the air, so
+    a link that is called a cut waives no arc.
+- **A straight lead must be named, and stay rare.** The count by shape must be
+  the warning's count, each place within 0.1 mm of its lead, and at most 10%
+  of the leads of one kind are straight. The survey behind DE fitted 98% of
+  1449 flat lead-ins; 10% is five times its misfits.
+- **Arcs not asked for are not judged.** The table still prints the count.
+- **Each method has its own target:** Spiral the load, Trochoidal its Max
+  engagement (90 deg, half of D). The margins are the same.
 - **No roles, no verdict.** A check that needs roles says "not judged" on an
   untagged path, and a pin does not pass on it.
 - **The least turn** is read by the circle through points 0.25 mm before and

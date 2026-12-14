@@ -53,7 +53,7 @@ impl Stock {
         let n = |a: f64, b: f64| ((b - a + 2.0 * m) / CELL).ceil() as usize;
         let mut s = Stock { x0: lo.0 - m, y0: lo.1 - m, nx: n(lo.0, hi.0), ny: n(lo.1, hi.1), top: Vec::new(), wall: Vec::new() };
         s.wall = (0..s.nx * s.ny).map(|i| f.in_wall(s.center(i))).collect();
-        s.top = (0..s.nx * s.ny).map(|i| if !s.wall[i] && inside(&outline, s.center(i)) { f.top } else { f64::NEG_INFINITY }).collect();
+        s.top = (0..s.nx * s.ny).map(|i| if !s.wall[i] && inside(&outline, s.center(i)) { f.top_at(s.center(i)) } else { f64::NEG_INFINITY }).collect();
         s
     }
 

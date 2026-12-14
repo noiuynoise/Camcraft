@@ -27,14 +27,18 @@ pub const FILM: f64 = 0.05;
 const STEP: f64 = 0.25;
 const FALL: f64 = 0.005;
 
-/// What a move is for, read off its role; an untagged feed by its shape.
+/// What a move does, by its shape. The one thing taken from its role is
+/// that a level feed is a link; a link that cuts is then a fault, and a
+/// cut that is called a lead or nothing at all is still a cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Use {
+    /// A level feed, its leads included.
     Cut,
-    Lead,
-    /// A feed link, on the floor or away.
+    /// A level feed link, on the floor or lifted.
     Link,
+    /// A feed that goes down, or up, whatever it is called: the Z part.
     Descent,
+    Lift,
     Rapid,
 }
 
@@ -48,14 +52,10 @@ pub fn uses(path: &Toolpath) -> Vec<Use> {
         .zip(roles)
         .map(|(m, role)| match role {
             _ if m.kind == MoveKind::Rapid => Use::Rapid,
-            Some(MoveRole::Lead) => Use::Lead,
+            _ if m.to.z < m.from.z - 1e-9 => Use::Descent,
+            _ if m.to.z > m.from.z + 1e-9 => Use::Lift,
             Some(MoveRole::FloorLink | MoveRole::AwayLink) => Use::Link,
-            Some(MoveRole::Descent { .. }) => Use::Descent,
-            // A cut that goes down is a way in, whatever it is called.
-            Some(MoveRole::Cut) | None if m.to.z < m.from.z - 1e-9 => Use::Descent,
-            Some(MoveRole::Cut) => Use::Cut,
-            None if m.to.z > m.from.z + 1e-9 => Use::Link,
-            None => Use::Cut,
+            _ => Use::Cut,
         })
         .collect()
 }
@@ -82,12 +82,17 @@ pub struct Over {
 }
 
 pub struct CutLog {
-    /// Links, leads and rapids that met stock, worst sample of each.
+    /// Links and rapids that met stock, worst sample of each.
     pub links: Vec<Bite>,
     /// The furthest a film under [`SKIM`] reached into one of them (mm).
     pub skim: f64,
-    /// Descents that met stock.
+    /// Descents and lifts that met stock.
     pub descents: Vec<Bite>,
+    /// The descents of `descents` that had no other way in (A6): in a
+    /// closed pocket, before anything is cut at that height or under it.
+    pub entries: Vec<usize>,
+    /// Per move: the engagement of each piece of a cut, in order.
+    pub loads: Vec<Vec<f64>>,
     /// Every contiguous stretch over the limit.
     pub over: Vec<Over>,
     pub peak: f64,
@@ -152,10 +157,12 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
     let r = f.r();
     let stock = Stock::of(f);
     let floored = vec![false; stock.cells()];
-    let mut log = CutLog { links: Vec::new(), skim: 0.0, descents: Vec::new(), over: Vec::new(), peak: 0.0, cut_length: 0.0, floored, stock };
+    let mut log = CutLog { links: Vec::new(), skim: 0.0, descents: Vec::new(), entries: Vec::new(), loads: vec![Vec::new(); path.moves.len()], over: Vec::new(), peak: 0.0, cut_length: 0.0, floored, stock };
     let uses = uses(path);
     // A bore's own orbit: a helix in stock loads the whole rim by design.
     let mut bores: Vec<(P2, f64)> = Vec::new();
+    // The lowest cut made so far inside the closed pocket.
+    let mut opened = f64::INFINITY;
     let mut stretch: Option<Over> = None;
     for (i, (m, u)) in path.moves.iter().zip(&uses).enumerate() {
         let mut bite: Option<Bite> = None;
@@ -171,6 +178,10 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
                 let bored = bores.iter().any(|&(c, rr)| (mid.0 - c.0).hypot(mid.1 - c.1) <= rr + 1e-6);
                 let load = if len > 1e-9 && !bored { load_at(&log.stock, mid, dir, low, r) } else { 0.0 };
                 log.peak = log.peak.max(load);
+                log.loads[i].push(load);
+                if (load > 0.0 || bored) && !f.air_owed(mid) {
+                    opened = opened.min(low);
+                }
                 log.cut_length += if load > 0.0 { len } else { 0.0 };
                 if load > limit {
                     let s = stretch.get_or_insert(Over { at: i, p: mid, length: 0.0, load });
@@ -184,8 +195,8 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
             } else if let Some(m) = log.stock.met(a, b, r, low + FALL) {
                 let over = m.over + low + FALL - floor;
                 if m.into <= SKIM {
-                    log.skim = if *u == Use::Descent { log.skim } else { log.skim.max(m.into) };
-                } else if bite.is_none_or(|w| if *u == Use::Descent { over > w.over } else { (m.into, over) > (w.into, w.over) }) {
+                    log.skim = if *u == Use::Link { log.skim.max(m.into) } else { log.skim };
+                } else if bite.is_none_or(|w| if matches!(u, Use::Descent | Use::Lift) { over > w.over } else { (m.into, over) > (w.into, w.over) }) {
                     bite = Some(Bite { at: i, p: m.p, over, into: m.into });
                 }
             }
@@ -204,8 +215,12 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
             log.over.extend(stretch.take());
         }
         match (u, bite) {
-            (Use::Descent, Some(b)) => {
+            (Use::Descent | Use::Lift, Some(b)) => {
                 log.descents.push(b);
+                if *u == Use::Lift || f.air_owed(b.p) || opened <= m.to.z + 1e-6 {
+                    continue;
+                }
+                log.entries.push(i);
                 if let Some(c) = m.arc {
                     bores.push(((c.center.x, c.center.y), (m.from.x - c.center.x).hypot(m.from.y - c.center.y)));
                 }

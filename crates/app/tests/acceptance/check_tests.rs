@@ -12,48 +12,48 @@ use camcraft_app::cl::{MoveKind, MoveRole, PathBuilder};
 use camcraft_app::geo2d::Point2;
 use camcraft_app::geometry::Point3;
 
-const FEED: f64 = 1200.0;
-const LINK: f64 = 5000.0;
+pub const FEED: f64 = 1200.0;
+pub const LINK: f64 = 5000.0;
 
 /// One step of a hand-built path.
 #[derive(Clone, Copy, Debug)]
-struct Step {
-    role: Option<MoveRole>,
-    rapid: bool,
-    to: (f64, f64, f64),
+pub struct Step {
+    pub role: Option<MoveRole>,
+    pub rapid: bool,
+    pub to: (f64, f64, f64),
     /// An arc's centre; counter-clockwise when the flag is set.
-    arc: Option<(f64, f64, bool)>,
-    feed: f64,
+    pub arc: Option<(f64, f64, bool)>,
+    pub feed: f64,
 }
 
-fn line(role: MoveRole, x: f64, y: f64, z: f64, feed: f64) -> Step {
+pub fn line(role: MoveRole, x: f64, y: f64, z: f64, feed: f64) -> Step {
     Step { role: Some(role), rapid: false, to: (x, y, z), arc: None, feed }
 }
 
-fn arc(role: MoveRole, x: f64, y: f64, c: (f64, f64), ccw: bool) -> Step {
+pub fn arc(role: MoveRole, x: f64, y: f64, c: (f64, f64), ccw: bool) -> Step {
     Step { role: Some(role), rapid: false, to: (x, y, 0.0), arc: Some((c.0, c.1, ccw)), feed: FEED }
 }
 
 /// A 20 mm square part with 1.4 mm of stock round it, one level 10 deep.
-fn fixture() -> Fixture {
+pub fn fixture() -> Fixture {
     let square = super::geom::rect(-10.0, -10.0, 10.0, 10.0);
     let part = Part { wall: square, hole: None, shelf: None, base: None };
-    let asks = Asks { lead_in: Some(3.0), lead_out: Some(3.0), min_radius: Some(2.0), link_feed: Some(LINK) };
+    let asks = Asks { lead_in: Some(3.0), lead_out: Some(3.0), min_radius: Some(2.0), link_feed: Some(LINK), ..Asks::default() };
     Fixture { id: "hand", part, stock: ((-11.4, -11.4), (11.4, 11.4)), load: 0.2, stepdown: 10.0, asks, ..acc2() }
 }
 
 // The good lap's steps, by index.
-const DOWN: usize = 1;
-const LEAD_IN: usize = 2;
-const SIDE: usize = 3;
+pub const DOWN: usize = 1;
+pub const LEAD_IN: usize = 2;
+pub const SIDE: usize = 3;
 const CORNER: usize = 4;
 const LAST: usize = 9;
-const LEAD_OUT: usize = 10;
-const AWAY: usize = 11;
+pub const LEAD_OUT: usize = 10;
+pub const AWAY: usize = 11;
 
 /// Down in the air, an arc onto X15, one lap r off the part with r 5 round
 /// its corners, an arc off it, a feed link away.
-fn good() -> Vec<Step> {
+pub fn good() -> Vec<Step> {
     use MoveRole::{AwayLink, Cut, Descent, Lead};
     vec![
         Step { role: None, rapid: true, to: (18.0, -23.0, 12.0), arc: None, feed: 0.0 },
@@ -71,7 +71,7 @@ fn good() -> Vec<Step> {
     ]
 }
 
-fn made(steps: &[Step]) -> Made {
+pub fn made(steps: &[Step]) -> Made {
     let mut b = PathBuilder::new(Point3::new(18.0, -23.0, 25.0));
     for s in steps {
         let to = Point3::new(s.to.0, s.to.1, s.to.2);
@@ -86,16 +86,16 @@ fn made(steps: &[Step]) -> Made {
     let path = b.finish();
     assert_eq!(path.moves.len(), steps.len(), "every step is a move");
     let nc = path.moves.iter().map(|m| NcMove { to: [m.to.x, m.to.y, m.to.z], rapid: m.kind == MoveKind::Rapid, feed: m.feed.unwrap_or(0.0) }).collect();
-    Made { path, warnings: Vec::new(), post: Ok(nc) }
+    Made { path, warnings: Vec::new(), named: Vec::new(), post: Ok(nc) }
 }
 
-fn verdict(f: &Fixture, m: &Made, c: Check) -> Verdict {
+pub fn verdict(f: &Fixture, m: &Made, c: Check) -> Verdict {
     judge(f, m).into_iter().find(|(k, _)| *k == c).expect("every check answers").1
 }
 
 /// `steps` fail `c`, with `words` in the finding; and only the checks in
 /// `with` beside it.
-fn fails(f: &Fixture, m: &Made, c: Check, words: &str, with: &[Check]) {
+pub fn fails(f: &Fixture, m: &Made, c: Check, words: &str, with: &[Check]) {
     for (k, v) in judge(f, m) {
         match v {
             Verdict::Fail(why) if k == c => assert!(why.contains(words), "{k:?} names another defect: {why}"),
@@ -174,47 +174,10 @@ fn descents_catch_one_in_stock_and_allow_the_closed_pockets_own() {
     // Down beside the part, in the stock, and cut from there.
     (s[0].to, s[DOWN].to) = ((15.0, -5.0, 12.0), (15.0, -5.0, 0.0));
     s.remove(LEAD_IN);
-    fails(&fixture(), &made(&s), Check::DescentInAir, "go down into stock", &[Check::AreaLeft]);
+    fails(&fixture(), &made(&s), Check::DescentInAir, "meet stock", &[Check::AreaLeft, Check::LeadIn]);
     // In ACC-1 the hole's descent has no air to land in; the outside's has.
     let f = acc1();
     assert!(!f.air_owed((0.0, 0.0)) && f.air_owed((40.0, 0.0)));
-}
-
-#[test]
-fn links_catch_stock_under_a_floor_link_a_lead_and_a_rapid() {
-    for role in [MoveRole::FloorLink, MoveRole::AwayLink, MoveRole::Lead] {
-        let mut s = good();
-        (s[5].role, s[5].feed) = (Some(role), LINK);
-        fails(&fixture(), &made(&s), Check::LinkClear, "meet stock", &[Check::LeadIn, Check::LeadOut]);
-    }
-    let mut s = good();
-    (s[5].rapid, s[5].role) = (true, None);
-    fails(&fixture(), &made(&s), Check::LinkClear, "Rapid", &[Check::LeadIn, Check::LeadOut, Check::AreaLeft]);
-    let mut m = made(&good());
-    m.path.roles.clear();
-    assert!(matches!(verdict(&fixture(), &m, Check::LinkClear), Verdict::NotJudged(_)), "no roles is no pass");
-}
-
-#[test]
-fn leads_catch_none_a_straight_one_a_kinked_one_and_a_wrong_radius() {
-    let bad = |i: usize, s: Step, words: &str| {
-        let mut p = good();
-        p[i] = s;
-        let (c, other) = if i == LEAD_IN { (Check::LeadIn, Check::LeadOut) } else { (Check::LeadOut, Check::LeadIn) };
-        let v = verdict(&fixture(), &made(&p), c);
-        assert!(matches!(&v, Verdict::Fail(w) if w.contains(words)), "{c:?} wants '{words}': {v:?}");
-        assert!(matches!(verdict(&fixture(), &made(&p), other), Verdict::Pass(_)), "the other end is good");
-    };
-    let l = MoveRole::Lead;
-    bad(LEAD_IN, line(MoveRole::FloorLink, 15.0, -20.0, 0.0, LINK), "no lead");
-    bad(LEAD_IN, line(l, 15.0, -20.0, 0.0, FEED), "a straight lead");
-    bad(LEAD_IN, arc(l, 15.0, -20.0, (18.0, -20.0), true), "off the cut's tangent");
-    bad(LEAD_OUT, line(MoveRole::FloorLink, 23.0, -18.0, 0.0, LINK), "no lead");
-    bad(LEAD_OUT, line(l, 23.0, -18.0, 0.0, FEED), "a straight lead");
-    bad(LEAD_OUT, arc(l, 23.0, -18.0, (20.0, -18.0), true), "off the cut's tangent");
-    let mut f = fixture();
-    (f.asks.lead_in, f.asks.lead_out) = (Some(4.0), Some(2.0));
-    fails(&f, &made(&good()), Check::LeadIn, "radius 3.000, 4.000 asked", &[Check::LeadOut]);
 }
 
 /// The film a link may skim is the one no check calls stock; a skin past
@@ -229,32 +192,18 @@ fn a_skin_under_a_link_is_read_by_its_reach_into_the_disc() {
     assert!(s.met((15.0, -5.0), (15.0, 5.0), 5.0, 0.3).is_none(), "cut, it is gone");
 }
 
-/// A6: after a helix or plunge in material no arc is owed; DB: a link that
-/// never lifts does not waive it.
-#[test]
-fn an_arc_is_owed_after_air_and_links_but_not_after_a_descent_in_stock() {
-    let mut s = good();
-    (s[0].to, s[DOWN].to) = ((15.0, -5.0, 12.0), (15.0, -5.0, 0.0));
-    s.remove(LEAD_IN);
-    let v = verdict(&fixture(), &made(&s), Check::LeadIn);
-    assert_eq!(v, Verdict::Pass("0 arcs owed by 1 walks".into()));
-    let mut s = good();
-    s.insert(SIDE + 1, line(MoveRole::FloorLink, 15.0, 10.0, 0.0, LINK));
-    s[SIDE] = line(MoveRole::Cut, 15.0, 8.0, 0.0, FEED);
-    let v = verdict(&fixture(), &made(&s), Check::LeadIn);
-    assert!(matches!(&v, Verdict::Fail(w) if w.starts_with("1 of 2 owed")), "{v:?}");
-}
-
 #[test]
 fn min_radius_catches_a_tight_arc_and_a_sharp_corner() {
     let f = |r| Fixture { asks: Asks { min_radius: Some(r), ..fixture().asks }, ..fixture() };
     assert!(matches!(verdict(&f(2.9), &made(&good()), Check::MinRadius), Verdict::Pass(_)));
-    fails(&f(3.3), &made(&good()), Check::MinRadius, "3.300 asked", &[]);
+    // The lap's corners turn on 5 mm; its leads, on 3, have their own law.
+    fails(&f(5.5), &made(&good()), Check::MinRadius, "5.500 asked", &[]);
     // The corner of the lap square: X15 Y15 is a legal centre, no radius.
     let mut s = good();
     s[SIDE].to.1 = 15.0;
+    // Turned in the air so sharply, it is two walks as well.
     s.remove(CORNER);
-    fails(&f(2.0), &made(&s), Check::MinRadius, "radius 0.1", &[]);
+    fails(&f(2.0), &made(&s), Check::MinRadius, "radius 0.1", &[Check::LeadIn, Check::LeadOut]);
 }
 
 /// An asked radius is not charged for the stock it cannot reach: in the

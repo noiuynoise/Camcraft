@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::check::Check::{self, *};
 use super::fixture::{Asks, Fixture, acc5, all};
 use super::geom::{area, inside};
-use super::lower::{self, NO_CONTOUR, NO_LEAD_OUT, NO_LINK_FEED, NO_LOOP_SIDE, NO_MIN_RADIUS, world_of};
+use super::lower::{self, NO_CONTOUR, NO_LEAD_OUT, NO_LINK_FEED, NO_LOOP_SIDE, NO_MIN_RADIUS, NO_RISE, world_of};
 use super::probes::{Area, Probe};
 use super::report::{Judged, failing, judged, rows};
 use super::run::{Outcome, run, run_by};
@@ -31,7 +31,23 @@ fn each_fixture_is_the_solid_it_says() {
         assert!((v - want).abs() < 1e-6 * want, "{}: volume {v} for {want}", f.id);
         let outline = f.stock_outline();
         assert!(area(&outline) > 0.0 && f.part.wall.iter().all(|&p| inside(&outline, p) || f.part.base.is_some()), "{}: the part is in its stock", f.id);
+        for (m, what) in std::iter::once((f.mesh(), "part")).chain(f.rough_mesh().map(|m| (m, "rough stock"))) {
+            assert_eq!(open_edges(&m), 0, "{}: the {what} is closed", f.id);
+        }
     }
+}
+
+/// Directed edges with no partner the other way.
+fn open_edges(m: &camcraft_app::geometry::Mesh) -> usize {
+    let key = |p: &camcraft_app::geometry::Point3| [p.x, p.y, p.z].map(|v| (v * 1e5).round() as i64);
+    let mut n = std::collections::BTreeMap::new();
+    for t in m.facets.iter() {
+        for (a, b) in [(&t.a, &t.b), (&t.b, &t.c), (&t.c, &t.a)] {
+            *n.entry((key(a), key(b))).or_insert(0i32) += 1;
+            *n.entry((key(b), key(a))).or_insert(0i32) -= 1;
+        }
+    }
+    n.values().filter(|v| **v > 0).count()
 }
 
 /// What `lower` cannot say yet, by name. The phase that adds the feature
@@ -48,6 +64,8 @@ fn the_product_has_no_field_for_these_yet() {
     let ask = |asks| why(&f.clone().asking(asks));
     assert_eq!(ask(Asks { lead_in: Some(3.0), ..Asks::default() }), None, "the arc entry has a field");
     assert_eq!(ask(Asks { lead_out: Some(3.0), ..Asks::default() }), Some(NO_LEAD_OUT));
+    assert_eq!(ask(Asks { rise_in: Some(1.0), ..Asks::default() }), Some(NO_RISE));
+    assert_eq!(ask(Asks { rise_out: Some(1.0), ..Asks::default() }), Some(NO_RISE));
     assert_eq!(ask(Asks { min_radius: Some(2.0), ..Asks::default() }), Some(NO_MIN_RADIUS));
     assert_eq!(ask(Asks { link_feed: Some(3000.0), ..Asks::default() }), Some(NO_LINK_FEED));
 }
@@ -57,7 +75,7 @@ fn jobs() -> Vec<(Fixture, String, Option<Probe>)> {
     use AdaptiveMethod::{Spiral, Trochoidal};
     use PassStart::{Auto, Outside};
     let mut out = Vec::new();
-    let mut add = |f: &Fixture, area, start, method| out.push((f.clone(), format!("{area:?}/{start:?}/{method:?}"), Some(Probe { area, start, method })));
+    let mut add = |f: &Fixture, area, start, method| out.push((Fixture { method, ..f.clone() }, format!("{area:?}/{start:?}/{method:?}"), Some(Probe { area, start })));
     let a5 = acc5();
     let ((x0, y0), (x1, y1)) = a5.stock;
     let five = Fixture { id: "ACC-5/5 levels", stepdown: 4.0, ..a5.clone() };
@@ -84,7 +102,7 @@ fn jobs() -> Vec<(Fixture, String, Option<Probe>)> {
         if f.part.shelf.is_some() {
             out.push((f.asking(arcs), "pin, lead-in asked".into(), None));
         } else if f.contour.is_none() {
-            let p = Probe { area: Area::WholePart, start: Auto, method: Spiral };
+            let p = Probe { area: Area::WholePart, start: Auto };
             out.push((f.asking(arcs), "WholePart/Auto/Spiral, lead-in asked".into(), Some(p)));
         }
     }

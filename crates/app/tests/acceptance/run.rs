@@ -4,6 +4,7 @@
 //! Provenance: our own test support; no vendor material consulted.
 
 use super::fixture::Fixture;
+use super::geom::P2;
 use super::lower::{Lowered, OP, lower, tool_name, world_of};
 use camcraft_app::cl::Toolpath;
 use camcraft_app::commands::{CreateOperation, EditOperationParams, GenerateOperation};
@@ -19,11 +20,22 @@ pub struct NcMove {
     pub feed: f64,
 }
 
+/// A straight lead as the product's warning names it: which end of a walk,
+/// which part, and where (any point of it will do).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Named {
+    pub onto: bool,
+    pub upright: bool,
+    pub at: P2,
+}
+
 #[derive(Clone, Debug)]
 pub struct Made {
     pub path: Toolpath,
     /// Each verify warning: its variant and text, and whether it holds the post.
     pub warnings: Vec<(String, bool)>,
+    /// The straight leads the warnings name.
+    pub named: Vec<Named>,
     /// The posted program's moves, or why the post gate refused.
     pub post: Result<Vec<NcMove>, String>,
 }
@@ -67,7 +79,15 @@ pub fn run_by(f: &Fixture, by: impl Fn(&World, &Fixture) -> Result<Lowered, &'st
     let cached = model::toolpath_of(&world, &op).expect("a cached path");
     let warnings = cached.warnings.iter().map(|w| (format!("{w:?}: {w}"), w.blocks_post())).collect();
     let post = camcraft_app::posting::post_setup_unwritten(&world).map(|p| nc_moves(&p.program, &p.line_pos));
-    Outcome::Made(Box::new(Made { path: cached.path, warnings, post }))
+    let named = named(&cached.warnings);
+    Outcome::Made(Box::new(Made { path: cached.path, warnings, named, post }))
+}
+
+/// Each straight lead that a typed warning names (DF). The product has no
+/// such warning yet: the phase that adds it (P2) maps it here, one entry for
+/// each place it gives. Until then every straight lead is an unnamed one.
+fn named(_: &[camcraft_app::verify::Warning]) -> Vec<Named> {
+    Vec::new()
 }
 
 /// The moves of `program`: the post says which line writes which position;
