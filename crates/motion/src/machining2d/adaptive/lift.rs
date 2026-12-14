@@ -37,7 +37,7 @@ use crate::geo2d::{Point2, Region};
 
 use super::front::{densify, dist, len};
 use super::lift_coarse::{coarsen, cut};
-use super::lift_link::{Leg, LinkLaw, Return, extend, free_map, landing, legs};
+use super::lift_link::{Leg, LinkLaw, Return, extend, free_map, landing, legs, proved_map, solid_cells};
 use super::lift_split::{Piece, depends, split};
 use super::lift_swept::Swept;
 use super::raster::Raster;
@@ -107,11 +107,15 @@ pub(super) struct Lifted {
     /// What the pieces cut so far swept, exactly: a rapid's landing is
     /// proved on it (`lift_swept`, issue #1169).
     swept: Swept,
+    /// The stock at the start, and its cells (`solid_cells`).
+    stock: Region,
+    solid: Vec<bool>,
 }
 
 /// Split `walk` at its air stretches and re-order the pieces with lifted
 /// returns; `None` when there is nothing to lift (one piece).
-pub(super) fn lift(walk: &[Point2], ras0: &Raster, center: &Region, s: &LiftSpec) -> Result<Option<Lifted>, GenError> {
+/// `stock`: the material the plan starts on, whose `ras0` is the grid.
+pub(super) fn lift(walk: &[Point2], (ras0, stock): (&Raster, &Region), center: &Region, s: &LiftSpec) -> Result<Option<Lifted>, GenError> {
     let Some(&w0) = walk.first() else { return Ok(None) };
     let last = walk.len() - 1;
     let ease = s.laps.0.min(last);
@@ -122,7 +126,7 @@ pub(super) fn lift(walk: &[Point2], ras0: &Raster, center: &Region, s: &LiftSpec
         return Ok(None);
     }
     coarsen(&mut pieces, &walk[ease..]);
-    let mut out = Lifted { passes: Vec::new(), joins: Vec::new(), worst: (0.0, w0), ras: ras0.clone(), dropped: 0.0, lift: 0.0, hops: 0, rides: 0, highs: 0, links: Vec::new(), swept: Swept::new(s.r) };
+    let mut out = Lifted { passes: Vec::new(), joins: Vec::new(), worst: (0.0, w0), ras: ras0.clone(), dropped: 0.0, lift: 0.0, hops: 0, rides: 0, highs: 0, links: Vec::new(), swept: Swept::new(s.r), stock: stock.clone(), solid: solid_cells(ras0) };
     schedule(&mut out, pieces, center, s, true);
     if out.hops > HOP_CAP {
         return Ok(Some(out));
@@ -190,7 +194,7 @@ fn schedule(out: &mut Lifted, mut pieces: Vec<Piece>, center: &Region, s: &LiftS
                 let mut ready: Vec<usize> = (0..pieces.len()).filter(|&j| !done[j] && deps[j].iter().all(|&i| done[i])).collect();
                 ready.sort_by(|&a, &b| dist(at, pieces[a].pts[0]).total_cmp(&dist(at, pieces[b].pts[0])).then(a.cmp(&b)));
                 let Some(&first) = ready.first() else { break };
-                let law = LinkLaw { ras: &out.ras, center, links: &out.links, swept: &out.swept, stock: None, r: s.r, rim: s.rim, step: s.step, bite: s.bite, orbit: s.orbit };
+                let law = LinkLaw { ras: &out.ras, center, links: &out.links, swept: &out.swept, stock: Some(&out.stock), r: s.r, rim: s.rim, step: s.step, bite: s.bite, orbit: s.orbit };
                 let mut pick = ready.iter().take(TRIES).find_map(|&j| law.find(at, &tail, &pieces[j], None).map(|r| (j, r)));
                 // Else the walk's own order: its next piece (always ready),
                 // ridden on to through the spiral's own air where it runs
@@ -215,8 +219,8 @@ fn schedule(out: &mut Lifted, mut pieces: Vec<Piece>, center: &Region, s: &LiftS
                     }
                 }
                 if pick.is_none() && rode.is_none() {
-                    let map = free_map(&out.ras);
-                    pick = law.find(at, &tail, &pieces[low], Some(&map)).map(|r| (low, r));
+                    let onto = |map: &[f64]| law.find(at, &tail, &pieces[low], Some(map)).map(|r| (low, r));
+                    pick = onto(&proved_map(out.ras.clone(), &out.swept, &out.solid)).or_else(|| onto(&free_map(&out.ras)));
                 }
                 let first = low;
                 match (pick, rode) {
@@ -285,14 +289,14 @@ impl Planner<'_> {
     /// its walk on a fresh stock reads no worse than the spiral's and
     /// leaves no more than grid crumbs over it; else `None` (the spiral
     /// posts as planned) with the reason noted.
-    pub(super) fn lift_returns(&mut self, ras0: &Raster) -> Result<Option<Lifted>, GenError> {
+    pub(super) fn lift_returns(&mut self, (ras0, stock): (&Raster, &Region)) -> Result<Option<Lifted>, GenError> {
         if self.laps_from == usize::MAX {
             // No closing lap was marked: the walk is posted whole.
             return Ok(None);
         }
         let laps = (self.laps_from.saturating_sub(1), self.fin_from.saturating_sub(1));
         let s = LiftSpec { r: self.s.r, rim: self.rim, step: self.step, bite: self.bite, bound: self.bound, laps, orbit: (self.s.seed, self.s.helix_r) };
-        let Some(l) = lift(&self.walk, ras0, self.center, &s)? else { return Ok(None) };
+        let Some(l) = lift(&self.walk, (ras0, stock), self.center, &s)? else { return Ok(None) };
         if l.hops > HOP_CAP {
             // Over the hop budget: posted as lifted so the pocket's budget
             // law names it and the Offset rings cut instead - never the

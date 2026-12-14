@@ -36,7 +36,7 @@ pub(super) struct Joined {
 /// the tool centre kept in `center`: `None` for the first pass and where
 /// no return is legal (a retract hop). A return over the retract plane
 /// lands only where the passes before it swept (`lift_swept`).
-pub(super) fn air_joins(ras0: &Raster, passes: &[Vec<Point2>], center: &Region, (r, rim, step, bite): Read) -> Joined {
+pub(super) fn air_joins((ras0, stock): (&Raster, &Region), passes: &[Vec<Point2>], center: &Region, (r, rim, step, bite): Read) -> Joined {
     let mut ras = ras0.clone();
     let mut swept = Swept::new(r);
     let mut links = Vec::new();
@@ -54,7 +54,7 @@ pub(super) fn air_joins(ras0: &Raster, passes: &[Vec<Point2>], center: &Region, 
         let from = k.checked_sub(1).and_then(|j| passes.get(j)).and_then(|p| p.last()).copied();
         let join = match from {
             Some(a) if pass.len() >= 2 => {
-                let law = LinkLaw { ras: &ras, center, links: &links, swept: &swept, stock: None, r, rim, step, bite, orbit: (a, 0.0) };
+                let law = LinkLaw { ras: &ras, center, links: &links, swept: &swept, stock: Some(stock), r, rim, step, bite, orbit: (a, 0.0) };
                 // Else the lead re-read on the stock as it stands: where
                 // its end grazes, the graze joins the pass (walked and
                 // read below like any cut) and the return lands on air.

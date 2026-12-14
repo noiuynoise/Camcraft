@@ -255,7 +255,7 @@ fn plan_within(reach: &Region, center: &Region, s: &AdaptiveSpec, work: budget::
         p.ras.cut(s.seed, s.seed, s.bore);
         p.mat = p.mat.difference(&Region::sweep(&[vec![s.seed]], s.bore)?)?;
     }
-    let ras0 = p.ras.clone();
+    let (ras0, mat0) = (p.ras.clone(), p.mat.clone());
     let star = star::star_cell(center, s)?;
     let mut fronts = false;
     if let Some(star) = &star {
@@ -298,7 +298,7 @@ fn plan_within(reach: &Region, center: &Region, s: &AdaptiveSpec, work: budget::
     }
     // Round 4: the spiral (grown or morphed) cut where it bites, its air
     // returns lifted (`lift`).
-    let lifted = if fronts { None } else { p.lift_returns(&ras0)? };
+    let lifted = if fronts { None } else { p.lift_returns((&ras0, &mat0))? };
     let mut out = std::mem::take(&mut p.plan);
     match lifted {
         Some(l) => {
