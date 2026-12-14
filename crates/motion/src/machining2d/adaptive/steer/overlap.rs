@@ -39,7 +39,20 @@ impl Cutter {
     /// The overlap (of D) of the cutter at `c` heading along the unit `u`
     /// on the stock `g`. Read only.
     pub fn overlap(&self, g: &Grid, c: Point2, u: Point2) -> f64 {
-        let hit = self.rim.iter().filter(|&&(a, l)| g.at(Point2::new(c.x + a * u.x - l * u.y, c.y + a * u.y + l * u.x))).count();
-        hit as f64 / self.rim.len() as f64
+        self.upto(g, c, u, f64::INFINITY)
+    }
+
+    /// [`Self::overlap`], given up once it is over `most` (what is told
+    /// then is only over it too).
+    pub fn upto(&self, g: &Grid, c: Point2, u: Point2, most: f64) -> f64 {
+        let n = self.rim.len() as f64;
+        let mut hit = 0usize;
+        for part in self.rim.chunks(128) {
+            hit += g.count(part, c, u);
+            if hit as f64 > most * n {
+                break;
+            }
+        }
+        hit as f64 / n
     }
 }

@@ -1,0 +1,367 @@
+//! The path planner: the cutter moves one step at a time in the direction
+//! that cuts up to the target width, until it runs out of cut. Concept: the
+//! user's (ledger DM). The steering is ours: each step is an arc no tighter
+//! than the minimum cutting radius; the turn toward the stock is the most
+//! that keeps the overlap at the target and leaves a legal way on along the
+//! wall. (Uddin et al. 2005, "Constant Engagement Tool Path Generation to
+//! Enhance Machining Accuracy in End Milling", LEM21, is background: it
+//! defines the engagement angle and moves an offset path to hold it; no
+//! step of theirs is used.)
+
+use crate::geo2d::Point2;
+
+use super::fence::Fence;
+use super::grid::Grid;
+use super::overlap::Cutter;
+
+/// What the cutter is steered with.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Law {
+    pub r: f64,
+    /// The overlap steered for, and the one never cut over (of D).
+    pub target: f64,
+    pub limit: f64,
+    /// An overlap under this cuts nothing.
+    pub bite: f64,
+    /// The smallest radius the centre turns at (mm).
+    pub turn: f64,
+    /// Climb milling: the stock on the right of the travel.
+    pub climb: bool,
+    /// One step (mm).
+    pub step: f64,
+}
+
+/// The cutter's centre and its heading.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Pose {
+    pub p: Point2,
+    pub u: Point2,
+}
+
+/// Where a pass starts: a pose, and the straight run before steering.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Start {
+    pub pose: Pose,
+    pub straight: f64,
+}
+
+/// Why a pass ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(super) enum End {
+    /// Nothing bites any more.
+    #[default]
+    OutOfCut,
+    /// The overlap passes the limit whichever way the cutter may turn.
+    Full,
+    /// No legal way on.
+    Wall,
+    Cap,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Pass {
+    pub pts: Vec<Point2>,
+    /// The overlap read at the end of each chord.
+    pub loads: Vec<f64>,
+    pub end: End,
+    /// How often the cutter was taken back to turn away earlier.
+    pub back: usize,
+}
+
+/// The steering keeps this far (mm) inside the legal centres, the way out
+/// on the sampled arcs staying legal where it meets the edge.
+pub(super) const INSET: f64 = 0.003;
+/// The overlap is steered to this much (of D) under the limit at most: what
+/// the grid may read too little (`overlap_tests`), and as much again for
+/// what the smoothing moves.
+const SPARE: f64 = 0.0025;
+
+/// Turns tried between the sharpest away and the sharpest in.
+const TRIES: usize = 16;
+/// The turn is found to this share of the sharpest.
+const FINE_TURN: f64 = 1e-3;
+/// The cutter may go this far (in radii) without a bite.
+const IDLE_PER_R: f64 = 2.0;
+/// Most steps of one pass.
+const MAX_STEPS: usize = 100_000;
+/// The steps taken back when the overlap cannot be held, tried in turn.
+const BACK: [usize; 8] = [1, 2, 4, 8, 12, 18, 27, 40];
+/// Most times one pass is taken back.
+const MAX_BACK: usize = 200;
+
+struct At {
+    pose: Pose,
+    /// The turn that led here.
+    t: f64,
+    load: f64,
+    mark: usize,
+}
+
+pub(super) struct Steer<'a> {
+    pub grid: &'a mut Grid,
+    pub cutter: &'a Cutter,
+    /// The legal centres less [`INSET`]: the steering keeps to them.
+    pub fence: &'a Fence,
+    /// The legal centres.
+    pub hard: &'a Fence,
+    pub law: Law,
+}
+
+pub(super) fn turned(u: Point2, a: f64) -> Point2 {
+    let (s, c) = a.sin_cos();
+    Point2::new(u.x * c - u.y * s, u.x * s + u.y * c)
+}
+
+impl Steer<'_> {
+    /// The pose a step on, turning `t` (-1 sharpest away from the stock,
+    /// 1 sharpest toward it), `len` mm along the arc.
+    fn next(&self, a: Pose, t: f64, len: f64) -> Pose {
+        let da = t * len / self.law.turn * if self.law.climb { -1.0 } else { 1.0 };
+        let chord = if da.abs() > 1e-9 { len * (0.5 * da).sin() / (0.5 * da) } else { len };
+        let m = turned(a.u, 0.5 * da);
+        Pose { p: Point2::new(a.p.x + chord * m.x, a.p.y + chord * m.y), u: turned(a.u, da) }
+    }
+
+    /// Is there a legal way on from `a`: turning away from the stock at the
+    /// sharpest for some while and then straight on?
+    fn open(&self, a: Pose) -> bool {
+        let (rho, fine) = (self.law.turn, 0.5 * self.law.step);
+        let n = (std::f64::consts::PI * rho / fine.min(0.1 * rho)).ceil() as usize;
+        let len = std::f64::consts::PI * rho / n as f64;
+        let mut q = a;
+        for _ in 0..n {
+            if self.fence.depth(q.p).is_none() {
+                return false;
+            }
+            if self.fence.ray(q.p, q.u, 2.0 * rho + self.law.step, fine) {
+                return true;
+            }
+            q = self.next(q, -1.0, len);
+        }
+        true
+    }
+
+    /// The most overlap on the step from `a` to `q`: where it ends, read
+    /// along the arc and along its chord (what a polyline posts), and where
+    /// it starts, the heading already turned. Given up over `most`.
+    fn load(&self, a: Pose, q: Pose, most: f64) -> f64 {
+        let (dx, dy) = (q.p.x - a.p.x, q.p.y - a.p.y);
+        let len = dx.hypot(dy).max(1e-12);
+        let u = Point2::new(dx / len, dy / len);
+        let mut l = self.cutter.upto(self.grid, q.p, q.u, most);
+        for p in [q.p, a.p] {
+            if l > most {
+                break;
+            }
+            l = l.max(self.cutter.upto(self.grid, p, u, most));
+        }
+        l
+    }
+
+    /// The next pose, with a way on: the most toward the stock that holds
+    /// the target; else (the stock comes toward the cutter) the least turn
+    /// away that holds the limit.
+    ///
+    /// Looked for from the turn `t0` of the last step on, so the cutter
+    /// holds on to the front it is cutting.
+    fn choose(&self, a: Pose, t0: f64) -> Result<(Pose, f64, f64), End> {
+        let step = self.law.step;
+        let cap = self.law.limit - SPARE;
+        let good = |t: f64| {
+            let q = self.next(a, t, step);
+            let most = if t < 0.0 { cap } else { self.law.target };
+            let l = self.load(a, q, most);
+            (l <= most && self.open(q)).then_some((q, l, t))
+        };
+        let (mut best, mut bad) = (good(t0), None);
+        let toward = if best.is_some() { 1.0 } else { -1.0 };
+        let mut wide = 1.0 / TRIES as f64;
+        let mut t = t0;
+        while (toward > 0.0 && t < 1.0) || (toward < 0.0 && t > -1.0) {
+            let m = (t + toward * wide).clamp(-1.0, 1.0);
+            let g = good(m);
+            if toward > 0.0 && g.is_none() {
+                bad = Some(m);
+                break;
+            }
+            if toward < 0.0 {
+                bad = Some(t);
+            }
+            t = m;
+            wide *= 2.0;
+            if g.is_some() {
+                best = g;
+                if toward < 0.0 {
+                    break;
+                }
+            }
+        }
+        if let Some(mut b) = best {
+            if let Some(mut bad) = bad {
+                while bad - b.2 > FINE_TURN {
+                    match good(0.5 * (bad + b.2)) {
+                        Some(g) => b = g,
+                        None => bad = 0.5 * (bad + b.2),
+                    }
+                }
+            }
+            return Ok(b);
+        }
+        // Beside the edge the sampled way on may fail by a hair: the
+        // sharpest turn away is the way on the last step was chosen with.
+        let q = self.next(a, -1.0, step);
+        let l = self.load(a, q, cap);
+        if self.hard.depth(q.p).is_none() {
+            Err(End::Wall)
+        } else if l > cap {
+            Err(End::Full)
+        } else {
+            Ok((q, l, -1.0))
+        }
+    }
+
+    fn push(&mut self, w: &mut Vec<At>, (pose, load, t): (Pose, f64, f64)) {
+        let mark = self.grid.mark();
+        if let Some(a) = w.last() {
+            self.grid.cut(a.pose.p, pose.p, self.law.r);
+        }
+        w.push(At { pose, t, load, mark });
+    }
+
+    fn pop_to(&mut self, w: &mut Vec<At>, n: usize) {
+        if let Some(a) = w.get(n) {
+            self.grid.undo(a.mark);
+        }
+        w.truncate(n.max(1));
+    }
+
+    /// The overlap cannot be held at the end of `w`: take the cutter back
+    /// and turn it away from the stock earlier, the latest place that gets
+    /// it past. `false` (and `w` as it was) where none does.
+    fn turn_earlier(&mut self, w: &mut Vec<At>, floor: usize) -> bool {
+        let full = w.len();
+        let tail: Vec<(Pose, f64, f64)> = w.iter().map(|a| (a.pose, a.load, a.t)).collect();
+        for k in BACK {
+            if full <= k + floor {
+                break;
+            }
+            self.pop_to(w, full - k);
+            let mut good = 0;
+            // Past the place it stuck at, with a third of the width spare.
+            for _ in 0..2 * k + 8 {
+                let Some(a) = w.last() else { break };
+                let q = self.next(a.pose, -1.0, self.law.step);
+                let l = self.load(a.pose, q, f64::INFINITY);
+                if l > self.law.limit - SPARE || self.hard.depth(q.p).is_none() {
+                    good = 0;
+                    break;
+                }
+                self.push(w, (q, l, -1.0));
+                good += 1;
+                if good > k && l < 0.67 * self.law.target {
+                    break;
+                }
+            }
+            if good > k {
+                return true;
+            }
+            self.pop_to(w, full - k);
+            for &s in &tail[full - k..] {
+                self.push(w, s);
+            }
+        }
+        false
+    }
+
+    /// One pass from `s`, cutting the grid as it goes (undo to the mark it
+    /// began at takes it back). Its air ends are trimmed.
+    pub fn pass(&mut self, s: &Start) -> Pass {
+        let law = self.law;
+        let mark = self.grid.mark();
+        let mut w: Vec<At> = vec![At { pose: s.pose, t: 0.0, load: 0.0, mark }];
+        let mut end = End::Cap;
+        // Straight on to the place the pass was asked to start cutting at.
+        let n = (s.straight / law.step).ceil().max(0.0) as usize;
+        for _ in 0..n {
+            let Some(a) = w.last() else { break };
+            let q = self.next(a.pose, 0.0, s.straight / n as f64);
+            let l = self.load(a.pose, q, law.target);
+            if l > law.target || !self.open(q) {
+                break;
+            }
+            self.push(&mut w, (q, l, 0.0));
+        }
+        let (mut back, mut floor) = (0, 0);
+        let most_idle = (IDLE_PER_R * law.r).max(1.5 * std::f64::consts::PI * law.turn);
+        let mut idle = 0.0;
+        while w.len() < MAX_STEPS {
+            let Some(a) = w.last() else { break };
+            match self.choose(a.pose, a.t) {
+                Ok((q, l, t)) => {
+                    idle = if l > law.bite { 0.0 } else { idle + law.step };
+                    self.push(&mut w, (q, l, t));
+                    if idle > most_idle {
+                        end = End::OutOfCut;
+                        break;
+                    }
+                }
+                Err(why) => {
+                    if why == End::Full && back < MAX_BACK && self.turn_earlier(&mut w, floor) {
+                        back += 1;
+                        // Never back over the same place twice.
+                        floor = w.len().saturating_sub(4);
+                        continue;
+                    }
+                    end = why;
+                    break;
+                }
+            }
+        }
+        // The air at the end is the link planner's.
+        while w.len() > 1 && w.last().is_some_and(|a| a.load <= law.bite) {
+            w.pop();
+        }
+        Pass { pts: w.iter().map(|a| a.pose.p).collect(), loads: w.iter().skip(1).map(|a| a.load).collect(), end, back }
+    }
+
+    /// Walk `pts` as posted, cutting: the most overlap read along each
+    /// chord (every half step), or `None` at the first chord over the limit
+    /// or off the legal centres (the grid is then cut up to there).
+    pub fn walk(&mut self, pts: &[Point2], limit: f64) -> Option<Vec<f64>> {
+        let mut out = Vec::with_capacity(pts.len());
+        for s in pts.windows(2) {
+            let (a, b) = (s[0], s[1]);
+            let len = (b.x - a.x).hypot(b.y - a.y);
+            if len <= 1e-12 {
+                out.push(0.0);
+                continue;
+            }
+            let u = Point2::new((b.x - a.x) / len, (b.y - a.y) / len);
+            let n = (len / (0.5 * self.law.step)).ceil().max(1.0) as usize;
+            let (mut prev, mut worst) = (a, 0.0f64);
+            for k in 1..=n {
+                let t = len * k as f64 / n as f64;
+                let q = Point2::new(a.x + t * u.x, a.y + t * u.y);
+                self.hard.depth(q)?;
+                worst = worst.max(self.cutter.overlap(self.grid, q, u));
+                if worst > limit {
+                    return None;
+                }
+                self.grid.cut(prev, q, self.law.r);
+                prev = q;
+            }
+            out.push(worst);
+        }
+        Some(out)
+    }
+}
+
+/// `pts` with each inner point moved to the mean of it and its neighbours'
+/// middle: the turns are averaged too, so none gets tighter.
+pub(super) fn smoothed(pts: &[Point2]) -> Vec<Point2> {
+    let mut out = pts.to_vec();
+    for (o, w) in out.iter_mut().skip(1).zip(pts.windows(3)) {
+        *o = Point2::new(0.25 * (w[0].x + 2.0 * w[1].x + w[2].x), 0.25 * (w[0].y + 2.0 * w[1].y + w[2].y));
+    }
+    out
+}

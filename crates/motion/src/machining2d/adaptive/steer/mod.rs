@@ -5,8 +5,12 @@
 //! the next start (`link`). The concept is the user's (2D Adaptive ledger,
 //! DM, 2026-12-14); the details are our own design. Not wired into the app.
 
+mod fence;
 mod grid;
 mod overlap;
+mod path;
 
+#[cfg(test)]
+mod front_tests;
 #[cfg(test)]
 mod overlap_tests;

@@ -102,6 +102,30 @@ impl Grid {
         self.bits[iy * self.nw + ix / 64] >> (ix % 64) & 1 == 1
     }
 
+    /// How many of the places `rim` (ahead, left; mm) stand in stock, the
+    /// cutter at `c` heading along the unit `u`.
+    pub fn count(&self, rim: &[(f64, f64)], c: Point2, u: Point2) -> usize {
+        let k = 1.0 / self.h;
+        let (cx, cy) = ((c.x - self.x0) * k, (c.y - self.y0) * k);
+        let (ux, uy) = (u.x * k, u.y * k);
+        let (nx, ny) = (self.nx as i32, self.ny as i32);
+        let mut n = 0;
+        for part in rim.chunks(32) {
+            let mut at = [(-1i32, -1i32); 32];
+            for (o, &(a, l)) in at.iter_mut().zip(part) {
+                // A cast rounds toward zero: one is added first, so a place
+                // just off the grid does not fall on its first row.
+                *o = ((cx + a * ux - l * uy + 1.0) as i32 - 1, (cy + a * uy + l * ux + 1.0) as i32 - 1);
+            }
+            for &(ix, iy) in &at[..part.len()] {
+                if ix >= 0 && iy >= 0 && ix < nx && iy < ny {
+                    n += (self.bits[iy as usize * self.nw + ix as usize / 64] >> (ix % 64) & 1) as usize;
+                }
+            }
+        }
+        n
+    }
+
     /// The words (index, mask) of the capsule of radius `rad` about `a -> b`.
     fn capsule(&self, a: Point2, b: Point2, rad: f64) -> impl Iterator<Item = (usize, u64)> + use<> {
         let finite = [a.x, a.y, b.x, b.y, rad].iter().all(|v| v.is_finite());
