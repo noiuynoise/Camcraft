@@ -23,6 +23,18 @@ the stock left standing.
 **Decided.** The level's first ring is entered over the same blend from the
 edge of the air where the straight lead-in reads over the load.
 
+**Decided.** A run no floor link lands on is landed back along its own air
+lead (0.5, 1, 2, then 4 R), before it is landed further on. A run that begins
+beside its own stock has no place to land at its start. This cuts the last
+strip of the triangle's band (AK), and all of the ring of fixture M, which
+left 10%. A piece of a pass that cuts nothing after the crossing law has cut
+it back is not walked.
+
+**Decided.** The crescent at a sharp inside corner, about 4.9 mm2 past the
+5.4 mm2 the 10 mm tool's radius keeps, stays: there the rim meets both walls
+however thin the stock is, so the load law refuses it. It is the same for a
+2 mm and a 5 mm band. Dropped: a pass over the load into the corner.
+
 **Decided.** What a cut piece keeps in its inside corners is named in a
 note, with area and place, over 1 mm2 or 0.1%. It is a note and not a
 warning: the warning for a left area is plan D3's.

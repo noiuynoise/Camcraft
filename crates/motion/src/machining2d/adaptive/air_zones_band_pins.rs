@@ -18,7 +18,9 @@ const LEFT_MM2: f64 = 1.0;
 const LEFT_SHARE: f64 = 0.001;
 /// A link's disc may graze standing stock by the link law's own graze, read
 /// on the planner's cells: by that and one cell (mm).
-const LINK_GRAZE: f64 = super::super::lift_link::GRAZE + 10.0 / super::super::GRID_PER_D;
+const LINK_GRAZE: f64 = super::super::lift_link::GRAZE + CELL;
+/// The cell (mm) of the planner's stock for the fixtures' 10 mm tool.
+const CELL: f64 = 10.0 / super::super::GRID_PER_D;
 /// The film (mm) the offsets' arc margin leaves on a wall: not left stock.
 const FILM: f64 = 0.02;
 
@@ -32,7 +34,9 @@ fn left(z: &AirZones, r: f64) -> Region {
 }
 
 /// The floor-link leg whose disc meets stock still standing, if any, read
-/// on exact sweeps of the walks before it.
+/// on exact sweeps of the walks before it. Under two cells of the planner's
+/// stock is not read: the strip still to cut ends in a needle that thin on
+/// the tip of a sharp part (AK), and its cells hold none of it.
 fn link_in_stock(z: &AirZones, r: f64) -> Option<String> {
     let mut standing = z.map.reach.clone();
     for (k, w) in z.walks.iter().enumerate() {
@@ -40,7 +44,7 @@ fn link_in_stock(z: &AirZones, r: f64) -> Option<String> {
             for (p, q, _, _) in legs(from, ret) {
                 let disc = geo(Region::sweep(&[vec![p, q]], r - LINK_GRAZE));
                 let hit = geo(standing.intersect(&disc)).area();
-                if hit > 0.01 {
+                if hit > 2.0 * CELL * CELL {
                     return Some(format!("the link to walk {k} meets {hit:.3} mm2 of stock on ({:.2}, {:.2}) - ({:.2}, {:.2})", p.x, p.y, q.x, q.y));
                 }
             }
@@ -76,6 +80,29 @@ fn laps(z: &AirZones, at: Point2, n: (f64, f64)) -> (Vec<f64>, Option<f64>) {
 
 /// The plan of band `id`, held to the requirements of A4.
 fn band(id: &str) -> (Fixture, Ask, AirZones) {
+    let (f, a, z) = sound(id);
+    let rest = left(&z, a.r).area();
+    assert!(rest <= LEFT_MM2 && rest <= LEFT_SHARE * z.map.reach.area(), "{id}: {rest:.3} mm2 of {:.1} left", z.map.reach.area());
+    (f, a, z)
+}
+
+/// Band `id` round a part with a sharp inside corner at `c`: the load
+/// keeps the tool out of the corner's last crescent (its rim meets both
+/// walls at once, a quarter turn, however thin the stock is). It is at most
+/// what the tool's own radius keeps there, within a tool diameter of
+/// the corner; nothing else is left.
+fn cornered(id: &str, c: Point2) {
+    let (_, a, z) = sound(id);
+    let left = left(&z, a.r);
+    let near = geo(Region::sweep(&[vec![c]], 2.0 * a.r));
+    let (crescent, rest) = (geo(left.intersect(&near)).area(), geo(left.difference(&near)).area());
+    println!("{id}: crescent {crescent:.3} mm2, elsewhere {rest:.3}");
+    assert!(crescent <= (1.0 - std::f64::consts::FRAC_PI_4) * a.r * a.r, "{id}: {crescent:.3} mm2 left in the corner");
+    assert!(rest <= LEFT_MM2 && rest <= LEFT_SHARE * z.map.reach.area(), "{id}: {rest:.3} mm2 left off the corner");
+}
+
+/// The plan of `id`, held to all but what it leaves.
+fn sound(id: &str) -> (Fixture, Ask, AirZones) {
     let (f, a) = fixture(id);
     let z = air_zones(&f.area, &f.stock, &a).unwrap_or_else(|e| panic!("{id}: refused: {e}"));
     println!("{id}: worst {:.4} rest {:.3}% cut {:.0} air {:.0} lift {:.0} walks {} {:?}", z.worst.0, z.rest * 100.0, z.travel.cut, z.travel.air, z.travel.lift, z.walks.len(), z.notes);
@@ -85,8 +112,6 @@ fn band(id: &str) -> (Fixture, Ask, AirZones) {
     assert_eq!(z.hops(), 0, "{id}: hops");
     assert_eq!(over_budget(&z.travel, 1), None, "{id}: {:?}", z.travel);
     assert!(!z.notes.iter().any(|n| n.contains("left standing")), "{id}: {:?}", z.notes);
-    let rest = left(&z, a.r).area();
-    assert!(rest <= LEFT_MM2 && rest <= LEFT_SHARE * z.map.reach.area(), "{id}: {rest:.3} mm2 of {:.1} left", z.map.reach.area());
     assert_eq!(link_in_stock(&z, a.r), None, "{id}");
     (f, a, z)
 }
@@ -99,7 +124,11 @@ fn lapped(id: &str, z: &AirZones, a: &Ask, sides: &[(f64, f64, (f64, f64), f64)]
     let (mut n, mut over) = (0, 0);
     for &(x, y, dir, w) in sides {
         for t in [-9.1, -4.7, 0.0, 4.7, 9.1] {
-            let (d, last) = laps(z, Point2::new(x - dir.1 * t, y + dir.0 * t), dir);
+            let (mut d, last) = laps(z, Point2::new(x - dir.1 * t, y + dir.0 * t), dir);
+            // A closing lap that takes a film under the bite is a lap.
+            if let (Some(l), Some(&first)) = (last, d.first()) && l < first - FILM {
+                d.insert(0, l);
+            }
             assert!(d.len() == want || d.len() == want + 1, "{id}: a {w} mm band at ({x}, {y}) {t} in {want} laps: {d:?}");
             assert!(last.is_some_and(|l| l - a.r <= FILM), "{id}: the last lap at ({x}, {y}) {t} stands {last:?} off the wall: {d:?}");
             n += 1;
@@ -141,7 +170,7 @@ fn x_2_mm_band_round_a_round_boss() {
 
 #[test]
 fn y_2_mm_band_along_an_l_with_a_sharp_inside_corner() {
-    band("Y");
+    cornered("Y", Point2::new(-5.0, -5.0));
 }
 
 #[test]
@@ -222,7 +251,7 @@ fn am_even_band_round_sharp_outside_corners() {
 
 #[test]
 fn an_5_mm_band_along_an_l_with_a_sharp_inside_corner() {
-    band("AN");
+    cornered("AN", Point2::new(-5.0, -5.0));
 }
 
 #[test]

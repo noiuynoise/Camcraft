@@ -96,7 +96,6 @@ fn l_part_overhanging_the_plus_x_stock_edge() {
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
 fn m_ring_4_mm_at_plus_x() {
     good("M");
 }
@@ -132,7 +131,6 @@ fn r_40_wide_slot_open_at_plus_y_and_minus_y() {
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
 fn s_concave_stock_round_a_boss() {
     good("S");
 }

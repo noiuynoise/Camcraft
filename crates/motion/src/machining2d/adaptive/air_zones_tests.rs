@@ -190,7 +190,7 @@ fn a_narrow_mouth_to_a_bay_clears_the_neck_then_the_bay() {
 
 #[test]
 fn around_a_boss_open_on_all_sides() {
-    air_share_is(&gated("G"), 0.085);
+    air_share_is(&gated("G"), 0.0755);
 }
 
 /// A run no floor link reaches is neither walked on the plan's stock nor

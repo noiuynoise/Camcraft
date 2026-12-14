@@ -85,6 +85,11 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         let n = runs.len();
         for (k, &(a, b)) in runs.iter().enumerate() {
             let run = &pts[a..=b];
+            // What the snap or a crossing leaves of it that cuts nothing is
+            // not walked (the trial's law for a stretch).
+            if !(on && k == 0) && !self.walks.is_empty() && self.stock.clone().walk(run).iter().all(|m| m.0 <= self.ask.bite) {
+                continue;
+            }
             let lead = if k == 0 { chain(lead, &pts[..=a]) } else { pts[runs[k - 1].1..=a].to_vec() };
             let tail = if k + 1 == n { chain(&pts[b..], tail) } else { pts[b..=runs[k + 1].0].to_vec() };
             // A run no link reaches is left standing: the next pass
