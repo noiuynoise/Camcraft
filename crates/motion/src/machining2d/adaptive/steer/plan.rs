@@ -50,6 +50,10 @@ pub(super) struct Walk {
     /// The most overlap (of D) along each segment.
     pub loads: Vec<f64>,
     pub end: End,
+    /// The pass runs against the asked milling direction (conventional
+    /// where climb is asked): taken only where that start is reached
+    /// straight at the floor and none in the asked direction is.
+    pub against: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -126,11 +130,25 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
             break;
         }
         let want = Want { grid: &grid, fence: &fence, hard: &hard, r, climb: law.climb, tool, banned: &banned, ban: BAN };
-        let found = link::start(&want);
+        let mut found = link::start(&want);
+        // No start in the asked direction is reached at the floor: one
+        // against it that is (the next lap of a wedge begins where the last
+        // one ended) is taken instead of a link over the plane.
+        let mut against = false;
+        if !walks.is_empty() && found.is_none_or(|f| f.lifts) && std::env::var_os("STEER_ASKED_ONLY").is_none() {
+            let other = link::start(&Want { climb: !law.climb, ..want });
+            if std::env::var_os("STEER_TRACE").is_some() {
+                eprintln!("from ({:.2}, {:.2}): asked {:?}, against {:?}", tool.x, tool.y, found.map(|f| (f.start.pose.p, f.feature, f.lifts)), other.map(|f| (f.start.pose.p, f.feature, f.lifts)));
+            }
+            if let Some(f) = other.filter(|f| !f.lifts) {
+                found = Some(f);
+                against = true;
+            }
+        }
         // A start by a helix or a plunge: its link and the disc it clears.
         let mut went_in: Option<(Link, (Point2, f64))> = None;
         let s = match found {
-            Some((s, f)) => {
+            Some(link::Found { start: s, feature: f, .. }) => {
                 let i = match f {
                     Feature::Sliver => 0,
                     Feature::Corner => 1,
@@ -177,6 +195,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         let before = grid.standing();
         let mark = grid.mark();
         let entered = went_in.is_some();
+        let law = Law { climb: law.climb != against, ..law };
         let mut st = Steer { grid: &mut grid, cutter: &cutter, fence: &fence, hard: &hard, law };
         let raw = st.pass(&s);
         st.grid.undo(mark);
@@ -243,7 +262,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
             links.push((walks.len(), l));
         }
         tool = pts.last().copied().unwrap_or(tool);
-        walks.push(Walk { pts, loads, end: raw.end });
+        walks.push(Walk { pts, loads, end: raw.end, against });
     }
     if let Some(e) = refused.filter(|_| walks.is_empty()) {
         // Nothing could be cut at all: the plan is refused by that name.
