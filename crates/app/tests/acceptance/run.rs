@@ -1,0 +1,94 @@
+//! One fixture through the product: create the operation, generate it as
+//! the Generate button does, read the warnings and roles the document
+//! keeps, and ask the post gate for the program. The result is plain data.
+//! Provenance: our own test support; no vendor material consulted.
+
+use super::fixture::Fixture;
+use super::lower::{Lowered, OP, lower, tool_name, world_of};
+use camcraft_app::cl::Toolpath;
+use camcraft_app::commands::{CreateOperation, EditOperationParams, GenerateOperation};
+use camcraft_app::model;
+use flecs_ecs::prelude::World;
+
+/// A block of the posted program that moves the tool.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NcMove {
+    pub to: [f64; 3],
+    pub rapid: bool,
+    /// The modal feed there.
+    pub feed: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Made {
+    pub path: Toolpath,
+    /// Each verify warning: its variant and text, and whether it holds the post.
+    pub warnings: Vec<(String, bool)>,
+    /// The posted program's moves, or why the post gate refused.
+    pub post: Result<Vec<NcMove>, String>,
+}
+
+/// What became of a fixture.
+#[derive(Clone, Debug)]
+pub enum Outcome {
+    /// The product has no field for it (`lower`).
+    Unsupported(&'static str),
+    /// The product refused it by name.
+    Refused(String),
+    Made(Box<Made>),
+}
+
+/// The fixture as the user would do it.
+pub fn run(f: &Fixture) -> Outcome {
+    run_by(f, lower)
+}
+
+/// The fixture by another lowering (`probes`).
+pub fn run_by(f: &Fixture, by: impl Fn(&World, &Fixture) -> Result<Lowered, &'static str>) -> Outcome {
+    let (world, mut h) = world_of(f);
+    let Lowered { src, params, area } = match by(&world, f) {
+        Ok(l) => l,
+        Err(why) => return Outcome::Unsupported(why),
+    };
+    let refused = |step: &str, e: &dyn std::fmt::Display| Outcome::Refused(format!("{step}: {e}"));
+    match CreateOperation::new(&world, OP, tool_name(f), src, params.clone()) {
+        Ok(c) => h.execute(&world, c),
+        Err(e) => return refused("create", &e),
+    }
+    match EditOperationParams::with_area(&world, OP, params, area) {
+        Ok(c) => h.execute(&world, c),
+        Err(e) => return refused("area", &e),
+    }
+    match GenerateOperation::new(&world, OP) {
+        Ok(c) => h.execute(&world, c),
+        Err(e) => return refused("generate", &e),
+    }
+    let op = model::find_by_name(&world, OP).expect("the operation");
+    let cached = model::toolpath_of(&world, &op).expect("a cached path");
+    let warnings = cached.warnings.iter().map(|w| (format!("{w:?}: {w}"), w.blocks_post())).collect();
+    let post = camcraft_app::posting::post_setup_unwritten(&world).map(|p| nc_moves(&p.program, &p.line_pos));
+    Outcome::Made(Box::new(Made { path: cached.path, warnings, post }))
+}
+
+/// The moves of `program`: the post says which line writes which position;
+/// the motion word and the feed are read off the text, both modal.
+fn nc_moves(program: &str, at: &[Option<[f64; 3]>]) -> Vec<NcMove> {
+    let (mut rapid, mut feed) = (true, 0.0);
+    let mut out = Vec::new();
+    for (line, pos) in program.lines().zip(at) {
+        let code = line.split('(').next().unwrap_or("");
+        for w in code.split_whitespace() {
+            let (letter, rest) = w.split_at(w.chars().next().map_or(0, char::len_utf8));
+            match (letter, rest.parse::<f64>()) {
+                ("G", Ok(g)) if g == 0.0 => rapid = true,
+                ("G", Ok(g)) if [1.0, 2.0, 3.0].contains(&g) => rapid = false,
+                ("F", Ok(v)) => feed = v,
+                _ => {}
+            }
+        }
+        if let Some(to) = *pos {
+            out.push(NcMove { to, rapid, feed });
+        }
+    }
+    out
+}
