@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::check::Check::{self, *};
 use super::fixture::{Asks, Fixture, acc5, all};
 use super::geom::{area, inside};
-use super::lower::{self, NO_CONTOUR, NO_LEAD_OUT, NO_LINK_FEED, NO_LOOP_SIDE, NO_MIN_RADIUS, world_of};
+use super::lower::{self, NO_CONTOUR, NO_LEAD_OUT, NO_LINK_FEED, NO_MIN_RADIUS, world_of};
 use super::probes::{Area, Probe};
 use super::report::{Judged, failing, judged, rows};
 use super::run::{Outcome, run, run_by};
@@ -40,8 +40,7 @@ fn each_fixture_is_the_solid_it_says() {
 fn the_product_has_no_field_for_these_yet() {
     let why = |f: &Fixture| lower::lower(&world_of(f).0, f).err();
     for f in all() {
-        let shelf = f.part.shelf.is_some();
-        assert_eq!(why(&f), (!shelf).then_some(NO_LOOP_SIDE), "{}", f.id);
+        assert_eq!(why(&f), f.contour.is_some().then_some(NO_CONTOUR), "{}", f.id);
     }
     let f = acc5();
     assert_eq!(why(&Fixture { contour: Some(f.stock_outline()), ..f.clone() }), Some(NO_CONTOUR));
@@ -139,7 +138,7 @@ const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
     ("ACC-1", "WholePart/Auto/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
     ("ACC-1", "WholePart/Auto/Spiral, lead-in asked", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
     ("ACC-1", "WholePart/Auto/Trochoidal", Some(&[AreaLeft, Load, DescentInAir, LinkClear, LeadIn, LeadOut, Post])),
-    ("ACC-1", "pin", None),
+    ("ACC-1", "pin", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
     ("ACC-2", "Outside/Auto/Spiral", Some(&[Strategy, Load, DescentInAir, LeadOut])),
     ("ACC-2", "Outside/Outside/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-2", "PlusStock/Outside/Spiral", None),
@@ -147,7 +146,7 @@ const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
     ("ACC-2", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-2", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-2", "WholePart/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
-    ("ACC-2", "pin", None),
+    ("ACC-2", "pin", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-3", "pin", None),
     ("ACC-3b/2", "Outside/Auto/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-3b/2", "Outside/Outside/Spiral", Some(&[Strategy, DescentInAir, LeadOut])),
@@ -156,7 +155,7 @@ const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
     ("ACC-3b/2", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-3b/2", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-3b/2", "WholePart/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
-    ("ACC-3b/2", "pin", None),
+    ("ACC-3b/2", "pin", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-3b/3", "Outside/Auto/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-3b/3", "Outside/Outside/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-3b/3", "PlusStock/Outside/Spiral", None),
@@ -164,7 +163,7 @@ const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
     ("ACC-3b/3", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-3b/3", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-3b/3", "WholePart/Auto/Trochoidal", Some(&[Load, LinkClear, LeadIn, LeadOut, Post])),
-    ("ACC-3b/3", "pin", None),
+    ("ACC-3b/3", "pin", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-4", "Outside/Auto/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
     ("ACC-4", "Outside/Outside/Spiral", Some(&[Strategy, Load, DescentInAir, LeadOut])),
     ("ACC-4", "PlusStock/Outside/Spiral", None),
@@ -172,7 +171,7 @@ const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
     ("ACC-4", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-4", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-4", "WholePart/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
-    ("ACC-4", "pin", None),
+    ("ACC-4", "pin", Some(&[LeadIn, LeadOut, Post])),
     ("ACC-5", "ShelfFace/Auto/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
     ("ACC-5", "ShelfFace/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
     ("ACC-5", "ShelfFace/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),

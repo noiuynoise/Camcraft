@@ -46,289 +46,273 @@ const TURN: Asks = Asks { lead_in: None, lead_out: None, min_radius: Some(2.0), 
 const FAST: Asks = Asks { lead_in: None, lead_out: None, min_radius: None, link_feed: Some(3000.0) };
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation)"]
+#[ignore = "ACC: P4b (inside and outside in one operation)"]
 fn acc1_clears() {
     holds(&acc1(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation)"]
+#[ignore = "ACC: P4b (inside and outside in one operation)"]
 fn acc1_holds_the_load() {
     holds(&acc1(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation)"]
+#[ignore = "ACC: P4b (inside and outside in one operation)"]
 fn acc1_enters_in_air() {
     holds(&acc1(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation)"]
+#[ignore = "ACC: P4b (inside and outside in one operation)"]
 fn acc1_links_run_clear() {
     holds(&acc1(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation), then P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: P4b (inside and outside in one operation), then P2 (A6, A7, DB: arc lead-in and lead-out)"]
 fn acc1_leads_are_arcs() {
     holds(&acc1().asking(ARCS), LEADS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: P4b (inside and outside in one operation), then A8 (F18, minimum cutting radius)"]
 fn acc1_keeps_the_min_radius() {
     holds(&acc1().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation), then A9 (F34, link feed)"]
+#[ignore = "ACC: P4b (inside and outside in one operation), then A9 (F34, link feed)"]
 fn acc1_links_at_the_link_feed() {
     holds(&acc1().asking(FAST), FEEDS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation, then P3 (A11: a film under a link holds the post)"]
+#[ignore = "ACC: P4b (inside and outside in one operation), then P3 (A11: a film under a link holds the post)"]
 fn acc1_posts() {
     holds(&acc1(), POSTS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
 fn acc2_clears() {
     holds(&acc2(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
 fn acc2_holds_the_load() {
     holds(&acc2(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
 fn acc2_enters_in_air() {
     holds(&acc2(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
 fn acc2_links_run_clear() {
     holds(&acc2(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: P2 (A6, A7, DB: arc lead-in and lead-out)"]
 fn acc2_leads_are_arcs() {
     holds(&acc2().asking(ARCS), LEADS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: A8 (F18, minimum cutting radius)"]
 fn acc2_keeps_the_min_radius() {
     holds(&acc2().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then A9 (F34, link feed)"]
+#[ignore = "ACC: A9 (F34, link feed)"]
 fn acc2_links_at_the_link_feed() {
     holds(&acc2().asking(FAST), FEEDS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop, then P3 (A11: a film under a link holds the post)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post), and 4 Crossing findings"]
 fn acc2_posts() {
     holds(&acc2(), POSTS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
 fn acc3_clears() {
     holds(&acc3(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
 fn acc3_holds_the_load() {
     holds(&acc3(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
 fn acc3_enters_in_air() {
     holds(&acc3(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
 fn acc3_links_run_clear() {
     holds(&acc3(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D), then P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then P2 (A6, A7, DB: arc lead-in and lead-out)"]
 fn acc3_leads_are_arcs() {
     holds(&acc3().asking(ARCS), LEADS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then A8 (F18, minimum cutting radius)"]
 fn acc3_keeps_the_min_radius() {
     holds(&acc3().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D), then A9 (F34, link feed)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then A9 (F34, link feed)"]
 fn acc3_links_at_the_link_feed() {
     holds(&acc3().asking(FAST), FEEDS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D, then P3 (A11: a film under a link holds the post)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3_posts() {
     holds(&acc3(), POSTS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
 fn acc3b_2mm_clears() {
     holds(&acc3b2(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
 fn acc3b_2mm_holds_the_load() {
     holds(&acc3b2(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
 fn acc3b_2mm_enters_in_air() {
     holds(&acc3b2(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
 fn acc3b_2mm_links_run_clear() {
     holds(&acc3b2(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D), then P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: P2 (A6, A7, DB: arc lead-in and lead-out)"]
 fn acc3b_2mm_leads_are_arcs() {
     holds(&acc3b2().asking(ARCS), LEADS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: A8 (F18, minimum cutting radius)"]
 fn acc3b_2mm_keeps_the_min_radius() {
     holds(&acc3b2().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D), then A9 (F34, link feed)"]
+#[ignore = "ACC: A9 (F34, link feed)"]
 fn acc3b_2mm_links_at_the_link_feed() {
     holds(&acc3b2().asking(FAST), FEEDS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D, then P3 (A11: a film under a link holds the post)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post)"]
 fn acc3b_2mm_posts() {
     holds(&acc3b2(), POSTS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
 fn acc3b_3mm_clears() {
     holds(&acc3b3(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
 fn acc3b_3mm_holds_the_load() {
     holds(&acc3b3(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
 fn acc3b_3mm_enters_in_air() {
     holds(&acc3b3(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
 fn acc3b_3mm_links_run_clear() {
     holds(&acc3b3(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D), then P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: P2 (A6, A7, DB: arc lead-in and lead-out)"]
 fn acc3b_3mm_leads_are_arcs() {
     holds(&acc3b3().asking(ARCS), LEADS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: A8 (F18, minimum cutting radius)"]
 fn acc3b_3mm_keeps_the_min_radius() {
     holds(&acc3b3().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D), then A9 (F34, link feed)"]
+#[ignore = "ACC: A9 (F34, link feed)"]
 fn acc3b_3mm_links_at_the_link_feed() {
     holds(&acc3b3().asking(FAST), FEEDS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D, then P3 (A11: a film under a link holds the post)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post), and 4 Crossing findings"]
 fn acc3b_3mm_posts() {
     holds(&acc3b3(), POSTS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
 fn acc4_clears() {
     holds(&acc4(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
 fn acc4_holds_the_load() {
     holds(&acc4(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
 fn acc4_enters_in_air() {
     holds(&acc4(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
 fn acc4_links_run_clear() {
     holds(&acc4(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: P2 (A6, A7, DB: arc lead-in and lead-out)"]
 fn acc4_leads_are_arcs() {
     holds(&acc4().asking(ARCS), LEADS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: A8 (F18, minimum cutting radius)"]
 fn acc4_keeps_the_min_radius() {
     holds(&acc4().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then A9 (F34, link feed)"]
+#[ignore = "ACC: A9 (F34, link feed)"]
 fn acc4_links_at_the_link_feed() {
     holds(&acc4().asking(FAST), FEEDS);
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop, then P3 (A11: a film under a link holds the post)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post)"]
 fn acc4_posts() {
     holds(&acc4(), POSTS);
 }
