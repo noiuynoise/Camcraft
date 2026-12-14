@@ -66,7 +66,7 @@ pub(super) fn adaptive_ordered(region: Option<&Region>, center: &Region, p: &Poc
         Err(why) => why,
     };
     let s = PocketStrategy::OffsetRings;
-    let troch = if trochoid { super::pocket_troch::trochoid_passes(center, p)? } else { Err("is not tried here".to_owned()) };
+    let troch = if trochoid { super::min_turn::held(super::pocket_troch::trochoid_passes(center, p)?, p) } else { Err("is not tried here".to_owned()) };
     let note = match troch {
         Ok((passes, tnotes, room, joins)) => {
             let mut notes = vec![format!("adaptive: the HSM plan {why} - trochoidal loops cut {what} instead")];
@@ -80,6 +80,9 @@ pub(super) fn adaptive_ordered(region: Option<&Region>, center: &Region, p: &Poc
             start.label()
         ),
     };
+    if let Some((passes, ring_notes)) = super::min_rings::instead(center, p, start == PassStart::Outside)? {
+        return Ok((passes, super::pocket_hsm_start::area_notes(note, ring_notes), s, None, Vec::new()));
+    }
     let (passes, ring_notes) = match (region, start != PassStart::Auto) {
         (Some(reg), true) => {
             let side = StartSide { start, stock: stock.cloned(), around_part };
@@ -274,6 +277,7 @@ pub(super) fn hsm_passes(center: &Region, p: &PocketParams, stock: Option<&Regio
         bore,
         helix_r,
         smooth: r * SMOOTH_PER_R,
+        tune: p.links.tune,
     };
     for (i, comp) in comps.iter().enumerate() {
         let reach = comp.offset(r)?;

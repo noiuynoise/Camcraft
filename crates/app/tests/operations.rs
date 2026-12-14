@@ -64,6 +64,9 @@ mod contour_centre_distance;
 #[path = "operations/contour5d_window.rs"]
 mod contour5d_window;
 // #5890: a plain click picks one face (the flat top beside fillets), a double-click the tangent faces.
+// The side of each picked loop of a 2D Adaptive, and its stock contour.
+#[path = "operations/adaptive_loop_side.rs"]
+mod adaptive_loop_side;
 #[path = "operations/fillet_top_face.rs"]
 mod fillet_top_face;
 

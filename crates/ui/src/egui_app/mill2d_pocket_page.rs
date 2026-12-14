@@ -128,11 +128,12 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             climb,
             entry,
             helix_radius,
-            optimal_load, method, troch, blend_turns, blend_radius,
+            optimal_load, method, troch, tune, blend_turns, blend_radius,
             rest: _, // #1446: no rows on this page yet; the draft keeps the value
             corner_relief,
             tilt,
             pass_start, picks: _,
+            loops: _, // the Geometry page has them, with the picks
         } => roughing2d_pane(
             ui,
             world,
@@ -152,7 +153,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             climb,
             entry,
             helix_radius,
-            Some(optimal_load), Some((method, troch)),
+            Some(optimal_load), Some((method, troch, tune)),
             links, (blend_turns, blend_radius),
             corner_relief,
             tilt,

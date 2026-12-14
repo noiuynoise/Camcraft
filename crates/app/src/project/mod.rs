@@ -177,6 +177,8 @@ mod sinker_dto;
 pub use sinker_dto::*;
 mod contour_finish_dto;
 pub use contour_finish_dto::*;
+mod loop_side_dto;
+pub use loop_side_dto::*;
 mod trochoid_dto;
 pub use trochoid_dto::*;
 // #1444: the Slot Undercut's file mirror.

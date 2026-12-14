@@ -48,7 +48,7 @@ pub(super) fn ask() -> Ask {
 
 /// The ask at `load` (ae/D).
 pub(super) fn ask_at(load: f64) -> Ask {
-    Ask { r: R, leave: 0.0, step: crate::load::load_step(2.0 * R, load), limit: load * (1.0 + PLAN_TOL_ZONES), bite: super::BITE_LOAD, min_cut: 3.0 * R, helix_r: 2.0, gap: 0.005, climb: true, loops: None }
+    Ask { r: R, leave: 0.0, step: crate::load::load_step(2.0 * R, load), limit: load * (1.0 + PLAN_TOL_ZONES), bite: super::BITE_LOAD, min_cut: 3.0 * R, helix_r: 2.0, gap: 0.005, climb: true, loops: None, tune: crate::adaptive_tune::AdaptiveTune::NONE }
 }
 
 /// The length of the walks outside the legal centres (mm).
@@ -82,6 +82,11 @@ pub(super) fn unsafe_plan(stock: &Region, z: &AirZones, a: &Ask) -> Option<Strin
     }
     for (k, j) in z.joins.iter().enumerate() {
         let (Some(ret), Some(&from)) = (j, k.checked_sub(1).and_then(|i| z.walks.get(i)).and_then(|w| w.last())) else { continue };
+        // The chords the crossing law read are the chords posted.
+        let (land, start) = (legs(from, ret).last().map(|l| l.1), z.walks[k].first().copied());
+        if land != start {
+            return Some(format!("a link lands at {land:?}, its walk starts at {start:?}"));
+        }
         for (p, q, _, _) in legs(from, ret) {
             if outside(&z.map.legal, &[p, q]) > 1e-6 {
                 return Some(format!("a link leg leaves the legal centres at {p:?}"));
@@ -190,7 +195,7 @@ fn a_narrow_mouth_to_a_bay_clears_the_neck_then_the_bay() {
 
 #[test]
 fn around_a_boss_open_on_all_sides() {
-    air_share_is(&gated("G"), 0.085);
+    air_share_is(&gated("G"), 0.0755);
 }
 
 /// A run no link reaches (each link of it and of its landings on the lead
@@ -266,12 +271,13 @@ fn a_channel_entered_from_its_end_that_would_outlast_the_pass_cap_is_refused_by_
 #[ignore = "scratch readings"]
 fn readings() {
     let only = std::env::var("ZONES_ONLY").unwrap_or_default();
-    for (name, area, stock) in fixtures() {
-        if !only.is_empty() && !only.contains(&name[..1]) {
+    for f in super::air_zones_fixtures::sheet_fixtures() {
+        if !only.split(',').any(|o| o == f.id) {
             continue;
         }
+        let (name, area, stock) = (format!("{} {}", f.id, f.name), f.area, f.stock);
         let t = std::time::Instant::now();
-        let load = std::env::var("ZONES_LOAD").ok().and_then(|v| v.parse().ok()).unwrap_or(LOAD);
+        let load = f.load;
         match air_zones(&area, &stock, &ask_at(load)) {
             Ok(z) => println!(
                 "{name}: worst {:.3} at ({:.2}, {:.2}) rest {:.2}% cut {:.0} air {:.0} lift {:.0} noncut {:.2} air-share {:.3} hops {} walks {} crossings {} first {:?} off-legal {:.4} [{:.1}s] {:?}",
@@ -283,12 +289,13 @@ fn readings() {
     }
 }
 
-/// The 2D safety law on every sheet fixture that plans (A-U and the 5 and
+/// The 2D safety law on every sheet fixture that plans (A-AO and the 5 and
 /// t variants): a planned one must be [`safe`]; a refused one is visible,
 /// so it passes here. Skipped by name: the slow router-cap fixtures J, K,
 /// O, R, Rt, Jt (they refuse; their ignored pins cover them), and the
 /// fixtures that take over about 60 s in debug: H, I, L, M, S, U, Pt, Mt,
-/// Qt, Q5t. Covered: A-G, N, P, Q, T, E5, H5, P5, Et, E5t, P5t.
+/// Qt, Q5t. Covered: A-G, N, P, Q, T, V-AO, E5, H5, P5, V5, AE5, Et, E5t,
+/// P5t.
 #[test]
 fn every_planned_sheet_fixture_is_safe() {
     planned_sheet_fixtures_are_safe(|id| !SLOW_SHEET.contains(&id));

@@ -15,6 +15,13 @@ pub(super) fn restore_override_defaults(next: &OpParams, back: &mut Map<String, 
             "side": row.side.map(ChainSide::word), "reverse": row.reverse,
         })).collect::<Vec<_>>()));
     }
+    // The loop sides and the stock contour are skipped on save when empty,
+    // so a patch that clears one with `[]` stays a known field.
+    if let OpParams::Adaptive2D { .. } = next {
+        for key in ["loop_sides", "stock_contour"] {
+            back.entry(key).or_insert_with(|| json!([]));
+        }
+    }
     // #5169: an empty `tabs.suppress` / `tabs.overrides` is skipped on save,
     // so a patch that clears the list with `[]` stays a known field.
     let tabs = match next {

@@ -168,6 +168,7 @@ fn pocket_params(top: Height, bottom: Height, stepdown: f64) -> OpParams {
 
 fn adaptive_params(top: Height, bottom: Height, stepdown: f64) -> OpParams {
     OpParams::Adaptive2D {
+        tune: Default::default(),
         rest: None,
         blend_radius: None,
         blend_turns: false,
@@ -191,6 +192,7 @@ fn adaptive_params(top: Height, bottom: Height, stepdown: f64) -> OpParams {
         corner_relief: Default::default(),
         pass_start: Default::default(),
         picks: Default::default(),
+        loops: Default::default(),
     }
 }
 

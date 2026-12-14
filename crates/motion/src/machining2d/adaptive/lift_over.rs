@@ -9,7 +9,7 @@ use crate::geo2d::{Point2, Region};
 use crate::machining2d::slots::chord_clears;
 
 use super::front::dist;
-use super::lift_link::{LIFTS, LinkLaw, RAMP_RUN, Return, crosses_any, legs};
+use super::lift_link::{LinkLaw, Return, crosses_any, legs, ramp_run};
 use super::lift_split::Piece;
 
 /// The ways round a start a ramp onto it is tried from, where its lead
@@ -24,7 +24,7 @@ impl LinkLaw<'_> {
         let &to = p.pts.first()?;
         let ok = |down: &[Point2]| {
             let &top = down.first()?;
-            let ret = Return { lift: LIFTS[0], high: true, up: Vec::new(), via: Vec::new(), down: down.to_vec() };
+            let ret = Return { lift: self.lift, high: true, up: Vec::new(), via: Vec::new(), down: down.to_vec() };
             let lg = legs(top, &ret);
             let clear = self.center.contains(top)
                 && self.ras.stock_clear(top, self.r)
@@ -34,22 +34,23 @@ impl LinkLaw<'_> {
                 && !crosses_any(&lg, self.links);
             clear.then_some(ret)
         };
+        let ramp = ramp_run(self.lift);
         let mut run = 0.0;
         for k in (0..p.lead.len().saturating_sub(1)).rev() {
             run += dist(p.lead[k], p.lead[k + 1]);
-            if run < RAMP_RUN {
+            if run < ramp {
                 continue;
             }
             if let Some(ret) = ok(&p.lead[k..]) {
                 return Some(ret);
             }
-            if run > 4.0 * RAMP_RUN {
+            if run > 4.0 * ramp {
                 break;
             }
         }
         (0..SIDES).find_map(|k| {
             let t = k as f64 * std::f64::consts::TAU / SIDES as f64;
-            ok(&[Point2::new(to.x + RAMP_RUN * t.cos(), to.y + RAMP_RUN * t.sin()), to])
+            ok(&[Point2::new(to.x + ramp * t.cos(), to.y + ramp * t.sin()), to])
         })
     }
 }
@@ -93,7 +94,7 @@ mod tests {
         let on: Vec<Point2> = [5.04, 4.96].iter().flat_map(|&y| [p(45.0, y), p(65.0, y)]).collect();
         (swept.cut(&off), swept.cut(&on));
         let center = center.offset(0.5).unwrap_or(center);
-        let law = LinkLaw { ras: &ras, center: &center, links: &[], swept: &swept, stock: Some(&stock), r: R, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 2.0 * R, rim), orbit: (p(0.0, 0.0), 0.0) };
+        let law = LinkLaw { ras: &ras, center: &center, links: &[], swept: &swept, stock: Some(&stock), r: R, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 2.0 * R, rim), orbit: (p(0.0, 0.0), 0.0), lift: super::super::lift::MICROLIFT };
         let from = p(15.0, 5.0);
         let onto = |x: f64| Piece { pts: vec![p(x, 5.0), p(x + 5.0, 5.0)], lead: (0..=8).map(|k| p(x + 4.0 - 0.5 * k as f64, 5.0)).collect(), tail: Vec::new(), fine: None };
         assert_eq!(law.find(from, &[], &onto(50.0), None), None, "a lifted link through the wall");

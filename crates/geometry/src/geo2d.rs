@@ -392,6 +392,16 @@ impl Region {
     /// region, not an error: the generator decides what that means).
     /// Round joins keep corners circular within [`ARC_TOL_UNITS`].
     pub fn offset(&self, d: f64) -> Result<Region, GeoError> {
+        self.offset_round(d, ARC_TOL)
+    }
+
+    /// [`offset`](Self::offset) with its round joins flattened within
+    /// `arc_tol` mm, 1 nm to [`ARC_TOL`]: for a caller that reads the turn of the
+    /// offset's own arcs.
+    pub fn offset_round(&self, d: f64, arc_tol: f64) -> Result<Region, GeoError> {
+        if !(arc_tol.is_finite() && arc_tol > 0.0) {
+            return Err(GeoError::Invalid("arc tolerance of an offset must be finite and above 0".into()));
+        }
         if !d.is_finite() {
             return Err(GeoError::Invalid("non-finite offset distance".into()));
         }
@@ -404,7 +414,7 @@ impl Region {
             JoinType::Round,
             EndType::Polygon,
             MITER_LIMIT,
-            ARC_TOL_UNITS,
+            (arc_tol * SCALE).clamp(1.0, ARC_TOL_UNITS),
         )))
     }
 

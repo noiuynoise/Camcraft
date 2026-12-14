@@ -20,22 +20,44 @@ fn a_channel_has_its_centre_line_and_a_square_has_none_long_enough() {
     assert!(short, "{sq:?}");
 }
 
+/// The walk of `n` loops `adv` apart along a straight lane, run on.
+fn walk(sh: &Shape, line: &Line, adv: f64, n: usize) -> Vec<Vec<Point2>> {
+    let mut out: Vec<Vec<Point2>> = Vec::new();
+    let mut last: Option<Front> = None;
+    for k in 0..n {
+        let Some(f) = sh.front(line, k as f64 * adv, adv.max(SAMPLE), adv) else { panic!("loop {k}") };
+        let mut w = last.as_ref().map(Front::back).unwrap_or_default();
+        w.extend(f.pts.iter().copied());
+        out.push(w);
+        last = Some(f);
+    }
+    out
+}
+
 #[test]
 fn the_loops_stay_in_their_band_and_advance_climb() {
-    let line = Line::new(vec![Point2::new(0.0, 0.0), Point2::new(10.0, 0.0)]);
-    let ws: Vec<Vec<Point2>> = loops(&line, 1.0, 0.5, true).into_iter().map(|l| l.on).collect();
-    assert_eq!(ws.len(), 21);
+    for angle in [0.0f64, 37.0] {
+        let (s, c) = angle.to_radians().sin_cos();
+        loops_hold(Point2::new(c, s));
+    }
+}
+
+fn loops_hold(t: Point2) {
+    let line = Line::new(vec![Point2::new(0.0, 0.0), Point2::new(10.0 * t.x, 10.0 * t.y)]);
+    let ws = walk(&Shape::new(1.0, true), &line, 0.5, 21);
+    let along = |p: Point2| p.x * t.x + p.y * t.y;
+    let across = |p: Point2| p.y * t.x - p.x * t.y;
     for w in &ws {
-        assert!(w.iter().all(|p| p.y.abs() <= 1.0 + 1e-9), "{w:?}");
+        assert!(w.iter().all(|&p| across(p).abs() <= 1.0 + 1e-5), "{w:?}");
     }
     // A front arc runs from the right wall to the left one, ahead.
     let arc = &ws[0];
-    assert!(arc[0].y < 0.0 && arc[arc.len() - 1].y > 0.0 && arc.iter().any(|p| p.x > 0.8));
+    assert!(across(arc[0]) < 0.0 && across(arc[arc.len() - 1]) > 0.0 && arc.iter().any(|&p| along(p) > 0.8));
     // Each later piece runs on from the last one's end, back through
     // its cut to its start, and no chord of the lane crosses another.
     assert_eq!(ws[1][0], arc[arc.len() - 1]);
     assert!(ws[1].contains(&arc[0]));
-    let all: Vec<Point2> = ws.iter().flat_map(|w| w.iter().skip(usize::from(w.as_ptr() != ws[0].as_ptr())).copied()).collect();
+    let all: Vec<Point2> = ws.iter().enumerate().flat_map(|(k, w)| w.iter().skip(usize::from(k > 0)).copied()).collect();
     let cross = |a: Point2, b: Point2, c: Point2, d: Point2| {
         let o = |p: Point2, q: Point2, r: Point2| (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
         let near = |p: Point2, q: Point2| dist(p, q) < 1e-9;

@@ -33,11 +33,12 @@ pub(super) fn record(spans: &mut Vec<RoleSpan>, first: usize, end: usize, role: 
         return;
     }
     let last = end - 1;
-    if let Some(prev) = spans.last_mut() {
-        if prev.role == role && prev.last + 1 == first {
-            prev.last = last;
-            return;
-        }
+    if let Some(prev) = spans.last_mut()
+        && prev.role == role
+        && prev.last + 1 == first
+    {
+        prev.last = last;
+        return;
     }
     spans.push(RoleSpan { first, last, role });
 }

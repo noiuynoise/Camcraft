@@ -609,6 +609,13 @@ pub enum CommandKind {
         name: String,
         items: Vec<GeoSel>,
     },
+    /// The machined side of the picks of a 2D Adaptive (the Geometry tab's
+    /// Inside / Outside toggle); `items` is the pick list as it stands.
+    SetLoopSides {
+        name: String,
+        items: Vec<GeoSel>,
+        sides: Vec<camcraft_app::operation::LoopSideRow>,
+    },
     /// The second click of a double-click (#5890): undo the pick step the
     /// first click made, then set the list, so the pair is one undo step.
     ReplaceOperationGeometry {
@@ -4147,6 +4154,7 @@ impl State {
                 }
             }
             CommandKind::SetOperationGeometry { name, items } => self.set_geometry(&name, items, false),
+            CommandKind::SetLoopSides { name, items, sides } => self.set_loop_sides(&name, items, sides),
             CommandKind::ReplaceOperationGeometry { name, items } => self.set_geometry(&name, items, true),
             CommandKind::DeleteOperation(name) => match DeleteOperation::new(&self.world, &name) {
                 Ok(command) => {

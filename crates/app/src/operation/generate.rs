@@ -23,6 +23,9 @@ pub fn generate(
 mod run_job;
 pub use run_job::run_job;
 
+/// The Spiral's microlift height stored on a Trochoidal operation.
+const MICROLIFT_NOT_READ: &str = "microlift height is not read by the Trochoidal method - its Return sets the lift of its loops";
+
 /// #3035: the areas the Offset rings cut in place of the planned order -
 /// a warning, not only a note; advisory (the rings are verified). #3542:
 /// the cause comes from the notes, not from the op kind - a Pocket, an
@@ -57,6 +60,17 @@ pub fn area_left_uncut(path: &Toolpath) -> Vec<Warning> {
         .collect()
 }
 
+/// Plan A8: each corner the minimum cutting radius leaves standing - one
+/// advisory warning a corner, with its place and its share, for a rest pass.
+#[must_use]
+pub fn corners_left(path: &Toolpath) -> Vec<Warning> {
+    let at = path.moves.iter().position(|m| m.kind != crate::cl::MoveKind::Rapid).unwrap_or(0);
+    crate::machining2d::corners_left(&path.notes)
+        .into_iter()
+        .map(|c| Warning::CornerLeft { at, x_mm: c.x, y_mm: c.y, z_mm: c.z, area_mm2: c.area, share_pct: c.share, radius_mm: c.radius })
+        .collect()
+}
+
 /// #3748: the start-side pass whose user selected a Helix, Ramp or Plunge
 /// lead-in where the Arc entry from the air applies - one advisory
 /// warning that names the selected type, the recommended Arc and the
@@ -86,6 +100,13 @@ pub fn entry_not_recommended(path: &Toolpath) -> Option<Warning> {
 pub fn cleanup_engagement_warning(path: &Toolpath) -> Option<Warning> {
     let (at, measured_deg, limit_deg) = crate::machining2d::cleanup_engagement_move(path)?;
     Some(Warning::EngagementExceeded { at, measured_deg, limit_deg })
+}
+
+/// A 2D Adaptive loop set to Outside with no stock contour chosen: the
+/// setup stock's outline was assumed, and the operation says it.
+fn stock_assumed(path: &Toolpath) -> Warning {
+    let at = path.moves.iter().position(|m| m.kind != crate::cl::MoveKind::Rapid).unwrap_or(0);
+    Warning::SetupStockAssumed { at }
 }
 
 /// [`run_job`]'s body: every arm, unchanged.
@@ -137,6 +158,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         rotary_axis,
         part_solid,
         around_part,
+        outside_loops,
+        setup_stock_assumed,
         open_band,
         mut keep_parts,
         mut neighbour_parts,
@@ -1258,6 +1281,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             optimal_load,
             method,
             troch,
+            tune,
             blend_turns,
             blend_radius,
             rest,
@@ -1289,6 +1313,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 m_gen,
                 frame.as_ref(),
             )?;
+            // Plan A9: the operation's settings ride its planners' links. The
+            // Trochoidal method has its own Return; the Spiral's height is
+            // not read there, and that is said below.
+            let trochoidal_method = *method == machining2d::AdaptiveMethod::Trochoidal;
+            lk.tune = crate::links::AdaptiveTune { microlift: tune.microlift.filter(|_| !trochoidal_method), ..*tune };
             let mut pp = PocketParams {
                 links: lk,
                 tool_diameter: d,
@@ -1310,6 +1339,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 blend_radius: *blend_radius,
             };
             pp.validate()?;
+            if let Some(why) = lk.tune.refusal().or_else(|| lk.tune.lift_refusal(pp.clearance_z - pp.top_z)).or_else(|| lk.tune.radius_refusal(0.5 * d)) {
+                return Err(GenError::Invalid(format!("2D Adaptive: {why}")));
+            }
             let (relieved_region, zones) = super::corner_relief::check_op_relief(
                 &region,
                 &super::corner_relief::JobReliefCtx {
@@ -1443,6 +1475,16 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 pp.links.approach.material_top = Some(m);
                 lk = pp.links;
                 (path, air) = adaptive(&pp)?;
+            }
+            // Plan A8 (F18): whatever road planned it, no cut of the finished
+            // path turns tighter than the minimum asked.
+            if let Some(why) = tune.min_radius.and_then(|rho| machining2d::min_radius_refusal(&path, rho)) {
+                return Err(GenError::Invalid(format!("2D Adaptive: {why}")).with_ghost(&path));
+            }
+            // Plan A9 (F34): the links at the link feed, on the finished path.
+            lk.tune.feed_links(&mut path, *feed);
+            if trochoidal_method && tune.microlift.is_some() {
+                super::predrilled_entry::say(&mut path, vec![MICROLIFT_NOT_READ.to_owned()]);
             }
             // #1446 / #3355: the rest pass keeps its own order; a pass
             // start choice is named as not used, never dropped silently.
@@ -4531,7 +4573,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     let path = super::turning_holder_steel::noted(path, &params, lathe_body.is_some(), &unread_steel);
     // #1655, #2438: a band or corner of the stock around the part that the
     // tool cannot reach gets no pass - the op names it.
-    let cleared_around = around_part || (matches!(src, SrcRef::Stock) && !keep_parts.is_empty());
+    let cleared_around = around_part || outside_loops || (matches!(src, SrcRef::Stock) && !keep_parts.is_empty());
     let around_stock;
     let narrow_stock = if !cleared_around {
         None
@@ -4790,7 +4832,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // and feed plunge are re-read on the sure prior grid (#6260).
             // The verifier re-reads law (c)'s own reach warnings before
             // joining the laws above.
-            super::prior_reread::acquit_dives(&path, &mut verify_prior, geom.radius, &mut warns);
+            super::prior_reread::acquit_descents(&path, &mut verify_prior, geom.radius, thin_missed.is_some(), &mut warns);
             // #1444: an undercut answers to the part's solid with the
             // cutter's real head and neck (a stock source: the kept
             // parts, below), and its Z-move and neck convictions are
@@ -5056,9 +5098,12 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             warns.extend(strategy_fallback(&path));
             // #6102: pieces a zone plan left uncut - advisory, one each.
             warns.extend(area_left_uncut(&path));
+            // Plan A8: corners a minimum cutting radius leaves - advisory.
+            warns.extend(corners_left(&path));
             // #3849: trochoidal clean-up passes that still exceed the
             // engagement limit - advisory (verified path, load risk).
             warns.extend(cleanup_engagement_warning(&path));
+            warns.extend(setup_stock_assumed.then(|| stock_assumed(&path)));
             // #3748: a selected entry that is not the recommended Arc on a
             // start-side pass - one advisory warning, the entry kept.
             let advice = entry_not_recommended(&path);

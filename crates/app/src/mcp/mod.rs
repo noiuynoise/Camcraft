@@ -84,6 +84,7 @@ mod hole_pattern_tools;
 // #6098: one picked hole in or out of a hole list.
 mod hole_pick_tools;
 mod pick;
+mod pick_sides;
 // #979: the box pick, the viewport's Ctrl+drag box select headless.
 mod box_pick;
 mod pockets;

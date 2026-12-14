@@ -351,6 +351,20 @@ pub enum ParamsDto {
         /// #1588: loop width (mm); absent uses all medial room.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         loop_width: Option<f64>,
+        /// No cut turns tighter than this radius (mm, on the
+        /// tool's centre line), inside corners included: the corner stock
+        /// left is reported for a rest pass; absent is every earlier file
+        /// (each strategy's own corners) - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_cutting_radius: Option<f64>,
+        /// The lift (mm) of a link over the cleared floor, Spiral method
+        /// only; absent is 0.3 mm, every earlier file - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        microlift_height: Option<f64>,
+        /// The feed (mm/min) of the links between passes: rise, route and
+        /// landing; absent is the cutting `feed` - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link_feed: Option<f64>,
         /// #1733 arc turns: absent (written only when ON) is the sharp
         /// walk every earlier file held - no version step.
         #[serde(default, skip_serializing_if = "is_false")]
@@ -374,6 +388,15 @@ pub enum ParamsDto {
         pass_start: PassStartDto,
         #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
         picks: PathPicksDto,
+        /// The machined side of each picked loop; a pick with no row is
+        /// `inside`, and absent is every earlier file. A file with a row
+        /// says v98.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        loop_sides: Vec<LoopSideRowDto>,
+        /// The declared stock outlines (`["stock_outline"]`) that a loop set
+        /// to `outside` is cleared out to; absent is not chosen.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        stock_contour: Vec<StockContourDto>,
     },
     /// 2D Offset (M2.4 A): the same arm minus the engagement door -
     /// style-A rings are spaced by the stepover alone.

@@ -254,7 +254,7 @@ pub(super) fn is_part_kept_kind(params: &OpParams, src: &SrcRef) -> bool {
 /// source: on a part source ([`neighbour_parts`]) the setup's other
 /// parts, on a stock source ([`parts_in_stock`]) every part. Empty for a
 /// kind that carries no such law.
-fn kept_models(
+pub(super) fn kept_models(
     world: &flecs_ecs::prelude::World,
     setup: Option<&str>,
     params: &OpParams,

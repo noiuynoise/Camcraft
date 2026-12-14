@@ -96,7 +96,9 @@ pub(crate) use zones::Ask as ZoneAsk;
 pub(crate) use zones::WINDOW_PER_R as ZONE_WINDOW_PER_R;
 pub(crate) use zones::Loops as ZoneLoops;
 pub(crate) use lift_link::Return;
-pub(crate) use loops::boundary_dist;
+pub(crate) use loops::{boundary_dist, nearest_on_boundary};
+#[cfg(test)]
+pub(crate) use air_zones_fixtures::fixture_maps;
 pub(crate) use medial::{Spine, spine as medial_spine};
 /// The plan's chord sagitta (`morph`): the finest tessellation the
 /// pocket family posts, which `quality` walks arcs at.
@@ -164,6 +166,8 @@ pub(crate) struct AdaptiveSpec {
     pub helix_r: f64,
     /// Lead / link arc radius (mm): the smoothing radius.
     pub smooth: f64,
+    /// The operation's settings over every planner.
+    pub tune: crate::adaptive_tune::AdaptiveTune,
 }
 
 /// The plan: cutter-center walks (each starts where the previous one
@@ -302,7 +306,7 @@ fn plan_within(reach: &Region, center: &Region, s: &AdaptiveSpec, work: budget::
     let mut out = std::mem::take(&mut p.plan);
     match lifted {
         Some(l) => {
-            out.notes.push(lift::note(&l));
+            out.notes.push(lift::note(&l, s.tune.lift()));
             out.rest = l.ras.standing() as f64 * l.ras.h * l.ras.h;
             p.worst = l.worst;
             (out.passes, out.joins) = (l.passes, l.joins);
@@ -363,12 +367,18 @@ mod tests;
 #[cfg(test)]
 mod lift_tests;
 #[cfg(test)]
+mod posted_link_tests;
+#[cfg(test)]
 mod troch_tests;
 #[cfg(test)]
 pub(super) mod air_zones_tests;
 #[cfg(test)]
+mod zones_round_tests;
+#[cfg(test)]
 mod air_zones_dump;
 #[cfg(test)]
 pub(super) mod air_zones_fixtures;
+#[cfg(test)]
+mod air_zones_lanes_tests;
 #[cfg(test)]
 mod air_zones_pins;

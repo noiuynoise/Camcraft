@@ -303,7 +303,7 @@ pub use engine::{verify, verify_bodies, verify_bodies_with_prior};
 pub use flute_reach::{flute_note, flute_reach};
 pub use thread_bore::{CHORD_CREDIT, ThreadBore};
 pub use air::cuts_no_material;
-pub use prior::{acquit_by_prior, acquit_plunge_by_prior, prior_material_top, prior_surface};
+pub use prior::{acquit_by_prior, acquit_centre_cut_by_prior, acquit_plunge_by_prior, prior_material_top, prior_surface};
 pub use undercut::acquit_undercut_by_prior;
 pub use prior_traverse::{acquit_traverses_by_prior, Traverse};
 pub use prior_leave::{convict_rapids_through_leave, is_vertical_rapid, part_top_in_disc, LeaveLaw, FEED_NEAR, LEAVE_TOL, VERTICAL_TOL};

@@ -46,10 +46,41 @@ pub(super) struct Stock {
     r: f64,
     rim: f64,
     step: f64,
+    /// Chords shorter than this (mm) are read together, as one chord up to
+    /// it; 0 reads each alone. The arcs of a minimum cutting radius are
+    /// drawn far finer than the stock's cells, and each reading cuts a disc.
+    merge: f64,
+}
+
+impl Stock {
+    /// [`LoadOracle::walk`], short chords read together.
+    fn merged(&mut self, pts: &[Point2]) -> Vec<(f64, Point2)> {
+        let mut out = Vec::with_capacity(pts.len());
+        let mut i = 0;
+        while i + 1 < pts.len() {
+            let (mut j, mut len) = (i + 1, 0.0);
+            while let (Some(a), Some(b)) = (pts.get(j - 1), pts.get(j)) {
+                let l = (b.x - a.x).hypot(b.y - a.y);
+                if j > i + 1 && len + l > self.merge {
+                    break;
+                }
+                len += l;
+                j += 1;
+            }
+            let (deg, at) = self.ras.walk(&[pts[i], pts[j - 1]], self.r, self.rim, self.step);
+            let load = load_at_rim(deg, 2.0 * self.r, self.rim);
+            out.extend((i + 1..j).map(|_| (load, at)));
+            i = j - 1;
+        }
+        out
+    }
 }
 
 impl LoadOracle for Stock {
     fn walk(&mut self, pts: &[Point2]) -> Vec<(f64, Point2)> {
+        if self.merge > 0.0 {
+            return self.merged(pts);
+        }
         let d = 2.0 * self.r;
         pts.windows(2)
             .map(|w| {
@@ -73,6 +104,8 @@ pub(super) struct Links<'a> {
     solid: Vec<bool>,
     bite: f64,
     orbit: (Point2, f64),
+    /// The least lift of a return (mm).
+    lift: f64,
     /// The walks posted: the crossing law's.
     kept: Kept,
     /// The routed returns searched for in vain ([`ROUTE_MISSES_MAX`]).
@@ -89,8 +122,19 @@ pub(super) struct Links<'a> {
 
 impl Links<'_> {
     fn law<'b>(&'b self, s: &'b Stock) -> LinkLaw<'b> {
-        LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, stock: Some(self.stock), r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit }
+        LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, stock: Some(self.stock), r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit, lift: self.lift }
     }
+}
+
+/// The run `pass` with its air `lead`, which ends on the run's first point
+/// as it is posted: the crossing law may have moved that by a rounding
+/// (`uncrossed`).
+fn landing(lead: &[Point2], pass: &[Point2]) -> Piece {
+    let mut lead = lead.to_vec();
+    if let (Some(end), Some(&p0)) = (lead.last_mut(), pass.first()) {
+        *end = p0;
+    }
+    Piece { pts: pass.to_vec(), lead, tail: Vec::new(), fine: None }
 }
 
 impl FloorRouter<Stock> for Links<'_> {
@@ -106,7 +150,7 @@ impl FloorRouter<Stock> for Links<'_> {
             }
         }
         let law = self.law(s);
-        let p = Piece { pts: pass.to_vec(), lead: lead.to_vec(), tail: Vec::new(), fine: None };
+        let p = landing(lead, pass);
         let wide = std::cell::OnceCell::new();
         // The same cells less each one not proved cut whole: a film between
         // two rows of cell centres stands unseen on the first map, so its
@@ -154,7 +198,7 @@ impl FloorRouter<Stock> for Links<'_> {
         if self.refuse.contains(&self.calls.saturating_sub(1)) {
             return None;
         }
-        let p = Piece { pts: pass.to_vec(), lead: lead.to_vec(), tail: Vec::new(), fine: None };
+        let p = landing(lead, pass);
         let ret = self.law(s).over(&p, self.stock)?;
         self.legs.push(legs(*ret.down.first()?, &ret));
         Some(ret)
@@ -262,9 +306,11 @@ pub(super) fn air_zones_with(area: &Region, stock: &Region, ask: &Ask, #[cfg(tes
     let step = r / 10.0;
     let bite = deg_at_rim(BITE_LOAD, d, rim);
     let ras0 = ras.clone();
-    let mut st = Stock { ras, r, rim, step };
+    // A merged chord stays within a hundredth of the radius of its arc.
+    let merge = ask.tune.min_radius.map_or(0.0, |rho| (0.25 * rho).min(0.5 * step));
+    let mut st = Stock { ras, r, rim, step, merge };
     let band = map.keep.offset(ask.leave + ROUTE_MARGIN_CELLS * ras0.h).map_err(|e| e.to_string())?;
-    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), stock, solid: solid_cells(&ras0), bite, orbit: (Point2::default(), 0.0), kept: Kept::default(), misses: std::cell::Cell::new(0), landed: 0, #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
+    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), stock, solid: solid_cells(&ras0), bite, orbit: (Point2::default(), 0.0), lift: ask.tune.lift(), kept: Kept::default(), misses: std::cell::Cell::new(0), landed: 0, #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
     let plan = zones::plan(&map, ask, &mut st, &mut links).map_err(|e| e.to_string())?;
     let mut notes = plan.notes;
     let highs = plan.joins.iter().flatten().filter(|j| j.high).count();
@@ -273,7 +319,7 @@ pub(super) fn air_zones_with(area: &Region, stock: &Region, ask: &Ask, #[cfg(tes
     }
     let travel = travel(&ras0, &plan.walks, &plan.joins, (r, rim, step, bite));
     // The gates' own reading: the walks on a fresh stock.
-    let mut re = Stock { ras: ras0, r, rim, step };
+    let mut re = Stock { ras: ras0, r, rim, step, merge };
     let mut worst = plan.worst;
     #[cfg(test)]
     let mut marks = Vec::with_capacity(plan.walks.len());

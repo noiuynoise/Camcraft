@@ -1,6 +1,7 @@
 //! The zone plan's plot fixtures A-U and their load / method variants
 //! (#6102): synthetic stocks and areas for the plot sheet and the pins
-//! on it. A-G are the prototype's (`air_zones_tests::fixtures`). Ours.
+//! on it. A-G are the prototype's (`air_zones_tests::fixtures`); V-AO are
+//! the bands of stock narrower than the tool round a part (plan A4). Ours.
 
 use super::air_zones::AirZones;
 use super::air_zones_tests::{fixtures, poly, rect};
@@ -44,6 +45,49 @@ fn d(a: &Region, b: &Region) -> Region {
     a.difference(b).unwrap_or_else(|e| panic!("difference {e}"))
 }
 
+/// `a` grown by `w` with round corners (a band of even width round it).
+fn grown(a: &Region, w: f64) -> Region {
+    a.offset(w).unwrap_or_else(|e| panic!("offset {e}"))
+}
+
+/// The bands of stock narrower than the 10 mm tool, open to the air on
+/// their outer side (plan A4): the part is the keep, the area all the rest.
+/// The load width of a pass is 1.464 mm.
+pub(super) fn bands() -> Vec<Fixture> {
+    let part = rect(-20.0, -15.0, 20.0, 15.0);
+    let round = |m: [f64; 4]| rect(-20.0 - m[0], -15.0 - m[1], 20.0 + m[2], 15.0 + m[3]);
+    let boss = ngon(0.0, 0.0, 15.0, 96);
+    let ell = u(&rect(-25.0, -25.0, -5.0, 25.0), &rect(-25.0, -25.0, 25.0, -5.0));
+    // The same L with an R8 inside corner, wider than the tool.
+    let fillet = d(&rect(-5.5, -5.5, 3.0, 3.0), &ngon(3.0, 3.0, 8.0, 96));
+    let ell_round = u(&ell, &fillet);
+    let tri = |k: f64| poly(&[(-28.0 * k, -10.0 * k), (34.0 * k, -10.0 * k), (-6.0 * k, 20.0 * k)]);
+    let cases: Vec<(&str, &str, Region, Region)> = vec![
+        ("V", "2 mm band on all sides, box in a box", part.clone(), round([2.0; 4])),
+        ("W", "3 mm band on all sides, box in a box", part.clone(), round([3.0; 4])),
+        ("X", "2 mm band round a round boss", boss.clone(), grown(&boss, 2.0)),
+        ("Y", "2 mm band along an L, sharp inside corner", ell.clone(), grown(&ell, 2.0)),
+        ("Z", "uneven band: 2 mm at -X, 12 mm at +X", part.clone(), round([2.0, 2.0, 12.0, 2.0])),
+        ("AA", "0.5 mm band on all sides", part.clone(), round([0.5; 4])),
+        ("AB", "1.3 mm band, just under the load width", part.clone(), round([1.3; 4])),
+        ("AC", "1.6 mm band, just over the load width", part.clone(), round([1.6; 4])),
+        ("AD", "5 mm band on all sides", part.clone(), round([5.0; 4])),
+        ("AE", "8 mm band on all sides", part.clone(), round([8.0; 4])),
+        ("AF", "10 mm band, the tool's diameter", part.clone(), round([10.0; 4])),
+        ("AG", "2 mm band on one side", part.clone(), round([0.0, 0.0, 2.0, 0.0])),
+        ("AH", "2 mm band on two sides at a corner", part.clone(), round([0.0, 0.0, 2.0, 2.0])),
+        ("AI", "2 mm band on two opposite sides", part.clone(), round([0.0, 2.0, 0.0, 2.0])),
+        ("AJ", "2 mm band on three sides", part.clone(), round([2.0, 2.0, 2.0, 0.0])),
+        ("AK", "2 to 3.3 mm band round a triangle, mitred", tri(1.0), tri(1.2)),
+        ("AL", "2 mm band along an L, R8 inside corner", ell_round.clone(), grown(&ell_round, 2.0)),
+        ("AM", "2 mm band, even width round sharp corners", part.clone(), grown(&part, 2.0)),
+        ("AN", "5 mm band along an L, sharp inside corner", ell.clone(), grown(&ell, 5.0)),
+        ("AO", "1.3 mm band, even width round sharp corners", part.clone(), grown(&part, 1.3)),
+    ];
+    let window = rect(-60.0, -60.0, 60.0, 60.0);
+    cases.into_iter().map(|(id, name, keep, stock)| Fixture { id: id.into(), name: name.into(), area: d(&window, &keep), stock, load: DEFAULT_OPTIMAL_LOAD }).collect()
+}
+
 /// Every fixture, in the sheet's order.
 pub(crate) fn sheet_fixtures() -> Vec<Fixture> {
     let dl = DEFAULT_OPTIMAL_LOAD;
@@ -79,10 +123,11 @@ pub(crate) fn sheet_fixtures() -> Vec<Fixture> {
     add("T", "diamond touching +X stock edge at a point", d(&big, &dia), &stock, dl);
     let keep_u = u(&ngon(-5.0, 0.0, 7.5, 96), &rect(-5.0, -7.5, 20.0, 7.5));
     add("U", "D-ended bar, 96-gon r 7.5, open all round", d(&big, &keep_u), &stock, dl);
+    v.extend(bands());
     // The load 0.5 variants, then the Trochoidal method's.
     let by = |v: &[Fixture], id: &str| v.iter().find(|f| f.id == id).cloned().unwrap_or_else(|| panic!("no fixture {id}"));
     let mut more = Vec::new();
-    for (id, src) in [("E5", "E"), ("H5", "H"), ("P5", "P")] {
+    for (id, src) in [("E5", "E"), ("H5", "H"), ("P5", "P"), ("V5", "V"), ("AE5", "AE")] {
         more.push(Fixture { id: id.into(), load: 0.5, ..by(&v, src) });
     }
     v.extend(more);
@@ -107,4 +152,10 @@ pub(super) fn walk_kinds(z: &AirZones) -> Vec<&'static str> {
             WalkKind::Neck => "neck",
         })
         .collect()
+}
+
+/// The level's regions of every Spiral sheet fixture under `tune`.
+pub(crate) fn fixture_maps(tune: crate::adaptive_tune::AdaptiveTune) -> Vec<(String, Result<super::zones::Map, super::zones::ZoneError>)> {
+    let all = sheet_fixtures().into_iter().filter(|f| !f.troch());
+    all.map(|f| (f.id.clone(), super::zones::Map::new(&f.area, &f.stock, &super::zones::Ask { tune, ..super::air_zones_tests::ask_at(f.load) }))).collect()
 }

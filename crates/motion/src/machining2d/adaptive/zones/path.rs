@@ -1,7 +1,6 @@
 //! Polyline work for the zone plan (`zones`): lengths, a closed ring
-//! read by arc length (stretches, leads and tails cut from it), the
-//! nearest point of a region's boundary, and the morph turn that joins
-//! two closed rings as one spiral. Elementary plane geometry; ours.
+//! read by arc length (stretches, leads and tails cut from it), and the
+//! nearest point of a region's boundary. Elementary plane geometry; ours.
 
 use crate::geo2d::{GeoError, Loop, Point2, Region};
 
@@ -187,40 +186,4 @@ impl Ring {
         out.dedup_by(|a, b| dist(*a, *b) <= 1e-12);
         out
     }
-}
-
-/// `pts` resampled to `n` equal steps of arc length.
-fn resample(pts: &[Point2], n: usize) -> Vec<Point2> {
-    let total = length(pts);
-    let mut out = Vec::with_capacity(n + 1);
-    let (mut k, mut acc) = (0usize, 0.0);
-    for i in 0..=n {
-        let want = total * i as f64 / n as f64;
-        while k + 2 < pts.len() && acc + dist(pts[k], pts[k + 1]) < want {
-            acc += dist(pts[k], pts[k + 1]);
-            k += 1;
-        }
-        let seg = dist(pts[k], pts[(k + 1).min(pts.len() - 1)]);
-        let t = if seg > 0.0 { ((want - acc) / seg).clamp(0.0, 1.0) } else { 0.0 };
-        out.push(lerp(pts[k], pts[(k + 1).min(pts.len() - 1)], t));
-    }
-    out
-}
-
-/// The samples of one morph turn.
-const MORPH_SAMPLES: usize = 240;
-
-/// One turn spiralling from the closed ring `prev` (the tool on it at
-/// `here`) onto the closed ring `ring` (walked from its point nearest
-/// `here`), then the whole of `ring`: two rings as one spiral, never a
-/// straight step out into the material.
-pub(super) fn morph(prev: &Ring, ring: &Ring, here: Point2) -> Vec<Point2> {
-    let n = MORPH_SAMPLES;
-    let (s_new, s_old) = (ring.param(here), prev.param(here));
-    let new = resample(&ring.sub(s_new, s_new + ring.len()), n);
-    let old = resample(&prev.sub(s_old, s_old + prev.len()), n);
-    let mut out: Vec<Point2> = (0..=n).map(|i| lerp(old[i], new[i], i as f64 / n as f64)).collect();
-    out.extend_from_slice(&new[1..]);
-    out.dedup_by(|a, b| dist(*a, *b) <= 1e-9);
-    out
 }

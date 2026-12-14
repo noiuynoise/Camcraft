@@ -3,7 +3,7 @@
 //! outside source.
 
 use camcraft_app::commands::SetOperationGeometry;
-use camcraft_app::operation::GeoSel;
+use camcraft_app::operation::{GeoSel, LoopSideRow};
 
 use crate::state::{ErrorScope, State};
 
@@ -29,6 +29,21 @@ impl State {
                 self.last_pick_entry = self.history.top_id().map(|id| (name.to_owned(), id));
                 self.doc_version += 1;
                 *self.status = format!("geometry selection updated for {name}");
+            }
+            Err(err) => {
+                self.refuse(ErrorScope::Operation, format!("geometry selection not updated: {err}"));
+            }
+        }
+    }
+    /// Set the machined side of each pick, as one undo step of its own (it
+    /// is no pick, so a double-click never folds it).
+    pub(crate) fn set_loop_sides(&mut self, name: &str, items: Vec<GeoSel>, sides: Vec<LoopSideRow>) {
+        self.last_pick_entry = None;
+        match SetOperationGeometry::with_loop_sides(&self.world, name, items, sides) {
+            Ok(command) => {
+                self.history.execute(&self.world, command);
+                self.doc_version += 1;
+                *self.status = format!("loop side updated for {name}");
             }
             Err(err) => {
                 self.refuse(ErrorScope::Operation, format!("geometry selection not updated: {err}"));

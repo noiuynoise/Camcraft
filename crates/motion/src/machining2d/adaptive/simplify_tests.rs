@@ -164,6 +164,7 @@ fn a_fine_ended_slot_charges_growth_vertices_near_its_coarse_twin() {
             bore: r + 1.2,
             helix_r: 1.2,
             smooth: 2.5,
+            tune: crate::adaptive_tune::AdaptiveTune::NONE,
         };
         PEAK.with(|c| c.set(0));
         let t0 = std::time::Instant::now();

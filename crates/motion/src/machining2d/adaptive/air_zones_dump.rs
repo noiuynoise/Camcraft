@@ -12,6 +12,7 @@ use super::lift_link::legs;
 use super::raster::Raster;
 use super::zones::{Ask, Loops, Map, pieces};
 use super::{BITE_LOAD, GRID_PER_D, boundary_dist};
+use crate::adaptive_tune::AdaptiveTune;
 use crate::geo2d::{Point2, Region};
 
 /// Heights of the dump's moves (mm): clearance, top of stock, floor.
@@ -182,19 +183,21 @@ fn map_json(case: &mut Value, m: &Map, stock: &Region, remove: &Region) {
 /// pass, Trochoidal lane loop, neck clearing pass) and cut flags, each
 /// floor link's legs read on a replay stock, the stats. `SHEET_ONLY`
 /// (ids, comma separated) picks fixtures, `SHEET_JSON` the output (default
-/// `/tmp/zone-plots/sheet.json`). A refused fixture is dumped with its
+/// `/tmp/zone-plots/sheet.json`), `SHEET_MIN_RADIUS` a minimum cutting
+/// radius (mm). A refused fixture is dumped with its
 /// reason; some take minutes to refuse (R, J, K, O).
 #[test]
 #[ignore = "writes the plot sheet's JSON (tools/zone-plots)"]
 fn dump_sheet_plans() {
     let only = std::env::var("SHEET_ONLY").unwrap_or_default();
+    let rho = std::env::var("SHEET_MIN_RADIUS").ok().and_then(|v| v.parse::<f64>().ok());
     let mut cases = Vec::new();
     for f in sheet_fixtures() {
         if !only.is_empty() && !only.split(',').any(|o| o == f.id) {
             continue;
         }
         let (id, area, stock) = (&f.id, &f.area, &f.stock);
-        let a = Ask { loops: f.troch().then_some(Loops { width: None }), ..ask_at(f.load) };
+        let a = Ask { loops: f.troch().then_some(Loops { width: None }), tune: AdaptiveTune { min_radius: rho, ..AdaptiveTune::NONE }, ..ask_at(f.load) };
         let t0 = std::time::Instant::now();
         let mut case = json!({"id": id, "name": f.name, "load": f.load, "method": if a.loops.is_some() { "Trochoidal" } else { "Spiral" }, "stock": geo(stock), "area": geo(area)});
         let remove = stock.intersect(area).unwrap_or_default();

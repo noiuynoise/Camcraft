@@ -845,6 +845,7 @@ fn seed_pocket(c: &Carried) -> OpParams {
 /// (optimal_load) stays visible.
 fn seed_adaptive2d(c: &Carried) -> OpParams {
     OpParams::Adaptive2D {
+        tune: Default::default(),
         blend_radius: None, blend_turns: false,
         corner_relief: crate::machining2d::CornerRelief::default(),
         links: crate::links::Links::PLANAR,
@@ -867,6 +868,7 @@ fn seed_adaptive2d(c: &Carried) -> OpParams {
         tilt: c.tilt,
         pass_start: crate::machining2d::PassStart::Auto,
         picks: crate::path_picks::PathPicks::default(),
+        loops: Default::default(),
     }
 }
 

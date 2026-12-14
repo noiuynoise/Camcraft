@@ -251,3 +251,115 @@ fn a_tessellated_round_end_plans_from_the_air_with_no_crossing_loop() {
         assert!(t.notes.iter().any(|n| n.contains("leaves 0.00% of the reachable stock")), "{start:?}: {:?}", t.notes);
     }
 }
+
+/// Plan A4: an even margin of 0.5 to 9 mm round a part, narrower than the
+/// 10 mm tool, is planned from the air under Auto as an operation.
+#[test]
+fn an_even_margin_narrower_than_the_tool_is_planned_from_the_air() {
+    let part = rect(-20.0, -15.0, 20.0, 15.0);
+    let mut bad = Vec::new();
+    for w in [0.5, 1.0, 1.3, 1.6, 2.0, 2.5, 3.0, 4.0, 6.0, 9.0] {
+        let stock = rect(-20.0 - w, -15.0 - w, 20.0 + w, 15.0 + w);
+        let Ok(area) = stock.difference(&part) else { panic!("area") };
+        match adaptive_op_spiral(&area, &params(), &[], &CornerRelief::default(), &side(PassStart::Auto), Some(&stock)) {
+            Ok((t, air)) => {
+                let (d, at) = clearance(&t, &part, params().top_z);
+                if !air || d < 0.5 * params().tool_diameter - OFFSET_CHORD {
+                    bad.push(format!("{w}: air {air}, move {at} stands {d:.6} mm off the part, {:?}", t.notes));
+                }
+            }
+            Err(e) => bad.push(format!("{w}: {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// The stock (mm2) of `area` no move of `t` at its floor sweeps, but the
+/// film of the offsets' arc margin.
+fn uncut(t: &Toolpath, area: &Region, stock: &Region) -> Region {
+    let p = params();
+    let floor: Vec<Vec<Point2>> =
+        t.moves.iter().filter(|m| m.kind != crate::cl::MoveKind::Rapid && m.from.z.max(m.to.z) < p.bottom_z + 1e-6).flat_map(|m| m.chords(1e-3)).map(|(a, b)| vec![a, b]).collect();
+    let swept = Region::sweep(&floor, 0.5 * p.tool_diameter + 0.02);
+    match swept.and_then(|s| area.intersect(stock)?.difference(&s)) {
+        Ok(left) => left,
+        Err(e) => panic!("{e}"),
+    }
+}
+
+/// Plan A4: bands on one, two and three sides, and an uneven one, 2 mm at
+/// -X and 12 mm at +X, as operations: planned from the air, the cutter off
+/// the part, at most 1 mm2 left.
+#[test]
+fn a_band_on_some_sides_or_of_uneven_width_is_planned_from_the_air() {
+    let part = rect(-20.0, -15.0, 20.0, 15.0);
+    let mut bad = Vec::new();
+    for w in [[0.0, 0.0, 2.0, 0.0], [0.0, 0.0, 2.0, 2.0], [0.0, 2.0, 0.0, 2.0], [2.0, 2.0, 2.0, 0.0], [2.0, 2.0, 12.0, 2.0]] {
+        let stock = rect(-20.0 - w[0], -15.0 - w[1], 20.0 + w[2], 15.0 + w[3]);
+        let Ok(area) = stock.difference(&part) else { panic!("area") };
+        match adaptive_op_spiral(&area, &params(), &[], &CornerRelief::default(), &side(PassStart::Auto), Some(&stock)) {
+            Ok((t, air)) => {
+                let ((d, at), left) = (clearance(&t, &part, params().top_z), uncut(&t, &area, &stock).area());
+                println!("{w:?}: air {air} {d:.4} off the part, {left:.3} mm2 left, {:?}", t.notes);
+                if !air || d < 0.5 * params().tool_diameter - OFFSET_CHORD || left > 1.0 {
+                    bad.push(format!("{w:?}: air {air}, move {at} stands {d:.6} mm off the part, {left:.3} mm2 left, {:?}", t.notes));
+                }
+            }
+            Err(e) => bad.push(format!("{w:?}: {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// Plan A4: a 2 mm band along an L keeps stock only in its sharp inside
+/// corner, and a note names it with its area and place.
+#[test]
+fn the_inside_corner_of_a_band_is_named_where_it_keeps_stock() {
+    let (Ok(part), Ok(stock)) = (
+        rect(-25.0, -25.0, -5.0, 25.0).union(&rect(-25.0, -25.0, 25.0, -5.0)),
+        rect(-27.0, -27.0, -3.0, 27.0).union(&rect(-27.0, -27.0, 27.0, -3.0)),
+    ) else {
+        panic!("L")
+    };
+    let Ok(area) = stock.difference(&part) else { panic!("area") };
+    let (t, air) = match adaptive_op_spiral(&area, &params(), &[], &CornerRelief::default(), &side(PassStart::Auto), Some(&stock)) {
+        Ok(planned) => planned,
+        Err(e) => panic!("{e}"),
+    };
+    assert!(air, "{:?}", t.notes);
+    let said: Vec<&String> = t.notes.iter().filter(|n| n.contains("left in inside corners")).collect();
+    assert!(said.len() == 1 && said[0].contains("(1 places over 1 mm2)"), "{:?}", t.notes);
+    let left = uncut(&t, &area, &stock);
+    let Ok(far) = left.difference(&rect(-5.0, -5.0, 5.0, 5.0)) else { panic!("far") };
+    println!("{:?}: {:.3} mm2 left, {:.3} off the corner", said, left.area(), far.area());
+    assert!(far.area() <= 1.0, "{:.3} mm2 left off the corner", far.area());
+}
+
+/// Plan A4 with stock to leave: the cutter keeps its radius and the leave
+/// off the part; a band no wider than the leave has nothing to cut, and is
+/// refused by name, never planned into the leave.
+#[test]
+fn a_band_with_stock_to_leave_keeps_the_leave_on_the_part() {
+    let part = rect(-20.0, -15.0, 20.0, 15.0);
+    let plan = |w: f64| {
+        let stock = rect(-20.0 - w, -15.0 - w, 20.0 + w, 15.0 + w);
+        let Ok(area) = stock.difference(&part) else { panic!("area") };
+        let p = PocketParams { stock_to_leave: 0.5, ..params() };
+        adaptive_op_spiral(&area, &p, &[], &CornerRelief::default(), &side(PassStart::Auto), Some(&stock))
+    };
+    for w in [1.0, 2.0, 3.0] {
+        let (t, air) = match plan(w) {
+            Ok(planned) => planned,
+            Err(e) => panic!("{w}: {e}"),
+        };
+        let (d, at) = clearance(&t, &part, params().top_z);
+        println!("{w}: {d:.4} off the part");
+        assert!(air && (5.5 - OFFSET_CHORD..=5.52).contains(&d), "{w}: air {air}, move {at} stands {d:.6} mm off the part, {:?}", t.notes);
+    }
+    for w in [0.3, 0.5] {
+        match plan(w) {
+            Ok((t, _)) => panic!("{w}: planned {} moves into the leave, {:?}", t.moves.len(), t.notes),
+            Err(e) => println!("{w}: {e}"),
+        }
+    }
+}

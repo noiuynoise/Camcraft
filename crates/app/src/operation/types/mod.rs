@@ -18,6 +18,8 @@ mod dwell;
 mod fine_bore;
 mod height;
 mod links;
+mod loop_side;
+pub use loop_side::{AdaptiveLoops, LoopSide, LoopSideRow, StockContour};
 mod params;
 mod plasma;
 mod sinker;

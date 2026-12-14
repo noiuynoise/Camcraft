@@ -60,7 +60,10 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         // #3884: so do the stand-in entries; #5730: and the stand-in dives;
         // #6102: a piece left uncut is a place no move reaches.
         Warning::RestUnjudged { .. }
+        // The assumed stock contour is no one move's matter.
+        | Warning::SetupStockAssumed { .. }
         | Warning::AreaLeftUncut { .. }
+        | Warning::CornerLeft { .. }
         | Warning::StrategyFallback { .. }
         | Warning::EntryStandIn { .. }
         | Warning::StandInDive { .. } => [None, None],

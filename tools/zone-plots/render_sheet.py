@@ -225,6 +225,7 @@ def crops(src, outdir, boxes, name):
 if __name__ == "__main__":
     main(sys.argv[1], sys.argv[2])
     if len(sys.argv) > 3:
-        boxes = json.load(open(sys.argv[3]))
+        have = {c["id"] for c in json.load(open(sys.argv[1]))["cases"]}
+        boxes = [b for b in json.load(open(sys.argv[3])) if b[0] in have]
         for i in range(0, len(boxes), 6):
             crops(sys.argv[1], sys.argv[2], boxes[i:i + 6], f"sheet_zoom{i // 6 + 1}.png")
