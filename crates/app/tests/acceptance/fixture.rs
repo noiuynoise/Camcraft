@@ -85,6 +85,8 @@ pub struct Fixture {
     /// The stock contour the user selects (DA: trusted as the stock).
     pub contour: Option<Vec<P2>>,
     pub tool_d: f64,
+    /// Stock to leave on the walls (mm).
+    pub leave: f64,
     pub top: f64,
     pub bottom: f64,
     pub stepdown: f64,
@@ -108,6 +110,7 @@ impl Fixture {
             method: AdaptiveMethod::Spiral,
             contour: None,
             tool_d: 10.0,
+            leave: 0.0,
             top: 10.0,
             bottom: 0.0,
             stepdown: 5.0,
@@ -127,6 +130,11 @@ impl Fixture {
 
     pub fn r(&self) -> f64 {
         0.5 * self.tool_d
+    }
+
+    /// The nearest a cutter centre may come to the part.
+    pub fn off(&self) -> f64 {
+        self.r() + self.leave
     }
 
     /// The most a cut may engage, ae/D: the Spiral's load, or the
@@ -295,6 +303,27 @@ pub fn acc6c() -> Fixture {
     f
 }
 
+/// ACC-3c (A4): a near-square part in a setup stock 2 mm past it all round,
+/// no contour: the whole cut is a band under the tool's radius.
+pub fn acc3c() -> Fixture {
+    let mut f = Fixture::new("ACC-3c", "60 x 58 block, setup stock 2 mm all round", rect(-30.0, -29.0, 30.0, 29.0), 32.0);
+    f.stock = ((-32.0, -31.0), (32.0, 31.0));
+    f
+}
+
+/// ACC-2s: ACC-2 with 0.3 mm of stock to leave on the wall.
+pub fn acc2s() -> Fixture {
+    Fixture { id: "ACC-2s", what: "ACC-2 with 0.3 mm of stock to leave", leave: 0.3, ..acc2() }
+}
+
+/// ACC-7: an outside wall that curves all the way, in a selected stock
+/// contour that curves with it 3 mm outside.
+pub fn acc7() -> Fixture {
+    let lobed: Vec<P2> = (0..120).map(|k| f64::from(k) * std::f64::consts::TAU / 120.0).map(|a| (26.0 + 2.0 * (3.0 * a).cos(), a)).map(|(r, a)| (r * a.cos(), r * a.sin())).collect();
+    let contour = Some(offset_convex(&lobed, 3.0));
+    Fixture { contour, ..Fixture::new("ACC-7", "curved outside wall, curved stock contour 3 mm outside", lobed, 40.0) }
+}
+
 pub fn all() -> Vec<Fixture> {
-    vec![acc1(), acc2(), acc3(), acc3b2(), acc3b3(), acc4(), acc5(), acc6(), acc6c()]
+    vec![acc1(), acc2(), acc2s(), acc3(), acc3b2(), acc3b3(), acc3c(), acc4(), acc5(), acc6(), acc6c(), acc7()]
 }

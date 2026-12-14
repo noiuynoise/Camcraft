@@ -95,7 +95,7 @@ pub fn params(f: &Fixture) -> OpParams {
     OpParams::Adaptive2D {
         rest: None,
         stepover: 4.0,
-        stock_to_leave: 0.0,
+        stock_to_leave: f.leave,
         clearance_z: Height::fixed(f.top + 15.0),
         retract_z: None,
         top_z: Height::fixed(f.op_top()),

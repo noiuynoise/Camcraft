@@ -3,9 +3,10 @@
 //! defect is worth nothing.
 //! Provenance: hand-built paths of our own.
 
-use super::check::{Check, Verdict, judge, left_floor, nc_fault};
+use super::check::{Check, Verdict, judge, left_floor};
 use super::cut::load_at;
 use super::fixture::{Asks, Fixture, Part, acc1, acc2, acc4};
+use super::post::nc_fault;
 use super::run::{Made, NcMove};
 use super::stock::{CELL, Stock};
 use camcraft_app::cl::{MoveKind, MoveRole, PathBuilder};
@@ -46,7 +47,7 @@ pub fn fixture() -> Fixture {
 pub const DOWN: usize = 1;
 pub const LEAD_IN: usize = 2;
 pub const SIDE: usize = 3;
-const CORNER: usize = 4;
+pub const CORNER: usize = 4;
 const LAST: usize = 9;
 pub const LEAD_OUT: usize = 10;
 pub const AWAY: usize = 11;
@@ -85,7 +86,7 @@ pub fn made(steps: &[Step]) -> Made {
     }
     let path = b.finish();
     assert_eq!(path.moves.len(), steps.len(), "every step is a move");
-    let nc = path.moves.iter().map(|m| NcMove { to: [m.to.x, m.to.y, m.to.z], rapid: m.kind == MoveKind::Rapid, feed: m.feed.unwrap_or(0.0) }).collect();
+    let nc = path.moves.iter().map(|m| NcMove { to: [m.to.x, m.to.y, m.to.z], rapid: m.kind == MoveKind::Rapid, feed: m.feed.unwrap_or(0.0), arc: m.arc.map(|a| ((a.center.x, a.center.y), a.ccw)) }).collect();
     Made { path, warnings: Vec::new(), named: Vec::new(), post: Ok(nc) }
 }
 
@@ -200,10 +201,29 @@ fn min_radius_catches_a_tight_arc_and_a_sharp_corner() {
     fails(&f(5.5), &made(&good()), Check::MinRadius, "5.500 asked", &[]);
     // The corner of the lap square: X15 Y15 is a legal centre, no radius.
     let mut s = good();
+    // Good corners posted in chords of 0.01 mm are good corners.
+    for (r, chords) in [(5.0, 13), (5.0, 60)] {
+        let mut p = good();
+        let at = |k: usize| (k as f64 / chords as f64 * std::f64::consts::FRAC_PI_2).sin_cos();
+        p.splice(CORNER..=CORNER, (1..=chords).map(|k| line(MoveRole::Cut, 10.0 + r * at(k).1, 10.0 + r * at(k).0, 0.0, FEED)));
+        let v = verdict(&f(5.0), &made(&p), Check::MinRadius);
+        assert!(matches!(v, Verdict::Pass(_)), "{chords} chords: {v:?}");
+        fails(&f(6.0), &made(&p), Check::MinRadius, "6.000 asked", &[]);
+    }
+    // A corner of 20 deg, cut up small or not, is no turn of 2 mm.
+    for cuts in [1, 20] {
+        let mut p = good();
+        let (sin, cos) = 20f64.to_radians().sin_cos();
+        let mut kinked: Vec<Step> = vec![line(MoveRole::Cut, 15.0, 0.0, 0.0, FEED)];
+        kinked.extend((1..=cuts).map(|k| 5.0 * f64::from(k) / f64::from(cuts)).map(|d| line(MoveRole::Cut, 15.0 + d * sin, d * cos, 0.0, FEED)));
+        p.splice(SIDE..=SIDE, kinked);
+        let v = verdict(&f(2.0), &made(&p), Check::MinRadius);
+        assert!(matches!(v, Verdict::Fail(_)), "{cuts} pieces: {v:?}");
+    }
     s[SIDE].to.1 = 15.0;
     // Turned in the air so sharply, it is two walks as well.
     s.remove(CORNER);
-    fails(&f(2.0), &made(&s), Check::MinRadius, "radius 0.1", &[Check::LeadIn, Check::LeadOut]);
+    fails(&f(2.0), &made(&s), Check::MinRadius, "2.000 asked", &[Check::LeadIn, Check::LeadOut]);
 }
 
 /// An asked radius is not charged for the stock it cannot reach: in the
@@ -242,14 +262,27 @@ fn post_catches_a_held_warning_a_refusal_and_a_program_that_strays() {
     fails(&f, &m, Check::Post, "the post gate refuses", &[]);
     let m = made(&good());
     let nc = m.post.clone().expect("posted");
-    for (what, edit) in [("a move dropped", 0), ("a wrong feed", 1), ("a feed posted as a rapid", 2), ("a wrong place", 3)] {
+    assert_eq!(nc_fault(&f, &m.path, &nc), None);
+    // The program's own rapids over the stock, before and after.
+    let up = NcMove { to: [0.0, 0.0, 30.0], rapid: true, feed: 0.0, arc: None };
+    let mut wrapped = nc.clone();
+    wrapped.insert(0, up);
+    wrapped.push(up);
+    assert_eq!(nc_fault(&f, &m.path, &wrapped), None);
+    for (what, edit) in [("a move dropped", 0), ("a wrong feed", 1), ("a feed posted as a rapid", 2), ("a wrong place", 3), ("a feed through the part", 4), ("a rapid through the part", 5), ("a first rapid into the part", 6), ("a last move into the part", 7), ("G2 for G3", 8), ("another centre", 9), ("a line for an arc", 10)] {
         let mut nc = nc.clone();
         match edit {
             0 => drop(nc.remove(CORNER)),
             1 => nc[CORNER].feed = LINK,
             2 => nc[CORNER].rapid = true,
+            4 | 5 => nc.insert(5, NcMove { to: [0.0; 3], rapid: edit == 5, ..up }),
+            6 => nc[0].to = [0.0; 3],
+            7 => nc.push(NcMove { to: [0.0; 3], ..up }),
+            8 => nc[CORNER].arc = nc[CORNER].arc.map(|(c, ccw)| (c, !ccw)),
+            9 => nc[CORNER].arc = nc[CORNER].arc.map(|((x, y), ccw)| ((x + 0.1, y), ccw)),
+            10 => nc[CORNER].arc = None,
             _ => nc[CORNER].to[0] += 0.01,
         }
-        assert!(nc_fault(&m.path, &nc).is_some(), "{what} is not seen");
+        assert!(nc_fault(&f, &m.path, &nc).is_some(), "{what} is not seen");
     }
 }

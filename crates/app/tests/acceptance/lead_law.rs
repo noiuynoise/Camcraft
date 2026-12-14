@@ -41,7 +41,7 @@ pub fn judge(f: &Fixture, r: &Read, want: &Want, named: &[Named], onto: bool) ->
             said.push(format!("{what} arcs not asked"));
             continue;
         };
-        let blocked = |p: &Plain| room(f, p, radius, what == "upright") < f.r() - WALL_TOL;
+        let blocked = |p: &Plain| room(f, p, radius, what == "upright") < f.off() - WALL_TOL;
         let each = |p: &Plain| {
             let named = named.iter().find(|n| n.onto == onto && names(n, p)).map_or("no reason given", |n| &n.why);
             let wall = if blocked(p) { "a wall is in the arc's way" } else { "the arc is clear of the walls" };

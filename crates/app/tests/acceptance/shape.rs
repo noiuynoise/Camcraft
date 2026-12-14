@@ -1,47 +1,60 @@
 //! The tightest turn of a path, with no stock.
-//! Provenance: the circle through three points on a curve (elementary
+//! Provenance: the height of a circle's arc over its chord (elementary
 //! geometry); ours.
 
 use super::cut::Use;
-use super::geom::P2;
+use super::geom::{P2, pt_seg};
 use camcraft_app::cl::Toolpath;
 
-/// The turn is read over this much path on each side of a point (mm).
-const SPAN: f64 = 0.25;
+/// How far (mm) the chords of a curve stand off it: the planner's 0.01 mm.
+/// Two points of them may err against each other.
+const CHORD: f64 = 0.01;
 
-/// The tightest radius the cutter centre turns in a cut, and where; the
-/// arcs `leads` are held to a radius of their own (DG) and only run on: the circle through the points [`SPAN`] before and after. A sharp
-/// corner reads under [`SPAN`]. `None` where nothing turns.
-pub fn tightest(path: &Toolpath, uses: &[Use], leads: &[usize]) -> Option<(f64, usize)> {
+/// The shortest stretch read on each side of a point (mm).
+const SHORTEST: f64 = 0.25;
+
+/// A point of a path, the moves it ends and starts, the length up to it.
+type At = (P2, usize, usize, f64);
+
+/// The tightest radius the cutter centre turns in a cut, and where, up to
+/// `most`: over stretches of 0.25 mm to `most` on each side of a point, the
+/// height `h` of the path over the chord of their ends is that of a circle
+/// of radius `s^2 / 2h`, less what the chords of a good curve may add. A
+/// sharp corner of more than about 16 deg reads under 2 mm, however the
+/// moves are cut up. The moves `leads` have a radius of their own (DG); a
+/// level link is run on, not read, but where it meets a cut or a lead.
+pub fn tightest(path: &Toolpath, uses: &[Use], leads: &[usize], most: f64) -> Option<(f64, usize)> {
     let mut best: Option<(f64, usize)> = None;
+    let level = |k: usize| matches!(uses[k], Use::Cut | Use::Link);
+    let read = |k: usize| uses[k] == Use::Cut && !leads.contains(&k);
     let mut i = 0;
     while i < uses.len() {
-        let turning = |k: usize| uses[k] == Use::Cut;
-        if !turning(i) {
+        if !level(i) {
             i += 1;
             continue;
         }
-        let end = (i..uses.len()).find(|&k| !turning(k)).unwrap_or(uses.len());
-        let mut pts: Vec<(P2, usize, f64)> = Vec::new();
+        let end = (i..uses.len()).find(|&k| !level(k)).unwrap_or(uses.len());
+        let mut pts: Vec<At> = Vec::new();
         for (k, m) in path.moves.iter().enumerate().take(end).skip(i) {
-            for (a, b) in m.segments3(0.00005) {
+            for (a, b) in m.segments3(0.0002) {
+                // Long straights are read on the way too.
                 for p in [a, b] {
-                    let s = pts.last().map_or(0.0, |(q, _, s)| s + (p.x - q.0).hypot(p.y - q.1));
-                    if pts.last().is_none_or(|(_, _, s0)| s - s0 > 1e-9) {
-                        pts.push(((p.x, p.y), k, s));
+                    let s = pts.last().map_or(0.0, |(q, _, _, s)| s + (p.x - q.0).hypot(p.y - q.1));
+                    match pts.last_mut() {
+                        Some(q) if s - q.3 <= 1e-9 => q.2 = k,
+                        _ => pts.push(((p.x, p.y), k, k, s)),
                     }
                 }
             }
         }
         for j in 0..pts.len() {
-            let (p, at, s) = pts[j];
-            if leads.contains(&at) {
+            let (_, from, to, _) = pts[j];
+            let meets = |a: usize, b: usize| uses[a] == Use::Link && uses[b] == Use::Cut;
+            if !(read(from) && read(to) || meets(from, to) || meets(to, from)) {
                 continue;
             }
-            let (Some(a), Some(b)) = (along(&pts, j, s - SPAN), along(&pts, j, s + SPAN)) else { continue };
-            let r = circumradius(a, p, b);
-            if best.is_none_or(|(w, _)| r < w) {
-                best = Some((r, at));
+            if let Some(r) = turn(&pts, j, most).filter(|r| best.is_none_or(|(w, _)| *r < w)) {
+                best = Some((r, to));
             }
         }
         i = end;
@@ -49,25 +62,44 @@ pub fn tightest(path: &Toolpath, uses: &[Use], leads: &[usize]) -> Option<(f64, 
     best
 }
 
-/// The point of the polyline at arc length `s`, looked for from `j` on.
-fn along(pts: &[(P2, usize, f64)], j: usize, s: f64) -> Option<P2> {
-    let (a, b) = if s < pts[j].2 {
-        let k = (0..j).rev().find(|&k| pts[k].2 <= s)?;
-        (pts[k], pts[k + 1])
-    } else {
-        let k = (j + 1..pts.len()).find(|&k| pts[k].2 >= s)?;
-        (pts[k - 1], pts[k])
-    };
-    let t = (s - a.2) / (b.2 - a.2);
-    Some((a.0.0 + (b.0.0 - a.0.0) * t, a.0.1 + (b.0.1 - a.0.1) * t))
+/// The tightest radius under `most` that the line through `pts` turns.
+pub fn sharpest(pts: &[P2], most: f64) -> Option<f64> {
+    let mut on: Vec<At> = Vec::new();
+    for &p in pts {
+        let s = on.last().map_or(0.0, |(q, _, _, s)| s + (p.0 - q.0).hypot(p.1 - q.1));
+        if on.last().is_none_or(|q| s - q.3 > 1e-9) {
+            on.push((p, 0, 0, s));
+        }
+    }
+    (0..on.len()).filter_map(|j| turn(&on, j, most)).min_by(f64::total_cmp)
 }
 
-fn circumradius(a: P2, b: P2, c: P2) -> f64 {
-    let d = |p: P2, q: P2| (p.0 - q.0).hypot(p.1 - q.1);
-    let cross = ((b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0)).abs();
-    if cross < 1e-12 {
-        // In line, or straight back on itself.
-        return if d(a, c) < d(a, b) { 0.0 } else { f64::INFINITY };
+/// The tightest radius under `most` read at point `j`.
+fn turn(pts: &[At], j: usize, most: f64) -> Option<f64> {
+    let (p, _, _, at) = pts[j];
+    let (mut s, mut best) = (SHORTEST.min(most), None);
+    while let (Some(a), Some(b)) = (along(pts, j, at - s), along(pts, j, at + s)) {
+        let h = pt_seg(p, a, b) - 2.0 * CHORD;
+        if h > 0.0 && s * s / (2.0 * h) < best.unwrap_or(most) {
+            best = Some(s * s / (2.0 * h));
+        }
+        if s >= most {
+            break;
+        }
+        s = (1.3 * s).min(most);
     }
-    d(a, b) * d(b, c) * d(a, c) / (2.0 * cross)
+    best
+}
+
+/// The point of the polyline at arc length `s`, looked for from `j` on.
+fn along(pts: &[At], j: usize, s: f64) -> Option<P2> {
+    let (a, b) = if s < pts[j].3 {
+        let k = (0..j).rev().find(|&k| pts[k].3 <= s)?;
+        (pts[k], pts[k + 1])
+    } else {
+        let k = (j + 1..pts.len()).find(|&k| pts[k].3 >= s)?;
+        (pts[k - 1], pts[k])
+    };
+    let t = (s - a.3) / (b.3 - a.3);
+    Some((a.0.0 + (b.0.0 - a.0.0) * t, a.0.1 + (b.0.1 - a.0.1) * t))
 }

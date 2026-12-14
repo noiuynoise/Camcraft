@@ -9,10 +9,11 @@ use super::fixture::Fixture;
 use super::geom::{P2, edges, seg_seg};
 use super::lead_law;
 use super::leads::{self, Want};
-use super::run::{Made, NcMove};
+use super::post;
+use super::run::Made;
 use super::shape;
 use super::stock::{CELL, Z_EPS};
-use camcraft_app::cl::{MoveRole, Toolpath};
+use camcraft_app::cl::{MoveKind, MoveRole, Toolpath};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Check {
@@ -117,20 +118,20 @@ pub fn judge(f: &Fixture, m: &Made) -> Vec<(Check, Verdict)> {
                 Check::AreaLeft => area_left(f, &log),
                 Check::Strategy => strategy(m),
                 Check::Load => load(f, &log),
-                Check::DescentInAir => descents(&log, &uses),
-                Check::LinkClear => links(path, &log, &uses, &[&on.arcs[..], &off.arcs[..]].concat()),
+                Check::DescentInAir => descents(path, &log, &uses),
+                Check::LinkClear => links(f, path, &log, &uses, &[&on.arcs[..], &off.arcs[..]].concat()),
                 Check::LeadIn => lead_law::judge(f, &on, &want(f, true), &m.named, true),
                 Check::LeadOut => lead_law::judge(f, &off, &want(f, false), &m.named, false),
                 Check::MinRadius => min_radius(f, path, &uses, &leads),
                 Check::Feeds => feeds(f, path, &uses, &[&on.upright[..], &off.upright[..]].concat()),
-                Check::Post => post(m),
+                Check::Post => post::judge(f, m),
             };
             (c, v)
         })
         .collect()
 }
 
-fn place(p: P2) -> String {
+pub fn place(p: P2) -> String {
     format!("X{:.2} Y{:.2}", p.0, p.1)
 }
 
@@ -143,11 +144,16 @@ fn part_clear(f: &Fixture, path: &Toolpath, uses: &[Use]) -> Verdict {
         if m.to.z < f.bottom - 1e-6 {
             low.get_or_insert((i, m.to.z));
         }
-        if m.from.z.min(m.to.z) >= f.top - 1e-9 {
-            continue;
-        }
         for (a, b) in m.segments3(0.002) {
-            let (a, b) = ((a.x, a.y), (b.x, b.y));
+            // Only the stretch of it under the part's top.
+            let under = |z: f64| f.top - 1e-9 - z;
+            let (ua, ub) = (under(a.z), under(b.z));
+            if ua <= 0.0 && ub <= 0.0 {
+                continue;
+            }
+            let at = |t: f64| (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+            let cross = ua / (ua - ub);
+            let (a, b) = (at(if ua < 0.0 { cross } else { 0.0 }), at(if ub < 0.0 { cross } else { 1.0 }));
             let d = f.walls().into_iter().flat_map(edges).map(|(p, q)| seg_seg(a, b, p, q)).fold(f64::INFINITY, f64::min);
             let d = if f.in_wall(a) { 0.0 } else { d };
             if d < worst.0 {
@@ -159,8 +165,8 @@ fn part_clear(f: &Fixture, path: &Toolpath, uses: &[Use]) -> Verdict {
         return Verdict::Fail(format!("move {i} goes to Z{z:.3}, under the floor Z{:.3}", f.bottom));
     }
     let (d, i, p) = worst;
-    let said = format!("nearest centre {d:.3} mm off the part (r {:.3}), move {i} at {}", f.r(), place(p));
-    if d < f.r() - WALL_TOL { Verdict::Fail(said) } else { Verdict::Pass(said) }
+    let said = format!("nearest centre {d:.3} mm off the part ({:.3} asked), move {i} at {}", f.off(), place(p));
+    if d < f.off() - WALL_TOL { Verdict::Fail(said) } else { Verdict::Pass(said) }
 }
 
 fn area_left(f: &Fixture, log: &CutLog) -> Verdict {
@@ -204,6 +210,15 @@ fn load(f: &Fixture, log: &CutLog) -> Verdict {
     if log.cut_length <= 0.0 {
         return Verdict::NotJudged("nothing cuts".into());
     }
+    if let Some(b) = log.deepest {
+        return Verdict::Fail(format!("{head}; {} pieces of cut in stock taller than the stepdown {:.2}, the first: {:.2} mm, move {} at {}", log.deep, f.stepdown, b.over, b.at, place(b.p)));
+    }
+    // The setting is climb: the stock on the right hand.
+    if log.against > AGAINST * log.cut_length {
+        return Verdict::Fail(format!("{head}; {:.0} mm cut with the stock on the left only, climb asked", log.against));
+    }
+    let all = log.over.iter().fold(0.0, |s, o| s + o.length);
+    let head = format!("{head}, {all:.1} mm over {:.1}% in all, {:.1} mm against the climb", 100.0 * limit, log.against);
     let worst = long.iter().copied().chain(log.over.iter().filter(|o| o.load > cap)).max_by(|a, b| a.load.total_cmp(&b.load));
     match worst {
         Some(o) => Verdict::Fail(format!(
@@ -217,11 +232,23 @@ fn load(f: &Fixture, log: &CutLog) -> Verdict {
             o.at,
             place(o.p)
         )),
+        None if all > (OVER * log.cut_length).max(sustained(f)) => Verdict::Fail(format!("{head}; {} short stretches, {:.1} mm allowed", log.over.len(), (OVER * log.cut_length).max(sustained(f)))),
         None => Verdict::Pass(head),
     }
 }
 
-fn descents(log: &CutLog, uses: &[Use]) -> Verdict {
+/// The share of the cut that may read over the limit in short stretches,
+/// and the share that may be cut against the climb asked (the ends of a
+/// pass, where the stock wraps round the cutter).
+const OVER: f64 = 0.005;
+const AGAINST: f64 = 0.05;
+
+fn descents(path: &Toolpath, log: &CutLog, uses: &[Use]) -> Verdict {
+    // A feed cuts on from where a rapid ends: the rapid came down to it.
+    let dives = |i: &usize| uses[*i] == Use::Rapid && path.moves[*i].to.z < path.moves[*i].from.z - 1e-9 && uses.get(i + 1) == Some(&Use::Cut);
+    if let Some(i) = (0..uses.len()).find(dives) {
+        return Verdict::Fail(format!("rapid move {i} goes down to the height of the cut, Z{:.3}", path.moves[i].to.z));
+    }
     let bad: Vec<_> = log.descents.iter().filter(|b| !log.entries.contains(&b.at)).collect();
     let n = uses.iter().filter(|u| matches!(u, Use::Descent | Use::Lift)).count();
     match bad.first() {
@@ -231,9 +258,19 @@ fn descents(log: &CutLog, uses: &[Use]) -> Verdict {
     }
 }
 
-fn links(path: &Toolpath, log: &CutLog, uses: &[Use], arcs: &[usize]) -> Verdict {
+fn links(f: &Fixture, path: &Toolpath, log: &CutLog, uses: &[Use], arcs: &[usize]) -> Verdict {
     if path.roles.is_empty() {
         return Verdict::NotJudged("the path states no roles: a link cannot be told from a cut".into());
+    }
+    let mut bare = path.moves.iter().enumerate().filter(|(i, m)| m.kind != MoveKind::Rapid && path.role_of(*i).is_none());
+    if let Some((i, _)) = bare.next() {
+        return Verdict::Fail(format!("{} feed moves have no role, the first: move {i}", 1 + bare.count()));
+    }
+    let turns = [f.asks.min_radius, f.asks.lead_in, f.asks.lead_out].into_iter().flatten().fold(f64::INFINITY, f64::min);
+    let sharp = if turns.is_finite() { 0.95 * turns } else { SHARP };
+    let idle = leads::idle(path, uses, log, CELL / f.tool_d, f.r(), sharp);
+    if let Some((i, len)) = idle.first() {
+        return Verdict::Fail(format!("{} links are called cuts, the first: {len:.1} mm with a corner that cut nothing, up to move {i}", idle.len()));
     }
     let called = path.roles.iter().filter(|s| s.role == MoveRole::Lead).flat_map(|s| s.first..=s.last);
     let lie = |&i: &usize| uses[i] == Use::Cut && !arcs.contains(&i) && log.loads[i].iter().any(|&l| l > 0.01);
@@ -247,14 +284,21 @@ fn links(path: &Toolpath, log: &CutLog, uses: &[Use], arcs: &[usize]) -> Verdict
     }
 }
 
+/// A turn tighter than this (mm) in the air is a link's corner, where no
+/// radius is asked.
+const SHARP: f64 = 1.0;
+
+/// The radius a path is read up to where none is asked (mm).
+const READ_TO: f64 = 2.0;
+
 fn min_radius(f: &Fixture, path: &Toolpath, uses: &[Use], leads: &[usize]) -> Verdict {
-    let Some((r, i)) = shape::tightest(path, uses, leads) else { return Verdict::NotJudged("nothing turns".into()) };
-    let said = format!("the tightest turn has radius {r:.3} mm, move {i}");
-    match f.asks.min_radius {
-        None => Verdict::NotJudged(format!("no radius asked; {said}")),
-        // 5%: the chord a turn is read on, on micron words.
-        Some(want) if r < 0.95 * want => Verdict::Fail(format!("{said}, {want:.3} asked")),
-        Some(want) => Verdict::Pass(format!("{said}, {want:.3} asked")),
+    let found = shape::tightest(path, uses, leads, f.asks.min_radius.unwrap_or(READ_TO));
+    let said = found.map(|(r, i)| format!("the tightest turn has radius {r:.3} mm, move {i}"));
+    match (f.asks.min_radius, said) {
+        (None, said) => Verdict::NotJudged(format!("no radius asked; {}", said.unwrap_or_else(|| format!("no turn under {READ_TO} mm")))),
+        // 5%: what the stretches and the chords of a turn at the limit err.
+        (Some(want), Some(said)) if found.is_some_and(|(r, _)| r < 0.95 * want) => Verdict::Fail(format!("{said}, {want:.3} asked")),
+        (Some(want), said) => Verdict::Pass(format!("{}, {want:.3} asked", said.unwrap_or_else(|| "no tighter turn".into()))),
     }
 }
 
@@ -269,6 +313,17 @@ fn feeds(f: &Fixture, path: &Toolpath, uses: &[Use], upright: &[usize]) -> Verdi
     if let Some(&i) = upright.iter().find(|&&i| path.moves[i].feed.is_none_or(|v| (v - f.feed).abs() > 0.5)) {
         return Verdict::Fail(format!("upright arc move {i} at {:?} mm/min, {:.0} asked", path.moves[i].feed, f.feed));
     }
+    // Every other Z part: down at the plunge feed, up at any feed asked.
+    for (i, m) in path.moves.iter().enumerate().filter(|(i, _)| !upright.contains(i)) {
+        let ok: &[Option<f64>] = match uses[i] {
+            Use::Descent => &[Some(f.plunge_feed)],
+            Use::Lift => &[Some(f.plunge_feed), Some(f.feed), f.asks.link_feed],
+            _ => continue,
+        };
+        if !ok.iter().flatten().any(|v| m.feed.is_some_and(|w| (v - w).abs() < 0.5)) {
+            return Verdict::Fail(format!("Z move {i} ({:?}) at {:?} mm/min, {:.0} asked", uses[i], m.feed, f.plunge_feed));
+        }
+    }
     let links = uses.iter().filter(|u| **u == Use::Link).count();
     let Some(want) = f.asks.link_feed else { return Verdict::NotJudged(format!("no link feed asked; {links} feed links, cuts at {:.0}", f.feed)) };
     match wrong(Use::Link, want) {
@@ -276,30 +331,4 @@ fn feeds(f: &Fixture, path: &Toolpath, uses: &[Use], upright: &[usize]) -> Verdi
         Some((i, v)) => Verdict::Fail(format!("link move {i} at {v:?} mm/min, {want:.0} asked")),
         None => Verdict::Pass(format!("{links} links at {want:.0}, cuts at {:.0}", f.feed)),
     }
-}
-
-fn post(m: &Made) -> Verdict {
-    let held: Vec<&String> = m.warnings.iter().filter(|(_, b)| *b).map(|(w, _)| w).collect();
-    match (&m.post, held.first()) {
-        (_, Some(w)) => Verdict::Fail(format!("{} warnings hold the post, the first: {w}", held.len())),
-        (Err(why), None) => Verdict::Fail(format!("the post gate refuses: {}", why.lines().next().unwrap_or(""))),
-        (Ok(nc), None) => match nc_fault(&m.path, nc) {
-            Some(why) => Verdict::Fail(why),
-            None => Verdict::Pass(format!("{} posted moves are the path's own", nc.len())),
-        },
-    }
-}
-
-/// Where the posted program leaves the path: each feed of `path` must be a
-/// posted feed move to that point at that feed, in order.
-pub fn nc_fault(path: &Toolpath, nc: &[NcMove]) -> Option<String> {
-    let mut at = 0;
-    for (i, m) in path.moves.iter().enumerate().filter(|(_, m)| m.kind != camcraft_app::cl::MoveKind::Rapid) {
-        let near = |n: &NcMove| !n.rapid && (n.to[0] - m.to.x).hypot(n.to[1] - m.to.y).max((n.to[2] - m.to.z).abs()) < 0.002 && m.feed.is_some_and(|f| (f - n.feed).abs() < 0.5);
-        match nc[at..].iter().position(near) {
-            Some(k) => at += k + 1,
-            None => return Some(format!("path move {i} to {} Z{:.3} at {:?} mm/min is not in the posted program", place((m.to.x, m.to.y)), m.to.z, m.feed)),
-        }
-    }
-    None
 }

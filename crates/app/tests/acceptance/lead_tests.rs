@@ -12,12 +12,12 @@ use camcraft_app::cl::MoveRole;
 
 const IN_AIR: MoveRole = MoveRole::Descent { in_air: true };
 
-fn says(f: &Fixture, s: &[Step], c: Check, words: &str) {
+pub fn says(f: &Fixture, s: &[Step], c: Check, words: &str) {
     let v = verdict(f, &made(s), c);
     assert!(matches!(&v, Verdict::Fail(w) if w.contains(words)), "{c:?} wants '{words}': {v:?}");
 }
 
-fn passes(f: &Fixture, s: &[Step], checks: &[Check]) {
+pub fn passes(f: &Fixture, s: &[Step], checks: &[Check]) {
     for &c in checks {
         let v = verdict(f, &made(s), c);
         assert!(matches!(v, Verdict::Pass(_)), "{c:?}: {v:?}");
@@ -121,13 +121,15 @@ fn a_closed_pocket_allows_one_descent_in_stock_a_level() {
     f.part.hole = Some(super::geom::rect(-15.0, -15.0, 15.0, 15.0));
     f.stock = ((-30.0, -30.0), (30.0, 30.0));
     let step = |x, y, z, role| line(role, x, y, z, FEED);
+    // Half a turn of a helix of radius 2 about X-7 Y0, 2 mm down: 1 in pi.
+    let half = |k: u32| Step { to: (if k % 2 == 1 { -9.0 } else { -5.0 }, 0.0, 10.0 - 2.0 * f64::from(k)), ..arc(MoveRole::Descent { in_air: false }, 0.0, 0.0, (-7.0, 0.0), true) };
     let (down, cut) = (MoveRole::Descent { in_air: false }, MoveRole::Cut);
-    let mut s = vec![Step { role: None, rapid: true, ..line(cut, -5.0, 0.0, 12.0, 0.0) }, step(-5.0, 0.0, 0.0, down), step(0.0, 0.0, 0.0, cut)];
+    let mut s = vec![Step { role: None, rapid: true, ..line(cut, -5.0, 0.0, 12.0, 0.0) }, step(-5.0, 0.0, 10.0, down), half(1), half(2), half(3), half(4), half(5), step(0.0, 0.0, 0.0, cut)];
     passes(&f, &s, &[Check::DescentInAir]);
     let v = verdict(&f, &made(&s), Check::LeadIn);
     assert!(matches!(&v, Verdict::Pass(w) if w.starts_with("1 walks; 0 of 0 flat")), "{v:?}");
     s.extend([step(0.0, 0.0, 12.0, MoveRole::AwayLink), step(5.0, 5.0, 12.0, MoveRole::AwayLink), step(5.0, 5.0, 0.0, down), step(6.0, 5.0, 0.0, cut)]);
-    says(&f, &s, Check::DescentInAir, "1 of 3");
+    says(&f, &s, Check::DescentInAir, "1 of 8");
     says(&f, &s, Check::LeadIn, "1 of 1 flat leads are straight");
 }
 
@@ -226,7 +228,7 @@ fn an_upright_arc_is_not_a_plunge_a_ramp_a_kink_another_plane_or_a_dip() {
     let mut s = round(&far, &up);
     let k = s.iter().position(|q| q.to == (18.0, -23.0, 0.0)).expect("the arc's start");
     s.insert(k, line(IN_AIR, 20.0, -23.0, 0.0, FEED));
-    says(&risen(), &s, Check::LeadIn, "a straight between");
+    says(&risen(), &s, Check::LeadIn, "runs up to the arc");
 }
 
 /// DD5: a 0.2 mm skin on the floor round the part.

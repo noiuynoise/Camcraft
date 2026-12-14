@@ -8,8 +8,9 @@
 //! Provenance: a tangent arc on and off the cut is handbook practice;
 //! elementary plane geometry; the laws are the plan's.
 
-use super::cut::{CutLog, Use};
+use super::cut::{CutLog, Use, pieces};
 use super::geom::P2;
+use super::shape::sharpest;
 use camcraft_app::cl::{MoveKind, Toolpath};
 
 /// Two moves run into each other within this angle (degrees).
@@ -18,9 +19,9 @@ pub const TANGENT: f64 = 5.0;
 /// the next: a pass that runs off the stock and on again keeps its line.
 const KINK: f64 = 30.0;
 /// An arc that turns less (degrees) is a straight lead.
-const LEAST_SWEEP: f64 = 10.0;
-/// An arc that turns more (degrees) is a pass: a quarter turn is the most
-/// a lead is asked for.
+const LEAST_SWEEP: f64 = 85.0;
+/// An arc that turns more (degrees) is a pass: a quarter turn is what a
+/// lead is asked for, no more and, short of a warning, no less.
 const MOST_SWEEP: f64 = 95.0;
 /// How far (mm) the short lines of an upright arc may stand off it: the
 /// 0.01 mm chord tolerance and the micron lattice of the posted words.
@@ -51,6 +52,8 @@ struct Leg {
     first: f64,
     peak: f64,
     rapid: bool,
+    /// Is the disc clear of all stock at its start?
+    clear: bool,
 }
 
 impl Leg {
@@ -62,6 +65,7 @@ impl Leg {
         let load = &log.loads[at];
         let mut first = load.first().copied().unwrap_or(0.0);
         let mut sign = 1.0;
+        let clear = log.clear[if back { at + 1 } else { at }];
         if back {
             pts.reverse();
             first = load.last().copied().unwrap_or(0.0);
@@ -73,7 +77,7 @@ impl Leg {
             let len: f64 = segs.iter().map(|(p, q)| (q.x - p.x).hypot(q.y - p.y)).sum();
             (c, r, sign * if a.ccw { 1.0 } else { -1.0 } * (len / r).to_degrees())
         });
-        Leg { at, pts, arc, first, peak: load.iter().copied().fold(0.0, f64::max), rapid: m.kind == MoveKind::Rapid }
+        Leg { at, pts, arc, first, peak: load.iter().copied().fold(0.0, f64::max), rapid: m.kind == MoveKind::Rapid, clear }
     }
 
     /// The direction at its start (`end` false) or its end.
@@ -136,6 +140,38 @@ pub fn walks(path: &Toolpath, uses: &[Use], log: &CutLog, none: f64) -> Vec<Walk
             to: last + (last + 1..uses.len()).take_while(|&i| free(i)).count(),
         })
         .collect()
+}
+
+/// The links that are called cuts: each stretch of level feed over `least`
+/// mm that cuts nothing and turns tighter than `sharp`; the move it ends
+/// in, and its length.
+pub fn idle(path: &Toolpath, uses: &[Use], log: &CutLog, none: f64, least: f64, sharp: f64) -> Vec<(usize, f64)> {
+    let (mut out, mut run): (_, Vec<P2>) = (Vec::new(), Vec::new());
+    let mut end = |run: &mut Vec<P2>, i: usize| {
+        let len: f64 = run.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum();
+        if len > least && sharpest(run, sharp).is_some() {
+            out.push((i, len));
+        }
+        run.clear();
+    };
+    for (i, m) in path.moves.iter().enumerate() {
+        if uses[i] != Use::Cut {
+            end(&mut run, i);
+            continue;
+        }
+        for (k, (a, b)) in pieces(m).into_iter().enumerate() {
+            if log.loads[i].get(k).is_some_and(|&l| l > none) {
+                end(&mut run, i);
+                continue;
+            }
+            if run.is_empty() {
+                run.push((a[0], a[1]));
+            }
+            run.push((b[0], b[1]));
+        }
+    }
+    end(&mut run, path.moves.len());
+    out
 }
 
 /// A lead that is not the arc asked for: a straight one, which a warning
@@ -203,6 +239,15 @@ pub fn read(path: &Toolpath, uses: &[Use], log: &CutLog, onto: bool, want: &Want
         let mut gap = false;
         match flat(&legs, want) {
             Ok((from, to)) => {
+                // A level link runs into the arc along its tangent.
+                let next = if onto { a.checked_sub(1) } else { Some(b + 1) };
+                if let Some(l) = next.filter(|&i| uses.get(i) == Some(&Use::Link)).map(|i| Leg::of(path, log, i, !onto)) {
+                    let kink = joint(&l, &legs[0]);
+                    let len = l.pts.windows(2).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum::<f64>();
+                    if want.radius.is_some() && kink > TANGENT + (4.0 * CHORD / len.max(0.2)).to_degrees() {
+                        out.bad.push((edge, format!("a link meets the arc with a kink of {kink:.1} deg")));
+                    }
+                }
                 out.flat.extend(legs[from..=to].iter().map(|l| l.at));
                 out.arcs.extend(legs[..=to].iter().map(|l| l.at));
                 gap = from > 0;
@@ -254,11 +299,13 @@ fn flat(legs: &[Leg], want: &Want) -> Result<(usize, usize), No> {
         let fault = match want.radius {
             Some(w) if (r - w).abs() > 0.01 => Some(No::Straight(format!("an arc of radius {r:.3}, {w:.3} asked"))),
             None if r > want.widest => Some(No::Straight(format!("a pass of radius {r:.3}, no lead arc"))),
-            _ if turn.abs() < LEAST_SWEEP => Some(No::Wrong(format!("an arc of {:.1} deg is no lead", turn.abs()))),
             _ if to + 1 == legs.len() => Some(No::Wrong("an arc with no pass behind it".into())),
             _ if kink > TANGENT => Some(No::Wrong(format!("an arc {kink:.1} deg off the cut's tangent"))),
             _ if turn.abs() > MOST_SWEEP => Some(No::Wrong(format!("an arc of {:.1} deg is a pass, no lead", turn.abs()))),
+            _ if !legs[from].clear => Some(No::Wrong("the arc starts with the cutter in stock".into())),
+            _ if from > 0 && want.radius.is_some() => Some(No::Wrong("a cut runs up to the arc in the air".into())),
             _ if peak > want.limit => Some(No::Wrong(format!("the arc engages {:.1}%, {:.1}% allowed", 100.0 * peak, 100.0 * want.limit))),
+            _ if turn.abs() < LEAST_SWEEP => Some(No::Straight(format!("an arc of {:.1} deg, 90 asked", turn.abs()))),
             _ => return Ok((from, to)),
         };
         why = why.or(fault);

@@ -18,6 +18,8 @@ pub struct NcMove {
     pub rapid: bool,
     /// The modal feed there.
     pub feed: f64,
+    /// An arc's centre; the flag says counter-clockwise (G3).
+    pub arc: Option<(P2, bool)>,
 }
 
 /// A straight lead as the product's warning names it: which end of a walk,
@@ -82,6 +84,15 @@ pub fn run_by(f: &Fixture, by: impl Fn(&World, &Fixture) -> Result<Lowered, &'st
     let warnings = cached.warnings.iter().map(|w| (format!("{w:?}: {w}"), w.blocks_post())).collect();
     let post = camcraft_app::posting::post_setup_unwritten(&world).map(|p| nc_moves(&p.program, &p.line_pos));
     let named = named(&cached.warnings);
+    if std::env::var("ACC_DUMP").is_ok_and(|v| v == f.id) {
+        if let Ok(p) = camcraft_app::posting::post_setup_unwritten(&world) {
+            let l: Vec<&str> = p.program.lines().collect();
+            println!("DUMP {}\n...\n{}", l[..l.len().min(60)].join("\n"), l[l.len().saturating_sub(15)..].join("\n"));
+            for (i, m) in cached.path.moves.iter().enumerate().take(40) {
+                println!("DUMP mv {i} {:?} {:?} {:?} f{:?} {:?}", cached.path.role_of(i), m.kind, m.to, m.feed, m.arc.map(|a| (a.center, a.ccw)));
+            }
+        }
+    }
     Outcome::Made(Box::new(Made { path: cached.path, warnings, named, post }))
 }
 
@@ -96,20 +107,29 @@ fn named(_: &[camcraft_app::verify::Warning]) -> Vec<Named> {
 /// the motion word and the feed are read off the text, both modal.
 fn nc_moves(program: &str, at: &[Option<[f64; 3]>]) -> Vec<NcMove> {
     let (mut rapid, mut feed) = (true, 0.0);
+    let mut turn: Option<bool> = None;
+    let mut last = [0.0; 3];
     let mut out = Vec::new();
     for (line, pos) in program.lines().zip(at) {
         let code = line.split('(').next().unwrap_or("");
+        let mut ij = (0.0, 0.0);
         for w in code.split_whitespace() {
             let (letter, rest) = w.split_at(w.chars().next().map_or(0, char::len_utf8));
             match (letter, rest.parse::<f64>()) {
-                ("G", Ok(0.0)) => rapid = true,
-                ("G", Ok(g)) if [1.0, 2.0, 3.0].contains(&g) => rapid = false,
+                ("G", Ok(0.0)) => (rapid, turn) = (true, None),
+                ("G", Ok(1.0)) => (rapid, turn) = (false, None),
+                ("G", Ok(g)) if g == 2.0 || g == 3.0 => (rapid, turn) = (false, Some(g > 2.5)),
+                ("I", Ok(v)) => ij.0 = v,
+                ("J", Ok(v)) => ij.1 = v,
                 ("F", Ok(v)) => feed = v,
                 _ => {}
             }
         }
         if let Some(to) = *pos {
-            out.push(NcMove { to, rapid, feed });
+            // I and J run from the start of the arc.
+            let arc = turn.map(|ccw| ((last[0] + ij.0, last[1] + ij.1), ccw));
+            out.push(NcMove { to, rapid, feed, arc });
+            last = to;
         }
     }
     out

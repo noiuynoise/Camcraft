@@ -158,14 +158,15 @@ impl Stock {
     }
 
     /// The cells a disc of radius `r` covers from a legal centre: one at
-    /// `r` or more from the part and, with `bend`, on a path that never
+    /// `r` (and the stock to leave) or more from the part and, with `bend`, on a path that never
     /// turns tighter than that radius (the legal set opened by it).
     pub fn reach(&self, f: &Fixture, r: f64, bend: Option<f64>) -> Vec<bool> {
         let walls = f.walls();
+        let off = r + f.leave;
         let legal: Vec<bool> = (0..self.cells())
             .map(|i| {
                 let p = self.center(i);
-                !self.wall[i] && walls.iter().flat_map(|l| edges(l)).all(|(a, b)| pt_seg(p, a, b) >= r)
+                !self.wall[i] && walls.iter().flat_map(|l| edges(l)).all(|(a, b)| pt_seg(p, a, b) >= off)
             })
             .collect();
         let legal = match bend {
@@ -176,7 +177,8 @@ impl Stock {
             }
             None => legal,
         };
-        self.within(&legal, r)
+        // Half a cell for the nearest legal centre being one of the grid.
+        self.within(&legal, r + 0.5 * CELL)
     }
 
     /// The cells whose centre is within `r` of a cell centre of `set`.
