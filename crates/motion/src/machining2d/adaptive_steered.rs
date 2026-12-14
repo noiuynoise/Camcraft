@@ -39,6 +39,9 @@ pub(in crate::machining2d) enum SteerStop {
     /// The minimum radius closes the lane to `share_pct` % of the stock in
     /// the area: the legal centres do not reach it.
     ClosedLane { share_pct: f64 },
+    /// No cap ended the plan, yet `rest_pct` of the stock stands: no start
+    /// was found, or the way in was refused (the plan's notes say which).
+    Unreached { rest_pct: f64 },
 }
 
 /// The posted path, and why the plan stopped short, if it did.
@@ -156,6 +159,7 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
         Some(Stop::Passes) => stops.push(SteerStop::Passes { rest_pct }),
         Some(Stop::Barren) => stops.push(SteerStop::Barren { rest_pct }),
         Some(Stop::Steps) => stops.push(SteerStop::Steps { rest_pct }),
+        Some(Stop::Unreached { .. }) => stops.push(SteerStop::Unreached { rest_pct }),
         None => {}
     }
     if steered.notes.iter().any(|n| n.starts_with("LEFT BY THE MINIMUM RADIUS")) {

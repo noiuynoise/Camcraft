@@ -13,7 +13,7 @@ use super::grid::{Grid, cell_for};
 use super::link::{self, Entry, Feature, Link, LinkKind, Want};
 use super::loops;
 use super::overlap::Cutter;
-use super::path::{End, INSET, Law, RADIUS_TOL, Steer, min_radius, smoothed_holding};
+use super::path::{End, INSET, Law, RADIUS_TOL, Start, Steer, min_radius, smoothed_holding};
 
 /// The steering turn (mm) where no minimum cutting radius is asked: the
 /// sharpest gate 2 ran at.
@@ -68,7 +68,15 @@ pub(in crate::machining2d) enum Stop {
     Barren,
     /// [`Caps::steps`] laps are spent.
     Steps,
+    /// No cap ended the plan, yet no start was found (or the way in was
+    /// refused) with [`UNREACHED_PCT`] or more of the reach standing: `bp`
+    /// is that rest in basis points (1/100 %). The notes name why.
+    Unreached { bp: u32 },
 }
+
+/// The rest (%) at or over which a plan that no cap ended carries
+/// [`Stop::Unreached`]: the share the reach pins of the steer tests allow.
+pub(in crate::machining2d) const UNREACHED_PCT: f64 = 0.5;
 
 /// One pass as cut.
 #[derive(Clone, Debug)]
@@ -174,6 +182,8 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     let mut heads = 0usize;
     let mut laps = 0usize;
     let mut stop: Option<Stop> = None;
+    // The components of the legal centres, read when first needed.
+    let mut split_legal: Option<Vec<Piece>> = None;
     loop {
         crate::cancel::check().map_err(|e| e.to_string())?;
         // Plain passes cannot clear here: loops down the lane, where one is.
@@ -289,27 +299,45 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
             stop = Some(Stop::Steps);
             break;
         }
+        // A start by a helix or a plunge: its link and the disc it clears.
+        let mut went_in: Option<(Link, (Point2, f64))> = None;
+        // The piece of the legal centres the start entered, cut off from air.
+        let mut by_piece: Option<usize> = None;
+        let mut forced: Option<Start> = None;
         if barren_row >= caps.barren {
-            notes.push(format!("capped: {barren_row} starts in a row cleared under {MIN_CLEAR} mm2 each"));
-            stop = Some(Stop::Barren);
-            break;
+            // Before the cap: a piece cut off from air that holds stock.
+            let ps = split_legal.get_or_insert_with(|| pieces(&map.legal, &mut notes));
+            match piece_entry(&grid, ps, r, turn, law.climb, entry, (!walks.is_empty()).then_some(tool), initial, &mut notes) {
+                Some((l, disc, s, i)) => {
+                    went_in = Some((l, disc));
+                    by_piece = Some(i);
+                    forced = Some(s);
+                }
+                None => {
+                    notes.push(format!("capped: {barren_row} starts in a row cleared under {MIN_CLEAR} mm2 each"));
+                    stop = Some(Stop::Barren);
+                    break;
+                }
+            }
         }
         let want = Want { grid: &grid, fence: &fence, hard: &hard, r, climb: law.climb, tool, banned: &banned, ban: BAN };
-        let mut found = link::start(&want);
+        let mut found = if forced.is_some() { None } else { link::start(&want) };
         // No start in the asked direction is reached at the floor: one
         // against it that is (the next lap of a wedge begins where the last
         // one ended) is taken instead of a link over the plane.
         let mut against = false;
-        if !walks.is_empty() && found.is_none_or(|f| f.lifts) && !asked_only() {
+        if forced.is_none() && !walks.is_empty() && found.is_none_or(|f| f.lifts) && !asked_only() {
             let other = link::start(&Want { climb: !law.climb, ..want });
             if let Some(f) = other.filter(|f| !f.lifts) {
                 found = Some(f);
                 against = true;
             }
         }
-        // A start by a helix or a plunge: its link and the disc it clears.
-        let mut went_in: Option<(Link, (Point2, f64))> = None;
         let s = match found {
+            _ if forced.is_some() => match forced {
+                Some(s) => s,
+                None => break,
+            },
             Some(link::Found { start: s, feature: f, .. }) => {
                 let i = match f {
                     Feature::Sliver => 0,
@@ -341,8 +369,18 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                 }
             },
             None => {
-                notes.push("no start left: no legal centre clear of the stock stands beside it, on a front or near the tool".into());
-                break;
+                let ps = split_legal.get_or_insert_with(|| pieces(&map.legal, &mut notes));
+                match piece_entry(&grid, ps, r, turn, law.climb, entry, (!walks.is_empty()).then_some(tool), initial, &mut notes) {
+                    Some((l, disc, s, i)) => {
+                        went_in = Some((l, disc));
+                        by_piece = Some(i);
+                        s
+                    }
+                    None => {
+                        notes.push("no start left: no legal centre clear of the stock stands beside it, on a front or near the tool".into());
+                        break;
+                    }
+                }
             }
         };
         let mark_in = grid.mark();
@@ -470,6 +508,14 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
         let cleared = before.saturating_sub(grid.standing()) as f64 * cell * cell;
         if got.is_empty() || cleared < MIN_CLEAR {
             grid.undo(mark_in);
+            if let Some(p) = by_piece.and_then(|i| split_legal.as_ref().and_then(|ps| ps.get(i))) {
+                // Named, and the next piece (or the cap) is tried.
+                notes.push(format!(
+                    "LEFT IN A PIECE CUT OFF FROM AIR: the piece of the legal centres about ({:.1}, {:.1}) holds {:.1} % of the stock; the pass after the helix at ({:.2}, {:.2}) cleared under {MIN_CLEAR} mm2 or could not leave it under the load limit",
+                    p.at.x, p.at.y, share(&grid, &p.fence, initial), s.pose.p.x, s.pose.p.y
+                ));
+                continue;
+            }
             if entered {
                 let e = format!(
                     "entry refused: the pass after the {} at ({:.2}, {:.2}) cleared under {MIN_CLEAR} mm2 or could not leave it under the load limit{}",
@@ -486,6 +532,9 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
         }
         grid.keep();
         barren_row = 0;
+        if let Some(p) = by_piece.and_then(|i| split_legal.as_mut().and_then(|ps| ps.get_mut(i))) {
+            p.entered = true;
+        }
         entries += usize::from(entered);
         if split_any {
             heads += 1;
@@ -517,19 +566,38 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
         return Err(e);
     }
     let rest_pct = 100.0 * grid.standing() as f64 / initial as f64;
+    // A piece cut off from air that was entered, and still holds stock at
+    // the end (the plan ended inside it): named with its share.
+    for p in split_legal.iter().flatten().filter(|p| p.entered) {
+        let pct = share(&grid, &p.fence, initial);
+        if pct >= UNREACHED_PCT {
+            notes.push(format!(
+                "LEFT IN A PIECE CUT OFF FROM AIR: the piece of the legal centres about ({:.1}, {:.1}), entered by a helix, holds {pct:.1} % of the stock at the end of the plan",
+                p.at.x, p.at.y
+            ));
+        }
+    }
+    if stop.is_none() && rest_pct >= UNREACHED_PCT {
+        // `rest_pct` is at most 100: the basis points fit a u32.
+        let bp = (rest_pct * 100.0).round().clamp(0.0, u32::MAX as f64) as u32;
+        notes.push(format!("stopped short: {rest_pct:.2} % of the reach stands and no cap ended the plan (no start was found, or the way in was refused; see above)"));
+        stop = Some(Stop::Unreached { bp });
+    }
     let k = ((1.0 / cell).round() as usize).max(1);
     let (o, sx, _, counts) = grid.squares(k, 0);
     let side = k as f64 * cell;
     let left = counts.iter().enumerate().filter(|(_, c)| **c > 0).map(|(i, _)| Point2::new(o.x + ((i % sx) as f64 + 0.5) * side, o.y + ((i / sx) as f64 + 0.5) * side)).collect();
     let looped = walks.iter().filter(|w| w.loops > 0).count();
     if looped > 0 {
-        let n = advances.len().max(1) as f64;
+        let count = walks.iter().map(|w| w.loops).sum::<usize>();
         let lo = advances.iter().copied().fold(f64::INFINITY, f64::min);
-        let hi = advances.iter().copied().fold(0.0, f64::max);
-        notes.push(format!(
-            "loops: {looped} passes of {} loops down a lane narrower than the tool, advance {:.2} mm a loop on average ({lo:.2} to {hi:.2})",
-            walks.iter().map(|w| w.loops).sum::<usize>(), advances.iter().sum::<f64>() / n
-        ));
+        let hi = advances.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let advance = if advances.is_empty() {
+            "no advance read (one loop a pass)".to_string()
+        } else {
+            format!("advance {:.2} mm a loop on average ({lo:.2} to {hi:.2})", advances.iter().sum::<f64>() / advances.len() as f64)
+        };
+        notes.push(format!("loops: {looped} passes of {count} loops down a lane narrower than the tool, {advance}"));
     } else {
         notes.push("loops: none".into());
     }
@@ -602,6 +670,100 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
         }
     }
     Ok(Plan { keep: map.keep, reach: map.reach, walks, links, notes, stop, limit: law.limit, bite: law.bite, rest_pct, cell, left, closed_pct })
+}
+
+/// The smallest helix (mm) a piece cut off from air is entered by: one of
+/// 2 mm leaves no room to turn out at a 2 mm minimum cutting radius.
+const PIECE_HELIX: f64 = 3.0;
+
+/// A component of the legal centres: its fence, a point to name it by (the
+/// middle of its bounds) and whether it was tried.
+struct Piece {
+    fence: Fence,
+    at: Point2,
+    tried: bool,
+    /// A pass was entered into it by a helix and kept.
+    entered: bool,
+}
+
+/// The components of `legal` (each outer loop with the holes it holds
+/// directly), when there are two or more; a piece whose fence cannot be
+/// built is left out by a note.
+fn pieces(legal: &Region, notes: &mut Vec<String>) -> Vec<Piece> {
+    let loops = legal.loops();
+    let outers: Vec<usize> = (0..loops.len()).filter(|&i| loops[i].is_ccw()).collect();
+    if outers.len() < 2 {
+        return Vec::new();
+    }
+    let inside = |o: usize, p: Point2| Region::new(vec![loops[o].clone()]).is_ok_and(|r| r.contains(p));
+    let mut holes: Vec<Vec<crate::geo2d::Loop>> = vec![Vec::new(); outers.len()];
+    for (i, l) in loops.iter().enumerate().filter(|(_, l)| !l.is_ccw()) {
+        let Some(&p) = l.points().first() else { continue };
+        // The smallest outer loop around the hole holds it directly.
+        let own = (0..outers.len()).filter(|&k| inside(outers[k], p)).min_by(|&a, &b| loops[outers[a]].area().abs().total_cmp(&loops[outers[b]].area().abs()));
+        if let Some(k) = own
+            && let Some(h) = holes.get_mut(k)
+        {
+            h.push(loops[i].clone());
+        }
+    }
+    let mut out = Vec::new();
+    for (k, &o) in outers.iter().enumerate() {
+        let mut ls = vec![loops[o].clone()];
+        ls.extend(holes.get(k).cloned().unwrap_or_default());
+        let made = Region::new(ls).map_err(|e| e.to_string()).and_then(|reg| {
+            let at = reg.bounds().map(|(lo, hi)| Point2::new(0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y))).ok_or_else(|| "no extent".to_string())?;
+            Ok(Piece { fence: Fence::new(&reg)?, at, tried: false, entered: false })
+        });
+        match made {
+            Ok(p) => out.push(p),
+            Err(e) => notes.push(format!("a piece of the legal centres could not be read, and is not entered: {e}")),
+        }
+    }
+    out
+}
+
+/// The share (of `initial` cells) of the standing stock over the legal
+/// centres of `fence`, read on 1 mm squares.
+fn share(grid: &Grid, fence: &Fence, initial: usize) -> f64 {
+    let k = ((1.0 / grid.h).round() as usize).max(1);
+    let side = k as f64 * grid.h;
+    let (o, sx, _, counts) = grid.squares(k, 0);
+    let n: usize = counts
+        .iter()
+        .enumerate()
+        .filter(|(i, c)| **c > 0 && fence.depth(Point2::new(o.x + ((i % sx) as f64 + 0.5) * side, o.y + ((i / sx) as f64 + 0.5) * side)).is_some())
+        .map(|(_, c)| *c as usize)
+        .sum();
+    100.0 * n as f64 / initial.max(1) as f64
+}
+
+/// The way into the first untried piece of the legal centres that holds
+/// standing stock and no open floor (cut off from air and from the cleared
+/// floor), by a helix restricted to that piece; the piece's index with it.
+/// A piece that refuses the helix is marked tried and named in a note
+/// with its share of the stock.
+#[allow(clippy::too_many_arguments)]
+fn piece_entry(
+    grid: &Grid, pieces: &mut [Piece], r: f64, turn: f64, climb: bool, e: Entry, tool: Option<Point2>, initial: usize, notes: &mut Vec<String>,
+) -> Option<(Link, (Point2, f64), Start, usize)> {
+    let e = Entry { helix_r: e.helix_r.max(PIECE_HELIX).max(turn), ..e };
+    for (i, p) in pieces.iter_mut().enumerate().filter(|(_, p)| !p.tried) {
+        let pct = share(grid, &p.fence, initial);
+        if pct <= 0.0 {
+            p.tried = true;
+            continue;
+        }
+        if link::open_floor(grid, &p.fence, r) {
+            continue;
+        }
+        p.tried = true;
+        match link::entry(grid, &p.fence, r, turn, climb, e, tool) {
+            Ok((l, disc, s)) => return Some((l, disc, s, i)),
+            Err(why) => notes.push(format!("LEFT IN A PIECE CUT OFF FROM AIR: the piece of the legal centres about ({:.1}, {:.1}) holds {pct:.1} % of the stock and is not entered: {why}", p.at.x, p.at.y)),
+        }
+    }
+    None
 }
 
 /// `pts` split at each chord that crosses a kept walk or an earlier chord

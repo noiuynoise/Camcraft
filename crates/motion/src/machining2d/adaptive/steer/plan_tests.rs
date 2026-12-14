@@ -407,3 +407,25 @@ fn a_high_load_cuts_where_every_turn_reads_under_the_target() {
         assert!(p.rest_pct < 0.1, "{id}: rest {} %: {:?}", p.rest_pct, p.notes);
     }
 }
+
+/// E, P, E5 and P5 at a 2 mm minimum radius: the reach splits into pieces
+/// cut off from air, which were left whole (E 95 %, P 42 % rest). Each is
+/// now entered by one helix and cleared (no piece is named as left). E5 and
+/// P5 end under 0.5 %; E and P end at the barren cap, with the rest outside
+/// every piece (E 2.3 %, P 3.2 % read on 2026-12-14), behind a typed stop.
+#[test]
+fn a_piece_cut_off_from_air_is_entered_and_cleared() {
+    for (id, most) in [("E", 2.5), ("P", 3.4), ("E5", 0.5), ("P5", 0.5)] {
+        let Some((_, _, area, stock, load)) = all_shapes().into_iter().find(|s| s.0 == id) else { panic!("no {id}") };
+        let p = match plan(&area, &stock, &ask_load(Some(2.0), load), load, true, Caps::default()) {
+            Ok(p) => p,
+            Err(e) => panic!("{id} refused: {e}"),
+        };
+        let helices = p.links.iter().filter(|(_, l)| l.kind == LinkKind::Helix).count();
+        assert!(p.worst() <= p.limit, "{id}: worst {} over {}", p.worst(), p.limit);
+        assert_eq!(helices, 1, "{id}: {helices} helix links: {:?}", p.notes);
+        assert!(!p.notes.iter().any(|n| n.starts_with("LEFT IN A PIECE CUT OFF FROM AIR")), "{id}: a piece is left: {:?}", p.notes);
+        assert!(p.rest_pct < most, "{id}: rest {} % over {most} %: {:?}", p.rest_pct, p.notes);
+        assert!(p.rest_pct < 0.5 || p.stop.is_some(), "{id}: rest {} % with no stop: {:?}", p.rest_pct, p.notes);
+    }
+}
