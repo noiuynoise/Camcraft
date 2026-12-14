@@ -139,7 +139,8 @@ impl LinkLaw<'_> {
     /// traverse between them is proved leg by leg.
     #[cfg(test)]
     pub(super) fn legal(&self, a: Point2, ret: &Return) -> bool {
-        self.legal_xy(a, ret) && !crosses_any(&legs(a, ret), self.links)
+        let lg = legs(a, ret);
+        self.legal_xy(a, ret) && !crosses_itself(&lg) && !crosses_any(&lg, self.links)
     }
 
     /// [`Self::legal`] but for the crossing law: everything the lift
@@ -192,7 +193,8 @@ impl LinkLaw<'_> {
                 }
                 for lift in LIFTS {
                     ret.lift = lift;
-                    if !crosses_any(&legs(a, &ret), self.links) {
+                    let lg = legs(a, &ret);
+                    if !crosses_itself(&lg) && !crosses_any(&lg, self.links) {
                         return Some(ret);
                     }
                 }
@@ -269,6 +271,24 @@ pub(super) fn free_map(ras: &Raster) -> Vec<f64> {
     clearance(ras)
 }
 
+/// Does the return cross itself (the law of [`crosses_any`])? A climb
+/// along the tail, back over it and down a lead on the same wall does, by
+/// the rounding of their ends. Consecutive legs share a vertex.
+pub(super) fn crosses_itself(p: &[Leg]) -> bool {
+    p.iter().enumerate().any(|(k, u)| p.iter().skip(k + 2).any(|v| legs_cross(u, v)))
+}
+
+/// Do two legs cross: a proper XY crossing on one plane, or across a
+/// shared height range?
+fn legs_cross(u: &Leg, v: &Leg) -> bool {
+    let z_hit = if u.2 == u.3 && v.2 == v.3 {
+        u.2 == v.2
+    } else {
+        u.2.max(u.3).min(v.2.max(v.3)) - u.2.min(u.3).max(v.2.min(v.3)) > 0.0
+    };
+    z_hit && super::guard::proper(u.0, u.1, v.0, v.1)
+}
+
 /// Does any leg of `p` cross a leg of `links` by the verifier's law (a
 /// proper XY crossing on one plane, or across a shared height range)?
 pub(super) fn crosses_any(p: &[Leg], links: &[Vec<Leg>]) -> bool {
@@ -277,13 +297,6 @@ pub(super) fn crosses_any(p: &[Leg], links: &[Vec<Leg>]) -> bool {
             (b.0.min(v.0.x).min(v.1.x), b.1.min(v.0.y).min(v.1.y), b.2.max(v.0.x).max(v.1.x), b.3.max(v.0.y).max(v.1.y))
         })
     };
-    let z_hit = |u: &Leg, v: &Leg| {
-        if u.2 == u.3 && v.2 == v.3 {
-            u.2 == v.2
-        } else {
-            u.2.max(u.3).min(v.2.max(v.3)) - u.2.min(u.3).max(v.2.min(v.3)) > 0.0
-        }
-    };
     let a = bx(p);
     links.iter().any(|l| {
         let b = bx(l);
@@ -291,7 +304,7 @@ pub(super) fn crosses_any(p: &[Leg], links: &[Vec<Leg>]) -> bool {
             && b.0 <= a.2
             && a.1 <= b.3
             && b.1 <= a.3
-            && p.iter().any(|u| l.iter().any(|v| z_hit(u, v) && super::guard::proper(u.0, u.1, v.0, v.1)))
+            && p.iter().any(|u| l.iter().any(|v| legs_cross(u, v)))
     })
 }
 

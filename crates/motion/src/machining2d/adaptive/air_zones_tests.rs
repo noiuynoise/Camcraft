@@ -82,6 +82,11 @@ pub(super) fn unsafe_plan(stock: &Region, z: &AirZones, a: &Ask) -> Option<Strin
     }
     for (k, j) in z.joins.iter().enumerate() {
         let (Some(ret), Some(&from)) = (j, k.checked_sub(1).and_then(|i| z.walks.get(i)).and_then(|w| w.last())) else { continue };
+        // The chords the crossing law read are the chords posted.
+        let (land, start) = (legs(from, ret).last().map(|l| l.1), z.walks[k].first().copied());
+        if land != start {
+            return Some(format!("a link lands at {land:?}, its walk starts at {start:?}"));
+        }
         for (p, q, _, _) in legs(from, ret) {
             if outside(&z.map.legal, &[p, q]) > 1e-6 {
                 return Some(format!("a link leg leaves the legal centres at {p:?}"));
