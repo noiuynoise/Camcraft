@@ -5,7 +5,7 @@
 /// a loop is Outside, so every earlier operation (and one whose rows all
 /// say Inside, which cuts the same path) keeps its digest.
 pub(super) fn write_loops(l: &crate::operation::AdaptiveLoops, h: &mut std::hash::DefaultHasher) {
-    use std::hash::Hash;
+    use std::hash::{Hash, Hasher};
     if !l.any_outside() {
         return;
     }
