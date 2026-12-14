@@ -23,7 +23,7 @@ fn acc2() -> (Region, Region) {
 }
 
 /// (id, name, area, stock).
-fn shapes() -> Vec<(String, String, Region, Region)> {
+pub(super) fn shapes() -> Vec<(String, String, Region, Region)> {
     let (a, s) = acc2();
     let mut v = vec![("ACC-2".to_string(), "Seven-sided part in a square block".to_string(), a, s)];
     for f in sheet_fixtures().into_iter().filter(|f| ["S", "T", "Q"].contains(&f.id.as_str())) {
@@ -36,7 +36,7 @@ fn shapes() -> Vec<(String, String, Region, Region)> {
     v
 }
 
-fn ask(rho: Option<f64>) -> Ask {
+pub(super) fn ask(rho: Option<f64>) -> Ask {
     Ask { tune: AdaptiveTune { min_radius: rho, ..AdaptiveTune::NONE }, ..ask_at(LOAD) }
 }
 

@@ -381,3 +381,39 @@ pub(super) fn smoothed(pts: &[Point2]) -> Vec<Point2> {
     }
     out
 }
+
+/// How far (mm) a pass may read under the minimum cutting radius on the
+/// three-point circumradius: float and sampling noise, nothing more.
+pub(super) const RADIUS_TOL: f64 = 1e-3;
+
+/// The smallest three-point circumradius over the points (mm); infinite
+/// for a straight run. Points closer than 1e-9 mm are one point.
+pub(super) fn min_radius(pts: &[Point2]) -> f64 {
+    let mut m = f64::INFINITY;
+    for w in pts.windows(3) {
+        let (a, b, c) = (w[0], w[1], w[2]);
+        let (ab, bc, ca) = ((b.x - a.x).hypot(b.y - a.y), (c.x - b.x).hypot(c.y - b.y), (a.x - c.x).hypot(a.y - c.y));
+        let cross = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs();
+        if ab > 1e-9 && bc > 1e-9 && ca > 1e-9 && cross > 0.0 {
+            m = m.min(ab * bc * ca / (2.0 * cross));
+        }
+    }
+    m
+}
+
+/// `smoothed` applied up to `times` times, each round kept only while the
+/// path still holds the minimum cutting radius `turn` (to [`RADIUS_TOL`]):
+/// smoothing pulls an arc in, so a path steered at the minimum would
+/// otherwise come out under it. The raw path is the floor of the loop.
+pub(super) fn smoothed_holding(raw: &[Point2], turn: f64, times: usize) -> Vec<Point2> {
+    let floor = turn - RADIUS_TOL;
+    let mut p = raw.to_vec();
+    for _ in 0..times {
+        let next = smoothed(&p);
+        if min_radius(&next) < floor {
+            break;
+        }
+        p = next;
+    }
+    p
+}

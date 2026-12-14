@@ -19,3 +19,5 @@ mod front_tests;
 mod overlap_tests;
 #[cfg(test)]
 mod plan_tests;
+#[cfg(test)]
+mod radius_tests;

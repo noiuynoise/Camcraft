@@ -13,7 +13,7 @@ use super::fence::Fence;
 use super::grid::{Grid, cell_for};
 use super::link::{self, Entry, Feature, Link, LinkKind, Want};
 use super::overlap::Cutter;
-use super::path::{End, INSET, Law, Steer, smoothed};
+use super::path::{End, INSET, Law, Steer, smoothed_holding};
 
 /// The steering turn (mm) where no minimum cutting radius is asked: the
 /// sharpest gate 2 ran at.
@@ -183,7 +183,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         let walked = if raw.pts.len() < 2 {
             None
         } else {
-            let pts = (0..3).fold(raw.pts.clone(), |p, _| smoothed(&p));
+            let pts = smoothed_holding(&raw.pts, law.turn, 3);
             match st.walk(&pts, law.limit) {
                 Some(l) => Some((pts, l)),
                 None => {
