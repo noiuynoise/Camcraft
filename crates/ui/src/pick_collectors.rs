@@ -197,6 +197,7 @@ mod tests {
             Collector::WcsCircle => crate::wcs_circle_pick::arm_circle(state),
             Collector::Boundary => arm_boundary(state, crate::state::BoundaryPick::Include),
             Collector::Measure => crate::measure_pick::arm(state),
+            Collector::StockContour => crate::stock_contour_pick::arm(state),
         }
     }
 
@@ -221,6 +222,7 @@ mod tests {
             Collector::WcsCircle => state.wcs_ui.pick_circle,
             Collector::Boundary => state.boundary_pick.is_some(),
             Collector::Measure => crate::measure_pick::collecting(state),
+            Collector::StockContour => state.op_ui.stock_pick,
         }
     }
 
