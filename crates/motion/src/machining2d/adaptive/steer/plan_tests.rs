@@ -389,3 +389,21 @@ fn a_fence_over_the_cell_cap_is_refused_by_name() {
     let e = Fence::new(&rect(-1.0e5, -1.0e5, 1.0e5, 1.0e5)).err().unwrap_or_default();
     assert!(e.contains("fence cells") && e.contains("over the cap"), "{e}");
 }
+
+/// AE5 and V5 at the high load of half the diameter: even the sharpest turn
+/// toward the stock reads under the target from the air beside it, so the
+/// pass takes the turn that bites most and cuts, where it used to circle at
+/// the free turn and leave all the stock (40 barren starts, rest 100 %).
+#[test]
+fn a_high_load_cuts_where_every_turn_reads_under_the_target() {
+    let load = 0.5;
+    for id in ["AE5", "V5"] {
+        let Some((_, _, area, stock, _)) = all_shapes().into_iter().find(|s| s.0 == id) else { panic!("no {id}") };
+        let p = match plan(&area, &stock, &ask_load(None, load), load, true, Caps::default()) {
+            Ok(p) => p,
+            Err(e) => panic!("{id} refused: {e}"),
+        };
+        assert!(p.worst() <= p.limit, "{id}: worst {} over {}", p.worst(), p.limit);
+        assert!(p.rest_pct < 0.1, "{id}: rest {} %: {:?}", p.rest_pct, p.notes);
+    }
+}

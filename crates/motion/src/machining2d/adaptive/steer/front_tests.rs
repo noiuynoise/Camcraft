@@ -106,3 +106,42 @@ fn every_pass_on_a_straight_front_is_full_in_the_middle() {
     }
     assert!(over <= 1.05 * LOAD, "a pass over the limit: {over}");
 }
+
+/// A pass that starts in the air beside a straight stock edge, under a high
+/// target (half the diameter) at a free turn of 0.5 mm, reaches the target
+/// before its heading has turned a full circle: no turn toward the stock
+/// that reads under the target makes it circle in the air (AE5, V5).
+#[test]
+fn a_pass_off_a_straight_edge_meets_a_high_target_before_a_full_circle() {
+    let target = 0.5;
+    let turn = 0.5;
+    let stock = rect(-20.0, -60.0, 120.0, 0.0);
+    let legal = rect(-40.0, -80.0, 140.0, 40.0);
+    let hard = Fence::new(&legal).unwrap_or_else(|e| panic!("{e}"));
+    let fence = legal.offset_round(-INSET, 2.5e-4).map_err(|e| e.to_string()).and_then(|l| Fence::new(&l)).unwrap_or_else(|e| panic!("{e}"));
+    let mut grid = Grid::new(&stock, cell_for(0.02, 2.0 * R)).unwrap_or_else(|e| panic!("{e}"));
+    let cutter = Cutter::new(R, grid.h);
+    let law = Law { target, limit: 1.05 * target, ..law(turn) };
+    let mut st = Steer { grid: &mut grid, cutter: &cutter, fence: &fence, hard: &hard, law, barrier: None };
+    let start = Start { pose: Pose { p: Point2::new(0.0, R + 0.5), u: Point2::new(1.0, 0.0) }, straight: 0.0 };
+    let pass = st.pass(&start);
+    let first = pass.loads.iter().position(|&l| l >= 0.9 * target);
+    let upto = first.unwrap_or(pass.loads.len());
+    let heading = |i: usize| (pass.pts[i + 1].y - pass.pts[i].y).atan2(pass.pts[i + 1].x - pass.pts[i].x);
+    let mut turned = 0.0f64;
+    for i in 1..upto.min(pass.pts.len().saturating_sub(1)) {
+        let mut d = heading(i) - heading(i - 1);
+        while d > std::f64::consts::PI {
+            d -= std::f64::consts::TAU;
+        }
+        while d < -std::f64::consts::PI {
+            d += std::f64::consts::TAU;
+        }
+        turned += d.abs();
+    }
+    let worst = pass.loads.iter().copied().fold(0.0, f64::max);
+    println!("first at 0.9 of the target: {first:?} of {}, turned {:.1} deg before it, worst {worst:.4}, end {:?}", pass.loads.len(), turned.to_degrees(), pass.end);
+    assert!(first.is_some(), "the pass never reads 0.9 of the target (worst {worst:.4}, end {:?})", pass.end);
+    assert!(turned.to_degrees() < 360.0, "turned {:.1} deg before the target", turned.to_degrees());
+    assert!(worst <= 1.05 * target, "over the limit: {worst}");
+}

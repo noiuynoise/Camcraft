@@ -226,6 +226,27 @@ impl Steer<'_> {
                 }
             }
         }
+        if toward > 0.0 && bad.is_none() {
+            // Even the sharpest turn toward the stock reads under the
+            // target: the turn that bites most, the least of a tie, so the
+            // cutter does not circle at the free turn short of the stock.
+            // In the air (nothing bites) the sharpest turn stands.
+            // Read from straight on (or `t0`, if it turns away) up: past the
+            // peak the cutter would turn on off the front it cuts.
+            let lo = t0.min(0.0);
+            let mut most: Option<(Pose, f64, f64)> = None;
+            for k in 0..=TRIES {
+                let m = lo + (1.0 - lo) * k as f64 / TRIES as f64;
+                if let Some(g) = good(m).filter(|g| g.1 <= self.law.target) {
+                    if most.is_none_or(|b| g.1 > b.1) {
+                        most = Some(g);
+                    }
+                }
+            }
+            if most.is_some_and(|g| g.1 > 0.0) {
+                best = most;
+            }
+        }
         if let Some(mut b) = best {
             if let Some(mut bad) = bad {
                 while bad - b.2 > FINE_TURN {
