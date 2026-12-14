@@ -7,10 +7,14 @@
 
 mod fence;
 mod grid;
+mod link;
 mod overlap;
 mod path;
+mod plan;
 
 #[cfg(test)]
 mod front_tests;
 #[cfg(test)]
 mod overlap_tests;
+#[cfg(test)]
+mod plan_tests;

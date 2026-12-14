@@ -183,6 +183,31 @@ impl Grid {
     pub fn standing(&self) -> usize {
         self.bits.iter().map(|w| w.count_ones() as usize).sum()
     }
+
+    /// The cells standing per square of `k` by `k` cells, with `pad`
+    /// squares more round the grid: (the lower corner of square (0, 0),
+    /// squares across, squares up, the counts row after row).
+    pub fn squares(&self, k: usize, pad: usize) -> (Point2, usize, usize, Vec<u32>) {
+        let k = k.max(1);
+        let (cx, cy) = (self.nx.div_ceil(k), self.ny.div_ceil(k));
+        let (sx, sy) = (cx + 2 * pad, cy + 2 * pad);
+        let mut n = vec![0u32; sx * sy];
+        for (iy, row) in self.bits.chunks(self.nw.max(1)).enumerate() {
+            if row.iter().all(|&w| w == 0) {
+                continue;
+            }
+            let base = (iy / k + pad) * sx + pad;
+            for jx in 0..cx {
+                let (i0, i1) = (jx * k, ((jx + 1) * k - 1).min(self.nx.saturating_sub(1)));
+                let c: u32 = masks(i0, i1).map(|(w, m)| row.get(w).map_or(0, |b| (b & m).count_ones())).sum();
+                if let Some(o) = n.get_mut(base + jx) {
+                    *o += c;
+                }
+            }
+        }
+        let side = k as f64 * self.h;
+        (Point2::new(self.x0 - pad as f64 * side, self.y0 - pad as f64 * side), sx, sy, n)
+    }
 }
 
 /// The words of a row that hold the cells `i0..=i1`, each with its mask.
