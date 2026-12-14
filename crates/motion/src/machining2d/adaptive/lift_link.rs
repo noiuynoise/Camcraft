@@ -146,7 +146,7 @@ impl LinkLaw<'_> {
         self.ras.stock_clear(t, self.rim + self.ras.h)
     }
 
-    fn off_orbit(&self, a: Point2, b: Point2) -> bool {
+    pub(super) fn off_orbit(&self, a: Point2, b: Point2) -> bool {
         self.orbit.1 <= 1e-6 || seg_dist(self.orbit.0, a, b) > self.orbit.1 + ORBIT_GAP
     }
 
@@ -242,7 +242,7 @@ impl LinkLaw<'_> {
             }
             let ret = Return { lift: LIFTS[0], high: true, up: Vec::new(), via: Vec::new(), down: p.lead[k..].to_vec() };
             let lg = legs(p.lead[k], &ret);
-            let ok = lg.iter().all(|l| self.off_orbit(l.0, l.1))
+            let ok = lg.iter().all(|l| self.off_orbit(l.0, l.1) && self.exact(l.0, l.1))
                 && self.ras.peek(&ret.down, self.rim, self.step) <= self.bite
                 && !crosses_any(&lg, self.links);
             return ok.then_some(ret);
@@ -283,6 +283,30 @@ impl LinkLaw<'_> {
         }
         None
     }
+}
+
+/// How near the first stock a cell centre may stand and the cell still hold
+/// some of it, in grid cells: half of each cell's diagonal, and a spare.
+const NEAR_STOCK: f64 = 2.0;
+
+/// The cells at most a cell off the stock and the walls of `ras`, the stock
+/// before the first pass: the others are air whatever is cut.
+pub(super) fn solid_cells(ras: &Raster) -> Vec<bool> {
+    free_map(ras).iter().map(|&d| d < NEAR_STOCK * NEAR_STOCK).collect()
+}
+
+/// [`free_map`] of `ras` less each `solid` cell not proved cut whole: a film
+/// between two rows of cell centres stands unseen on the plain map, so its
+/// route runs through it and the exact proof of its legs refuses it.
+pub(super) fn proved_map(mut ras: Raster, swept: &Swept, solid: &[bool]) -> Vec<f64> {
+    let (h, hint) = (ras.h, std::cell::Cell::new(0));
+    ras.shut(|i, c| {
+        let mut at = hint.get();
+        let cut = !solid.get(i).copied().unwrap_or(true) || swept.cell_cut(c, h, &mut at);
+        hint.set(at);
+        !cut
+    });
+    free_map(&ras)
 }
 
 /// The free-space map a routed return is planned on.

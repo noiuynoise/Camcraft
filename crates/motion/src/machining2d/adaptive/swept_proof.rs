@@ -27,6 +27,7 @@ const RIM_STEP: f64 = 0.2;
 /// One proof of a capsule (`Swept::proved`).
 pub(super) struct Proof<'a> {
     swept: &'a Swept,
+    link: bool,
     stock: Option<&'a Region>,
     a: Point2,
     b: Point2,
@@ -37,8 +38,8 @@ pub(super) struct Proof<'a> {
 }
 
 impl<'a> Proof<'a> {
-    pub(super) fn new(swept: &'a Swept, (a, b, rad): (Point2, Point2, f64), lim: f64, stock: Option<&'a Region>) -> Self {
-        Proof { swept, stock, a, b, rad, lim, spent: 0, hint: 0 }
+    pub(super) fn new(swept: &'a Swept, (a, b, rad): (Point2, Point2, f64), lim: f64, stock: Option<&'a Region>, link: bool) -> Self {
+        Proof { swept, link, stock, a, b, rad, lim, spent: 0, hint: 0 }
     }
 
     /// Is every point of the capsule cut, or off the stock?
@@ -70,7 +71,7 @@ impl<'a> Proof<'a> {
             let c = Point2::new(self.a.x + (self.b.x - self.a.x) * t, self.a.y + (self.b.y - self.a.y) * t);
             [rim(c, dir + std::f64::consts::FRAC_PI_2), rim(c, dir - std::f64::consts::FRAC_PI_2)]
         }));
-        spots.into_iter().any(|q| !self.swept.near(q, self.lim, &mut self.hint) && self.stock.is_none_or(|s| s.contains(q)))
+        spots.into_iter().any(|q| !self.swept.near(q, self.lim, &mut self.hint, self.link) && self.stock.is_none_or(|s| s.contains(q)))
     }
 
     /// Is the square of half side `half` about `p` proved? `cand`: the
@@ -86,10 +87,10 @@ impl<'a> Proof<'a> {
         if off - diag > self.rad {
             return true;
         }
-        let far = |i: u32| self.swept.segs.get(i as usize).map_or(f64::INFINITY, |s| seg_dist(p, s.0, s.1));
+        let far = |i: u32| self.swept.to_seg(p, i as usize, self.link);
         let fresh: Vec<u32> = match cand {
             Some(c) => c.to_vec(),
-            None if diag <= 0.5 * self.swept.r => self.swept.about(p, self.lim + diag),
+            None if diag <= 0.5 * self.swept.r => self.swept.about(p, self.swept.r + diag),
             None => Vec::new(),
         };
         let gathered = cand.is_some() || diag <= 0.5 * self.swept.r;

@@ -55,6 +55,7 @@ mod kernel;
 mod lift;
 mod lift_coarse;
 mod lift_link;
+mod lift_over;
 mod lift_split;
 mod lift_swept;
 mod swept_proof;

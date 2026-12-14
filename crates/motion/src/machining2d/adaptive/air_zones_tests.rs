@@ -193,7 +193,8 @@ fn around_a_boss_open_on_all_sides() {
     air_share_is(&gated("G"), 0.085);
 }
 
-/// A run no floor link reaches is neither walked on the plan's stock nor
+/// A run no link reaches (each link of it and of its landings on the lead
+/// refused, and the return over the plane) is neither walked on the plan's stock nor
 /// taken from its standing material: the passes after it read their load
 /// with its material standing. The plan's own stock and a fresh one
 /// walking only the posted walks agree to the cell, worst and all.
@@ -201,7 +202,7 @@ fn around_a_boss_open_on_all_sides() {
 fn a_run_no_link_reaches_leaves_its_material_for_the_passes_after_it() {
     let Some((_, area, stock)) = fixtures().into_iter().find(|f| f.0.starts_with('A')) else { panic!("no A") };
     let a = ask();
-    let z = match super::air_zones::air_zones_with(&area, &stock, &a, 10..16) {
+    let z = match super::air_zones::air_zones_with(&area, &stock, &a, 10..24) {
         Ok(z) => z,
         Err(e) => panic!("{e}"),
     };

@@ -15,6 +15,7 @@ use crate::geo2d::{GeoError, Point2};
 
 mod clear;
 mod entry;
+mod land;
 mod map;
 mod medial;
 mod path;
@@ -108,7 +109,7 @@ pub trait LoadOracle: Clone {
 }
 
 /// The links between passes, proved by the caller on its stock: through
-/// cleared floor only, never a retract hop.
+/// cleared floor, else over the retract plane onto it.
 pub trait FloorRouter<O> {
     /// What a link is, to the caller.
     type Link;
@@ -118,6 +119,13 @@ pub trait FloorRouter<O> {
     /// ends on `pass[0]`), on the stock as it stands; `None` where no
     /// link is proved.
     fn link(&mut self, stock: &O, from: Point2, tail: &[Point2], lead: &[Point2], pass: &[Point2]) -> Option<Self::Link>;
+
+    /// The link over the retract plane onto `pass`, down along the end of
+    /// `lead` or beside its start, asked only where no floor link lands;
+    /// `None` where its descent is not proved clear, or never made.
+    fn over(&mut self, _stock: &O, _from: Point2, _lead: &[Point2], _pass: &[Point2]) -> Option<Self::Link> {
+        None
+    }
 
     /// The descent of the level: links keep off its helix.
     fn entered(&mut self, spot: Point2, helix_r: f64);

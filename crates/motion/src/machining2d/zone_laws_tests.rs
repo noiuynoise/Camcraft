@@ -164,6 +164,11 @@ fn the_links_of_a_corner_notch_run_clear() { links_run_clear("C"); }
 #[test]
 fn the_links_round_a_hexagon_run_clear() { links_run_clear("hex@0.30"); }
 
+/// Round an L: the new pass runs 5 um off the last one, so a film of
+/// that stands under each landing; the plan is made all the same.
+#[test]
+fn the_links_round_an_l_run_clear() { links_run_clear("ACC-4"); }
+
 /// Trochoidal.
 #[test]
 fn the_links_of_a_trochoidal_plan_run_clear() { links_run_clear("Rt"); }
@@ -180,7 +185,12 @@ fn trace_films() {
                 let t0 = std::time::Instant::now();
                 let (path, region, air) = match posted(&f, PassStart::Auto) { Ok(x) => x, Err(e) => { println!("FILM {}: REFUSED {e}", f.id); return; } };
                 let t1 = t0.elapsed().as_secs_f64();
-                if !air { println!("FILM {}: closed plan {t1:.1} s {:?}", f.id, path.notes); return; }
+                if !air {
+                    let w = judged(&path, &region, &f.stock);
+                    let v1 = w.iter().filter(|w| matches!(w, Warning::FeedLinkInStock { .. })).count();
+                    println!("FILM {}: closed plan {t1:.1} s, V1 {v1}, blocks {}, moves {} {:?}", f.id, w.iter().filter(|w| w.blocks_post()).count(), path.moves.len(), path.notes);
+                    return;
+                }
                 let w = judged(&path, &region, &f.stock);
                 let v1: Vec<usize> = w.iter().filter_map(|w| if let Warning::FeedLinkInStock { at, .. } = w { Some(*at) } else { None }).collect();
                 println!("PLAN {}: {t1:.1} s, V1 {}", f.id, v1.len());
@@ -193,7 +203,7 @@ fn trace_films() {
                     out += &format!("\n   {ph}: {n:?} worst {:.4} at #{}", worst.0, worst.1);
                 }
                 for x in fs.iter().filter(|x| v1.contains(&x.0)).take(6) { let m = path.moves[x.0]; out += &format!("\n   V1 #{} {} {:.4} ({:.3},{:.3},{:.3})->({:.3},{:.3},{:.3})", x.0, x.1, x.2, m.from.x, m.from.y, m.from.z, m.to.x, m.to.y, m.to.z); }
-                for n in path.notes.iter().filter(|n| n.contains("no floor link") || n.contains("reads at most")) { out += &format!("\n   note: {n}"); }
+                for n in path.notes.iter().filter(|n| n.contains("no link reaches") || n.contains("reads at most") || n.contains("over the retract plane")) { out += &format!("\n   note: {n}"); }
                 println!("{out}");
             });
         }

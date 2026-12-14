@@ -31,9 +31,12 @@ load: the 10 um gouge tolerance V1 reads a posted arc's chords within, the
 V1 draws its footprint in by it; the zone planner proves every leg of a link
 (climb, crossing, landing ramp) clear by the same figure on the swept stock,
 exactly (`lift_swept::Swept::link_clear`), besides its grid test.
-The planner stays strictly inside the verifier: it credits each cut with 12.5 um
-less than it sweeps (`lift_swept::FIT`), so it takes at most 5 um of film where
-V1 allows 17.5. The thickest film measured on the posted fixtures is 8 um.
+The planner stays strictly inside the verifier. It credits a cut posted as a
+line with 2.5 um less than it sweeps, the arc fit's tolerance, and one posted in
+an arc with 12.5 um less, the fit and the chords V1 reads an arc by
+(`lift_swept::FIT`, `LINE_FIT`; the posted arc fit itself says which is which).
+So it takes at most 15 um of film beside a line and 5 um beside an arc, where V1
+allows 17.5.
 A link its straight chord cannot make is routed on cells proved cut whole, so
 the route goes round a film that the cell centres miss.
 
@@ -48,9 +51,15 @@ Dropped:
 - Only refusing the bad links: without the routing nearly every plan from the air
   lost its links and was not made.
 
+A pass is never left uncut, and no plan falls back, only because no lifted link
+lands at its start (`zones::land`): next a lifted link lands further back on its
+air lead, and the rest of the lead is cut at the floor, a Cut in role, feed and
+load limit; last, the return goes over the retract plane (`lift_over`), its
+column and its ramp proved by the same figure.
+
 Open: the links of the closed plan (`lift`, `air_links`) still take the grid test
-alone. On the L of the acceptance parts (ACC-4) the proved links leave 22.7 %, so
-its plan from the air is refused by name and the closed plan cuts it.
+alone. Planning takes up to three times as long: the exact proof of each leg and
+the clearance map of each routed link.
 
 Measured (worst film and V1 findings, before and after): 18 plans from the air,
 868 findings to 0, 0.141 mm to 0.008 mm; same load, same stock left.

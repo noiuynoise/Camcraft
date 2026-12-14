@@ -18,11 +18,8 @@ const DUST: f64 = 1e-3;
 /// The standing material's boundary is thinned to this (mm).
 const THIN: f64 = 0.005;
 
-/// The chords along a run its link may land past, at most.
-const LAND_TRIES: usize = 6;
-
 /// `a` then `b` from its second point (`b` starts where `a` ends).
-fn chain(a: &[Point2], b: &[Point2]) -> Vec<Point2> {
+pub(super) fn chain(a: &[Point2], b: &[Point2]) -> Vec<Point2> {
     let mut out = a.to_vec();
     out.extend(b.iter().skip(usize::from(!a.is_empty())).copied());
     out
@@ -40,7 +37,8 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         for Walk { pts, on, lead, tail, .. } in t.walks {
             links += self.post_runs(pts, on, &lead, &tail)?;
         }
-        if let Some(why) = self.router.spent() {
+        // A spent router costs the plan only where a run went uncut for it.
+        if self.unlinked > 0 && let Some(why) = self.router.spent() {
             return refuse(format!("{label}: {why}"));
         }
         // A walk ending on a whole ring: the next ring may morph out of it.
@@ -84,8 +82,9 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     /// Post the run `pts` (`on`: it runs on from the last walk; `lead`:
     /// its air before it); returns the links taken (0 or 1), `None` where
     /// no floor link reaches it (nothing posted).
-    fn post(&mut self, mut pts: &[Point2], on: bool, lead: &[Point2]) -> Result<Option<usize>, ZoneError> {
+    fn post(&mut self, pts: &[Point2], on: bool, lead: &[Point2]) -> Result<Option<usize>, ZoneError> {
         let mut links = 0;
+        let mut pts = std::borrow::Cow::Borrowed(pts);
         match self.walks.last().and_then(|w| w.last()).copied() {
             None => {
                 self.walks.push(pts.to_vec());
@@ -97,25 +96,15 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 }
             }
             Some(at) => {
-                // Landed on its start, else a chord or a few on (their air
-                // joins the lead: a run past a dropped chord may start
-                // where no link lands).
-                let mut landed = None;
-                for j in 0..pts.len().saturating_sub(1).min(LAND_TRIES) {
-                    if let Some(link) = self.router.link(self.stock, at, &self.tail, &chain(lead, &pts[..=j]), &pts[j..]) {
-                        landed = Some((j, link));
-                        break;
-                    }
-                }
-                let Some((j, link)) = landed else { return Ok(None) };
-                pts = &pts[j..];
+                let Some((run, link)) = self.land(at, &pts, lead) else { return Ok(None) };
+                pts = run.into();
                 links += 1;
                 self.walks.push(pts.to_vec());
                 self.joins.push(Some(link));
             }
         }
-        self.router.keep(pts);
-        for (load, at) in self.stock.walk(pts) {
+        self.router.keep(&pts);
+        for (load, at) in self.stock.walk(&pts) {
             if load > self.worst.0 {
                 self.worst = (load, at);
             }

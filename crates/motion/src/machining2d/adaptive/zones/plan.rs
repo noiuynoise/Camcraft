@@ -86,7 +86,7 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
     }
     let Some(spot) = shop.spot else { return refuse("cut no pass") };
     if shop.unlinked > 0 {
-        shop.notes.push(format!("{} runs no floor link reaches are left standing", shop.unlinked));
+        shop.notes.push(format!("{} runs no link reaches are left standing", shop.unlinked));
     }
     let worst = shop.worst;
     Ok(Plan { walks: shop.walks, joins: shop.joins, spot, worst, notes: shop.notes, kinds })
