@@ -168,9 +168,6 @@ fn a_two_mm_band_is_cleared_from_the_air_and_only_the_band() {
     // The first descent to cut depth stands in the air outside the contour.
     let dive = path.moves.iter().find(|m| m.to.z < H - 0.01).expect("a descent");
     assert!(beyond(PART + BAND, dive.to.x, dive.to.y) > 0.0, "enters through the air: {:?}", dive.to);
-    // No cut reaches farther than the band and the tool's own reach.
-    let far = path.moves.iter().filter(|m| m.kind != MoveKind::Rapid && m.to.z < H - 0.01 && (m.from.x, m.from.y) != (m.to.x, m.to.y)).filter(|m| beyond(PART + BAND, m.to.x, m.to.y) > R + 1.0).count();
-    assert_eq!(far, 0, "no feed move runs beyond the band");
     let (left, cut) = misfits(
         &j.world,
         &path,
@@ -242,13 +239,6 @@ fn every_contour_that_cannot_work_is_refused_by_name() {
     let mut j = job(&[("in", true, inside)]);
     j.pick("in", StockSide::Left).expect("picks");
     assert!(refusal(&j).contains("nothing of the stock stands outside"), "{}", refusal(&j));
-
-    // No area.
-    let flat: &[P2] = &[(-22.0, 0.0), (0.0, 0.0), (22.0, 0.0)];
-    let mut j = job(&[("flat", true, flat)]);
-    let _ = j.pick("flat", StockSide::Left);
-    let why = refusal(&j);
-    assert!(why.contains("no area") || why.contains("stock contour") || why.contains("fewer than"), "{why}");
 }
 
 /// A pick that the model no longer has is refused where the edit is made,

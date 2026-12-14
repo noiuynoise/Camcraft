@@ -20,8 +20,8 @@ fn job(tag: &str) -> (Client, Value, Value, std::path::PathBuf) {
     std::fs::write(&dxf, DXF).expect("write dxf");
     let mut c = Client::new();
     c.ok("import_model", json!({ "path": stl.display().to_string(), "name": "box" }));
-    c.ok("import_dxf", json!({ "path": dxf.display().to_string(), "name": "lines" }));
     c.ok("set_stock", json!({ "box": { "dx": 80.0, "dy": 80.0, "dz": 15.0 } }));
+    c.ok("import_dxf", json!({ "path": dxf.display().to_string(), "name": "lines" }));
     c.ok("add_tool", json!({ "catalog": "EM-1000-4FL" }));
     c.ok("add_operation", json!({ "kind": "2D Adaptive", "tool": "EM-1000-4FL", "name": "A1" }));
     let faces = c.ok("list_features", json!({ "model": "box", "kinds": ["faces"] }));
