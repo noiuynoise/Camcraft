@@ -91,6 +91,49 @@ pub(super) fn left_uncut(region: &Region, stock: &Region, open: &Region, p: &Poc
     Ok(said)
 }
 
+/// The least of what a cut piece keeps that is said: this area (mm2), or
+/// this share of the stock to remove.
+const CORNER_AREA: f64 = 1.0;
+const CORNER_SHARE: f64 = 0.001;
+/// The film (mm) the plan's offset margin leaves on a wall: no stock left.
+const FILM: f64 = 0.02;
+
+/// The words, after the planner's name, of the note of what a zone plan
+/// keeps in the pieces it cuts.
+pub(super) const CORNERS_LEFT: &str = "left in inside corners";
+
+/// The note of the stock the plan's `walks` leave in the pieces of
+/// `region` on `stock` that its legal centres `open` reach: the inside
+/// corners the tool's radius (or its load) keeps it out of. `None` where
+/// that is under the floor. The stock to leave is not counted.
+pub(super) fn corners_left(region: &Region, stock: &Region, open: &Region, walks: &[Vec<Point2>], p: &PocketParams) -> Result<Option<String>, GenError> {
+    let geo = |e: GeoError| GenError::Invalid(format!("measuring the corners left: {e}"));
+    let r = 0.5 * p.tool_diameter;
+    let walls = stock.difference(region).and_then(|k| k.offset(p.stock_to_leave.max(0.0) + FILM)).map_err(geo)?;
+    let want = region.intersect(stock).and_then(|w| w.difference(&walls)).map_err(geo)?;
+    let (reach, swept) = (open.offset(r).map_err(geo)?, Region::sweep(walks, r + FILM).map_err(geo)?);
+    let (mut total, mut places, mut most) = (0.0, 0usize, (0.0, Point2::default()));
+    for piece in super::pocket_hsm::components(&want)? {
+        if piece.intersect(&reach).map_err(geo)?.area().abs() <= TOUCH_AREA {
+            continue;
+        }
+        for left in super::pocket_hsm::components(&piece.difference(&swept).map_err(geo)?)? {
+            let (a, Some((lo, hi))) = (left.area().abs(), left.bounds()) else { continue };
+            total += a;
+            places += usize::from(a >= CORNER_AREA);
+            if a > most.0 {
+                most = (a, Point2::new(0.5 * (lo.x + hi.x), 0.5 * (lo.y + hi.y)));
+            }
+        }
+    }
+    Ok((total > CORNER_AREA || total > CORNER_SHARE * want.area().abs()).then(|| {
+        format!(
+            "{CORNERS_LEFT} - {total:.2} mm2 of stock stands where the {:.3} mm tool's radius or its load does not let it cut ({places} places over {CORNER_AREA:.0} mm2), the most, {:.2} mm2, at ({:.3}, {:.3})",
+            p.tool_diameter, most.0, most.1.x, most.1.y
+        )
+    }))
+}
+
 /// The pieces the notes say a zone plan left uncut (the op raises one
 /// warning for each, not only the notes).
 #[must_use]

@@ -254,12 +254,13 @@ fn a_channel_entered_from_its_end_that_would_outlast_the_pass_cap_is_refused_by_
 #[ignore = "scratch readings"]
 fn readings() {
     let only = std::env::var("ZONES_ONLY").unwrap_or_default();
-    for (name, area, stock) in fixtures() {
-        if !only.is_empty() && !only.contains(&name[..1]) {
+    for f in super::air_zones_fixtures::sheet_fixtures() {
+        if !only.split(',').any(|o| o == f.id) {
             continue;
         }
+        let (name, area, stock) = (format!("{} {}", f.id, f.name), f.area, f.stock);
         let t = std::time::Instant::now();
-        let load = std::env::var("ZONES_LOAD").ok().and_then(|v| v.parse().ok()).unwrap_or(LOAD);
+        let load = f.load;
         match air_zones(&area, &stock, &ask_at(load)) {
             Ok(z) => println!(
                 "{name}: worst {:.3} at ({:.2}, {:.2}) rest {:.2}% cut {:.0} air {:.0} lift {:.0} noncut {:.2} air-share {:.3} hops {} walks {} crossings {} first {:?} off-legal {:.4} [{:.1}s] {:?}",

@@ -251,3 +251,25 @@ fn a_tessellated_round_end_plans_from_the_air_with_no_crossing_loop() {
         assert!(t.notes.iter().any(|n| n.contains("leaves 0.00% of the reachable stock")), "{start:?}: {:?}", t.notes);
     }
 }
+
+/// Plan A4: an even margin of 0.5 to 9 mm round a part, narrower than the
+/// 10 mm tool, is planned from the air under Auto as an operation.
+#[test]
+fn an_even_margin_narrower_than_the_tool_is_planned_from_the_air() {
+    let part = rect(-20.0, -15.0, 20.0, 15.0);
+    let mut bad = Vec::new();
+    for w in [0.5, 1.0, 1.3, 1.6, 2.0, 2.5, 3.0, 4.0, 6.0, 9.0] {
+        let stock = rect(-20.0 - w, -15.0 - w, 20.0 + w, 15.0 + w);
+        let Ok(area) = stock.difference(&part) else { panic!("area") };
+        match adaptive_op_spiral(&area, &params(), &[], &CornerRelief::default(), &side(PassStart::Auto), Some(&stock)) {
+            Ok((t, air)) => {
+                let (d, at) = clearance(&t, &part, params().top_z);
+                if !air || d < 0.5 * params().tool_diameter - OFFSET_CHORD {
+                    bad.push(format!("{w}: air {air}, move {at} stands {d:.6} mm off the part, {:?}", t.notes));
+                }
+            }
+            Err(e) => bad.push(format!("{w}: {e}")),
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
