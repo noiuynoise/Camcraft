@@ -146,6 +146,30 @@ fn a_limit_no_number_can_read_keeps_the_plunge_conviction() {
     assert!(matches!(w[0], Warning::PlungeTooDeep { at: 1, .. }), "{w:?}");
 }
 
+/// Law V2's conviction of the feed plunge to `z1` by a tool of radius `r`,
+/// after the re-read over the pocket an earlier op took down to Z 15.
+fn centre_cut_after(p: &Toolpath, r: f64) -> Vec<Warning> {
+    let (dex, mut w) = (pocketed(), vec![Warning::CenterCutPlunge { at: 1 }]);
+    acquit_centre_cut_by_prior(p, |q| prior_surface(&Columns::of_grid(&dex), q, r), 1e-3, &mut w);
+    w
+}
+
+#[test]
+fn a_centre_cut_plunge_is_acquitted_only_down_to_the_floor_the_prior_left() {
+    assert!(centre_cut_after(&feed_dive(35.0, 15.0), 2.0).is_empty(), "down to the cleared floor");
+    let stands = vec![Warning::CenterCutPlunge { at: 1 }];
+    assert_eq!(centre_cut_after(&feed_dive(35.0, 14.98), 2.0), stands, "0.02 mm into the floor");
+    assert_eq!(centre_cut_after(&feed_dive(35.0, 15.0), 6.0), stands, "a disc wider than the pocket");
+    let mut ramp = feed_dive(35.0, 15.0);
+    ramp.moves[1].to.x = 1.0;
+    assert_eq!(centre_cut_after(&ramp, 2.0), stands, "not the axial plunge");
+    for unread in [None, Some(f64::NAN)] {
+        let mut w = stands.clone();
+        acquit_centre_cut_by_prior(&feed_dive(35.0, 15.0), |_| unread, 1e-3, &mut w);
+        assert_eq!(w, stands, "an unreadable prior acquits nothing");
+    }
+}
+
 #[test]
 fn a_lateral_conviction_is_never_re_read() {
     let mut p = dive(35.0, 16.0);

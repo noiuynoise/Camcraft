@@ -4790,7 +4790,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // and feed plunge are re-read on the sure prior grid (#6260).
             // The verifier re-reads law (c)'s own reach warnings before
             // joining the laws above.
-            super::prior_reread::acquit_dives(&path, &mut verify_prior, geom.radius, &mut warns);
+            super::prior_reread::acquit_descents(&path, &mut verify_prior, geom.radius, thin_missed.is_some(), &mut warns);
             // #1444: an undercut answers to the part's solid with the
             // cutter's real head and neck (a stock source: the kept
             // parts, below), and its Z-move and neck convictions are
