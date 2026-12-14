@@ -2,22 +2,40 @@
 Branch m/adaptive-2/steer-gate3-table (steer work merged from steer-low-links and steer-speed). Gate 3 table: reports/gate3.md.
 All code is under cfg(test): the app cannot reach it. The steer tests pass in release (`cargo test --release --locked -p camcraft-motion --lib -- adaptive::steer`). Not run: clippy, the rest of the crate's tests, a debug build.
 ## Modules, crates/motion/src/machining2d/adaptive/steer/ (lines)
-- grid.rs 335: stock as one bit a cell, undo log, capsule cut in two phases, early-exit overlap count (494a9c809, plans unchanged). Cell = cut tolerance held in D/1000..D/500; cap 512 M cells, then the cell grows.
-- overlap.rs 56: width of stock met by the leading half, across the travel, over D (the user's measure). Read only.
+- grid.rs 623: stock as two bits a cell, undo log, capsule cut, early-exit overlap count. The centre layer (a cell stands while its centre is uncut) is read by starts, fronts, links and rest. The safe layer (any stock may stand in the cell) is read by the load: see "Sub-cell slivers". Cell = cut tolerance held in D/1000..D/500; cap 512 M cells, then the cell grows.
+- overlap.rs 95: width of stock met by the leading half, across the travel, over D (the user's measure). It is read on the safe layer at the rim itself: each of the 2-a-cell samples across the travel covers its arc, read at places at most a cell apart. `Cutter::centre` is the old reading (centre layer, rim 0.75 cell out), kept for the fine replays.
 - fence.rs 133: fast "is this centre legal" on the exact region, plus a capped distance transform.
 - path.rs 422: one pass. Each step (STEP 0.2 mm) is the most turn toward the stock that holds the target and leaves a legal way on; turns away only as much as the limit needs; steps back and turns away earlier (turn_earlier); walk() re-checks a smoothed path. Smoothing keeps the minimum cutting radius: rounds that read under it are dropped (a3d4cbed9).
 - front.rs 155: front of the standing stock = iso-line r+0.75 mm off it, traced the way a climb pass travels. A start is at the front's beginning: off the wall (sliver), at a kink >45 deg (corner), or on a closed front the sharpest convex corner nearest the tool. A start may slide up to 2r along the front (ceb9fbb4b).
 - link.rs 464: start() picks fronts by distance to the tool (front length capped at 60, +30 if the link goes over the plane); the old nearest-square finder is the fallback ("Near" in the notes). Link kinds: Floor (straight, swept disc meets no standing stock, centre legal), Over (up to clearance, over, down), Helix, Plunge. Helix/plunge only when no legal centre stands clear of the stock; helix radius under the minimum radius is refused; plunge is refused by name for a non-centre-cutting tool and for a centre-cutting one.
 - loops.rs 420: trochoid loops down a lane narrower than the tool, after 3 short passes. Each loop cuts its half toward the stock as a steered pass held at the target and comes back on Dubins arcs; read on the exact legal edge (4189f6189, e7b89e56d).
 - plan.rs 410: the whole plan: start, pass, cut into the grid, link, until no reachable stock is left or a cap is hit (the stop is in the notes). Bans end where a kept pass comes within r+2 mm. A lap against the asked direction is allowed; the table counts the share cut against (dead43637). A minimum radius that closes the stock is named first in the notes.
-- Tests: overlap_tests 171 (gate 1), front_tests 108 (gate 2), plan_tests 300 (plans, dump `dump_steered_plans`), radius_tests 44 (no turn under the minimum radius on ACC-2, S, T, Q at 2 mm, and Q at 1.5 mm), gate3_tests 196 (reading of a dumped plan for the gate 3 table).
+- Tests: fine_tests 113 (the 8 plans replayed at 0.0025 mm under the limit; re-read worst = planner worst), overlap_tests 175 (gate 1), front_tests 108 (gate 2), plan_tests 300 (plans, dump `dump_steered_plans`), radius_tests 44 (no turn under the minimum radius on ACC-2, S, T, Q at 2 mm, and Q at 1.5 mm), gate3_tests 237 (reading of a dumped plan for the gate 3 table, on the plan's reach; T's hole survives the dump).
 - Outside steer/: `mod steer` in mod.rs, capsule_row visible in raster.rs, new keys in the stats of air_zones_dump.rs dump_sheet_plans.
 - Not done: helix/plunge starts are only exercised by the pocket case (STEER_POCKET=1).
 ## Gate 1: passed (facts)
-Reading error, % of D: cell 0.02 mm -0.14..+0.32, cell 0.01 mm -0.08..+0.17, cell 0.08 mm -0.60..+1.24. Margin full step to limit: 0.73.
-I loosened my first criterion (a third of the margin both ways): now at most a third under, at most half over (over is the safe side).
-Not held by the test: films under 0.3 mm and films square across the way; a film thinner than a cell can stand unseen.
+Since the safe layer, reading error, % of D, over 16 placements of the cells:
+- Under the exact width: 0.00 for every state and every cell (0.08 to 0.01 mm), slivers of 0.01 to 0.3 mm and films square across the way included. The test holds that.
+- Over: 0.02 mm +0.00..+0.52, 0.01 mm +0.00..+0.27, 0.08 mm +0.00..+1.92 (non-film states; the most in a tight bore, concave R8). Films square across the way read up to +4.2 at 0.02 mm (the film is read as whole cells).
+- Margin full step to limit: 0.73. The test holds the over side at 0.75 margin (was 0.5 margin) and the under side at 0 (was a third of the margin).
+- Before the safe layer: 0.02 mm -0.14..+0.32, 0.01 mm -0.08..+0.17, 0.08 mm -0.60..+1.24, and a film thinner than a cell could stand unseen.
 Old oracle differs for head-on contact: 0.3 mm film square across = 19.9 by our measure, 7.5 by the oracle.
+## Sub-cell slivers (fixed 2026-12-14, m/adaptive-2/steer-subcell-fix)
+- The fault (gate-3 audit): the grid held a cell while its centre was uncut, so stock thinner than a cell could stand unseen. On Q at no radius a sliver about 0.18 mm across, a few um to 0.015 mm thick, stood at the stock end (x 60). The planner read 0.144 there; a 0.0025 mm replay read 0.1557, over the limit 0.1538 (1.2 % of D under).
+- The fix: a second bit layer, the safe layer, read only by the load.
+  - A cell is set where any stock touches it (an outer rasterisation of the stock's edges).
+  - It is cleared only where one cut capsule holds the whole cell. The capsule is convex, so that is its four corners.
+  - On the reach's own edge a cell holds only its clip of the stock. It is cleared where the capsule comes within EDGE_TOL (5 um) of every corner of that clip. The steering keeps INSET (3 um) inside the legal centres, so a film that thin stands along the part by design.
+- The overlap is read on it at the rim itself (radius r, not r + 0.75 cell). Each of the 2-a-cell samples across the travel is met where any place on its arc stands; the places are at most a cell apart.
+- So the reading errs only high, with two stated exceptions:
+  - a film under 5 um on the reach's edge;
+  - a cell whose corner the rim clips for less than a cell, at most one sample (0.1 % of D) at the end of a run.
+  - Gate 1 reads 0.00 under on every state.
+- Starts, fronts, links and rest keep the centre layer. A wall cell the cutter never covers whole would otherwise stand for ever, and starts, rest and the barren cap would chase it.
+- Why not SPARE: the under-read had no bound a SPARE could cover (1.2 % of D on Q, the sliver's width across); raising it costs load everywhere.
+- Cost: plan time 1.25 to 2.1 times (gate3.md, "The safe layer, before and after"). Gate 1 over side at 0.02 mm rises from +0.32 to +0.52 % of D. As the planner reads high, its plans cut lighter at their worst: the fine replay's worst fell from about 0.1525 to 0.1511.
+- Pins: `fine_tests` (the 8 plans replayed at 0.0025 mm read under the limit, worst 0.1515; the gate-3 re-read on the plan's reach equals the planner's worst to 0.001), `overlap_tests` (no reading under the exact width).
+- `zones::pieces` dropped a hole whose vertex lies on its shell (T's diamond at (35, 0)): it now takes each hole out of the smallest shell that holds it, by a boolean. `Region::new` alone reads such a hole as a second shell, so the gate-3 `region_of` subtracts holes too. Pin: `gate3_tests::t_round_trips_with_its_hole_and_is_cleared` (4100 mm2, re-read left 0.04 %, no island).
 ## Gate 2: load and width good, the leftover clause NOT met at 90 deg (facts, cell 0.02, limit 15.38)
 wall | turn mm | least share of a pass at 0.9 target or more | worst load | left above the cut line, pass 1 -> 12, mm2
 90 | 0.5 / 2 | 91 / 89 % | 15.20 / 15.20 | 4.3 -> 38.1 / 5.9 -> 40.2 (pass 45: 83.5 / 82.8, still growing, slower)
