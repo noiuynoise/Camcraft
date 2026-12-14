@@ -41,6 +41,22 @@ fn the_sharp_corner_of_acc4_is_turned_at_the_minimum_and_its_rest_is_named() {
     assert_eq!(left.len(), 2, "one corner a level is one corner, at the floor: {left:?}");
 }
 
+/// What the radius leaves in a corner is no fault where the radius is asked
+/// (the check reads the stock a path that never turns tighter can reach),
+/// and the same path, judged as if no radius were asked, leaves it as a fault.
+#[test]
+fn the_corner_stock_a_radius_leaves_is_a_fault_only_without_the_radius() {
+    let f = turning(acc4(), 2.0);
+    let Outcome::Made(m) = asked(&f, Spiral) else { panic!("made above") };
+    let left = |f: &Fixture| judged(f, Outcome::Made(m.clone())).verdicts.into_iter().find(|(c, _)| *c == Check::AreaLeft).map(|(_, v)| v);
+    let with = left(&f);
+    assert!(matches!(with, Some(Verdict::Pass(_))), "radius asked: {with:?}");
+    let without = left(&acc4());
+    assert!(matches!(without, Some(Verdict::Fail(ref why)) if why.contains("reachable stock left")), "no radius: {without:?}");
+    // The advisory warning names the corner; no warning of a fault blocks the post.
+    assert!(m.warnings.iter().filter(|w| w.0.starts_with("CornerLeft")).all(|w| !w.1), "advisory only: {:?}", m.warnings);
+}
+
 #[test]
 fn a_convex_part_is_rolled_round_at_the_tool_radius() {
     let f = turning(acc2(), 2.0);
