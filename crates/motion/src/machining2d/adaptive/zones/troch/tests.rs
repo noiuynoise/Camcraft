@@ -26,7 +26,7 @@ fn walk(sh: &Shape, line: &Line, adv: f64, n: usize) -> Vec<Vec<Point2>> {
     let mut last: Option<Front> = None;
     for k in 0..n {
         let Some(f) = sh.front(line, k as f64 * adv, adv.max(SAMPLE), adv) else { panic!("loop {k}") };
-        let mut w = last.as_ref().map(|l| sh.back(l)).unwrap_or_default();
+        let mut w = last.as_ref().map(Front::back).unwrap_or_default();
         w.extend(f.pts.iter().copied());
         out.push(w);
         last = Some(f);

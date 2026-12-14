@@ -10,24 +10,31 @@ use super::super::medial::Line;
 
 /// The angle (degrees) a front arc meets the band's wall at.
 const END_DEG: f64 = 10.0;
-/// A front arc is walked in chords of this many degrees at most.
+/// A front arc is walked in chords of this many degrees at most ...
 const ARC_STEP_DEG: f64 = 10.0;
+/// ... which stand off it by this (mm) at most: on a wide arc a chord's
+/// turn to the next is itself a bite.
+const ARC_SAG: f64 = 0.005;
+/// Chords an arc at most.
+const MAX_STEPS: f64 = 720.0;
 
 /// `p` on the output's 1e-6 mm lattice: a link lands on its lattice point,
 /// so a loop's walk starts exactly where its link ends (a shared vertex,
 /// not one a rounding to one side of it).
-pub(super) fn on_lattice(p: Point2) -> Point2 {
+fn on_lattice(p: Point2) -> Point2 {
     let g = |v: f64| if v.is_finite() { (v * 1e6).round() / 1e6 } else { v };
     Point2::new(g(p.x), g(p.y))
 }
 
 /// One front arc of a lane: its points from the wall it starts on to the
-/// other, the advance's direction there and the advance that made it.
+/// other, the advance's direction there, the advance that made it and the
+/// shape it has.
 #[derive(Clone, Debug)]
 pub(super) struct Front {
     pub pts: Vec<Point2>,
     pub dir: Point2,
-    pub adv: f64,
+    adv: f64,
+    shape: Shape,
 }
 
 /// The shape of a lane's front arcs: the band's half-width, the arc's
@@ -48,6 +55,11 @@ impl Shape {
         Shape { b, rho, sag: rho * (1.0 - end.sin()), sense: if climb { 1.0 } else { -1.0 } }
     }
 
+    /// This shape in `share` of the band.
+    pub(super) fn narrowed(&self, share: f64) -> Self {
+        Shape { b: self.b * share, rho: self.rho * share, sag: self.sag * share, sense: self.sense }
+    }
+
     /// The arc over the band's chord at `foot` (the chord's middle, the
     /// advance along `t`), `sag` high ahead of it: from its start wall to
     /// its end one. A flat one is the chord.
@@ -60,7 +72,8 @@ impl Shape {
         }
         let rad = (self.b * self.b + sag * sag) / (2.0 * sag);
         let half = self.b.atan2(rad - sag);
-        let steps = ((2.0 * half / ARC_STEP_DEG.to_radians()).ceil() as usize).clamp(2, 36);
+        let step = (2.0 * (1.0 - ARC_SAG / rad).clamp(-1.0, 1.0).acos()).min(ARC_STEP_DEG.to_radians());
+        let steps = (2.0 * half / step).ceil().clamp(2.0, MAX_STEPS) as usize;
         (0..=steps)
             .map(|i| {
                 let phi = half * (2.0 * i as f64 / steps as f64 - 1.0);
@@ -75,16 +88,19 @@ impl Shape {
         let (t, c) = (line.dir(u, win)?, line.at(u));
         let h = self.rho - self.sag;
         let foot = Point2::new(c.x + h * t.x, c.y + h * t.y);
-        Some(Front { pts: self.arc(foot, t, self.sag), dir: t, adv })
+        Some(Front { pts: self.arc(foot, t, self.sag), dir: t, adv, shape: *self })
     }
+}
 
-    /// The way back from the end of `f` to its start: an arc over the same
-    /// chord, half an advance less high, so it runs through the crescent
-    /// `f` cut and meets neither `f` nor the front before it.
-    pub(super) fn back(&self, f: &Front) -> Vec<Point2> {
-        let (Some(&s), Some(&e)) = (f.pts.first(), f.pts.last()) else { return Vec::new() };
+impl Front {
+
+    /// The way back from its end to its start: an arc over the same chord,
+    /// half an advance less high, so it runs through the crescent this
+    /// front cut and meets neither it nor the front before it.
+    pub(super) fn back(&self) -> Vec<Point2> {
+        let (Some(&s), Some(&e)) = (self.pts.first(), self.pts.last()) else { return Vec::new() };
         let foot = Point2::new(0.5 * (s.x + e.x), 0.5 * (s.y + e.y));
-        let mut pts = self.arc(foot, f.dir, (self.sag - 0.5 * f.adv).max(0.0));
+        let mut pts = self.shape.arc(foot, self.dir, (self.shape.sag - 0.5 * self.adv).max(0.0));
         pts.reverse();
         // Its ends are the front's own vertices.
         if let Some(p) = pts.first_mut() {

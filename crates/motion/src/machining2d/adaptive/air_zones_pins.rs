@@ -118,8 +118,8 @@ fn r_40_wide_slot_open_at_plus_y_and_minus_y() {
     good("R");
 }
 
+/// Its passes that cut nothing were runs a crossing cut off in the air.
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
 fn s_concave_stock_round_a_boss() {
     good("S");
 }
@@ -153,31 +153,29 @@ fn p5_channel_at_load_half() {
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
+#[ignore = "the lane cuts the 12 wide neck; the bay behind it takes one pass and leaves 71% (cause not traced)"]
 fn et_narrow_mouth_trochoidal() {
     good("Et");
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
+#[ignore = "bug 2: the lane cuts the neck; the links of the 30 wide bay's passes find no route (156 misses, 12 landed), refused by name"]
 fn pt_channel_trochoidal() {
     good("Pt");
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
 fn qt_long_channel_trochoidal() {
     good("Qt");
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
+#[ignore = "bug 2: no channel, so it plans as M: 5 runs no floor link reaches leave 10%; also wants lane loops, which a band open to the air takes none of"]
 fn mt_ring_trochoidal() {
     good("Mt");
 }
 
 #[test]
-#[ignore = "bug 1: plans clean, but its lane loop 0 lies outside the stock"]
 fn rt_slot_trochoidal() {
     good("Rt");
 }
@@ -189,19 +187,16 @@ fn jt_two_islands_trochoidal() {
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
 fn e5t_narrow_mouth_trochoidal_at_load_half() {
     good("E5t");
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
 fn p5t_channel_trochoidal_at_load_half() {
     good("P5t");
 }
 
 #[test]
-#[ignore = "known 2D bug, see NOTES"]
 fn q5t_long_channel_trochoidal_at_load_half() {
     good("Q5t");
 }

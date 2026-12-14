@@ -9,9 +9,10 @@
 //! loop takes the largest advance that holds the load on the stock the
 //! loops before it left, as a pass's depth does (Rauch, Duc & Hascoet
 //! 2009, IJMTM 49: the advance as a process constraint); a loop in
-//! cleared space is not walked. At a mouth posted passes run across, a
-//! loop is the part of its arc ahead of them, reached by a floor link.
-//! What the lane leaves is cleared by the zone's passes after it. Our own
+//! cleared space is not walked. A neck's lane goes before the zones'
+//! passes where its line runs straight on to the air: passes posted
+//! across its mouth would leave its loops no start (`plan`). What the
+//! lane leaves is cleared by the zone's passes after it. Our own
 //! design.
 
 use crate::geo2d::{Point2, Region};
@@ -19,20 +20,25 @@ use crate::geo2d::{Point2, Region};
 use super::clear::Shop;
 use super::medial::{Line, SAMPLE, WALL, clearance, medial};
 use super::map::pieces;
-use super::path::{densify, dist, length, nearest_on, thinned};
+use super::path::{densify, dist, length, thinned};
 use super::{FloorRouter, LoadOracle, ZoneError, entry};
 
 mod shape;
-use shape::{Front, Shape, on_lattice};
+use shape::{Front, Shape};
 
 /// The medial line is straightened within this share of its half-width.
 const STRAIGHT: f64 = 0.05;
 /// A lane shorter than this many tool radii is no lane.
 const MIN_LANE_PER_R: f64 = 1.0;
-/// A lane end this many tool radii (and its band) from cleared space is
-/// open: its run-in reaches there (the lane keeps a radius off the zone's
-/// ends, and a radius more past them is clear of the zone).
-const OPEN_PER_R: f64 = 2.0;
+/// A lane's sides are read every this many mm, this far (mm) past them.
+const SIDE_STEP: f64 = 1.0;
+const SIDE_PAST: f64 = 0.5;
+/// A run-in is tried in steps of this (mm), at most this many.
+const RUN_STEP: f64 = 1.0;
+const MAX_RUN: usize = 2000;
+/// The band's shares a loop is tried at, widest first: where the line
+/// turns, a loop of the whole band may swing over a wall.
+const NARROWER: [f64; 5] = [1.0, 0.99, 0.97, 0.92, 0.8];
 /// A neck's lane takes the centres this many tool radii off it.
 const NECK_REACH: f64 = 0.98;
 /// An advance over the load is tried again this much smaller ...
@@ -41,35 +47,47 @@ const PITCH_SHRINK: f64 = 0.85;
 const MIN_PITCH_PER_R: f64 = 0.01;
 /// Loops a lane at most (never hang).
 const MAX_LOOPS: usize = 4000;
-/// The air (mm, along the lane) before and after a linked loop ...
+/// A lane with more than this many tool radii of its line in a zone runs
+/// through it.
+const THROUGH_PER_R: f64 = 2.0;
+/// The air (mm, along the lane) before a linked loop ...
 const LEAD: f64 = 3.0;
 /// ... in chords of this length (mm): its link's ramp takes a few.
 const LEAD_STEP: f64 = 0.5;
-/// A clipped loop ends within this (mm) of the posted walk it stops at.
-const CLIP: f64 = 0.01;
 
 /// A loop tried at an advance.
 enum Tried {
-    /// It cuts nothing: it stands in the air, in cleared floor or behind
-    /// the posted walks.
+    /// It cuts nothing, or posted walks cross it: the lane goes on past it.
     Air,
     /// It stands: its walk and whether that runs on from the last loop,
-    /// its front arc where it is whole (the next loop runs on from it),
-    /// and the descent where it is the level's first walk.
-    Cut { walk: Vec<Point2>, on: bool, front: Option<Front>, lead: Vec<Point2>, tail: Vec<Point2>, spot: Option<Point2> },
+    /// its front arc, the air its link lands along, and the descent where
+    /// it is the level's first walk.
+    Cut { walk: Vec<Point2>, on: bool, front: Front, lead: Vec<Point2>, spot: Option<Point2> },
 }
 
-/// The stretch of a loop ahead of the posted walks.
-struct Ahead {
-    pts: Vec<Point2>,
-    whole: bool,
+/// The medial line `line` of a channel of half-width `c` with each end run
+/// straight on from the line before it: within about `c` of the channel's
+/// end its corners turn the line, and a loop's arc with it (a quarter of
+/// a line shorter than four half-widths).
+fn squared(line: Vec<Point2>, c: f64) -> Vec<Point2> {
+    let l = Line::new(line);
+    let len = l.len();
+    let c = c.min(0.25 * len);
+    let on = |p: Point2, from: Point2| Point2::new(2.0 * p.x - from.x, 2.0 * p.y - from.y);
+    let n = ((len - 2.0 * c) / SAMPLE).ceil().clamp(1.0, 16384.0) as usize;
+    let mut out = vec![on(l.at(c), l.at(2.0 * c))];
+    out.extend((0..=n).map(|k| l.at(c + (len - 2.0 * c) * k as f64 / n as f64)));
+    out.push(on(l.at(len - c), l.at(len - 2.0 * c)));
+    out
 }
 
 impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     /// The trochoidal lanes of zone `z` (the Trochoidal method only):
-    /// each channel of its centres with an open end gets one.
-    pub(super) fn lanes(&mut self, z: &Region, neck: bool, label: &str) -> Result<(), ZoneError> {
-        let Some(lp) = self.ask.loops else { return Ok(()) };
+    /// each channel of its centres with an open end gets one (`early`:
+    /// before the zones' passes). Whether it took any loop.
+    pub(super) fn lanes(&mut self, z: &Region, neck: bool, early: bool, label: &str) -> Result<bool, ZoneError> {
+        let Some(lp) = self.ask.loops else { return Ok(false) };
+        let walks = self.walks.len();
         let r = self.ask.r;
         // A neck's lane: the centres past the opening that reach it (the
         // band the tool passes through). A wide zone's: the centres whose
@@ -85,60 +103,97 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 self.notes.push(format!("{label}: a piece of its centres is no channel: it takes no lane"));
                 continue;
             };
-            let mut line = thinned(&line, STRAIGHT * c);
+            let mut line = thinned(&squared(line, c), STRAIGHT * c);
             if length(&line) < MIN_LANE_PER_R * r {
                 self.notes.push(format!("{label}: a lane of {:.1} mm is shorter than {MIN_LANE_PER_R} x the tool radius: it takes no loops", length(&line)));
                 continue;
             }
-            // The band: the least clearance along the straightened line.
-            let room = densify(&line, SAMPLE).iter().map(|&p| clearance(&piece, p)).fold(f64::INFINITY, f64::min);
+            // The band: the least clearance along the straightened line,
+            // off its ends (there the channel's end is nearer than its
+            // walls, and each loop is held to the legal centres anyway).
+            let l = Line::new(line.clone());
+            let (from, to) = (c.min(0.25 * l.len()), l.len() - c.min(0.25 * l.len()));
+            let m = ((to - from) / SAMPLE).ceil().clamp(1.0, 16384.0) as usize;
+            let room = (0..=m).map(|k| clearance(&piece, l.at(from + (to - from) * k as f64 / m as f64))).fold(f64::INFINITY, f64::min);
             let b = (room - WALL).min(lp.width.map_or(f64::INFINITY, |w| 0.5 * w));
             if b <= WALL {
                 self.notes.push(format!("{label}: a lane of {:.1} mm has no room for loops ({room:.3} mm each side)", length(&line)));
                 continue;
             }
-            // The loops start at the end next to cleared space.
-            let cleared = self.map.air.union(&self.map.reach.difference(&self.standing)?)?;
-            let gap = |p: Point2| if cleared.contains(p) { 0.0 } else { nearest_on(&cleared, p).map_or(f64::INFINITY, |q| dist(p, q)) };
-            let (Some(&first), Some(&end)) = (line.first(), line.last()) else {
-                self.notes.push(format!("{label}: a lane with no points takes no loops"));
+            if self.open_sided(&line, b) {
+                self.notes.push(format!("{label}: a band of {:.1} mm open to the air along its side is no channel: its passes cut it from there, it takes no loops", length(&line)));
                 continue;
+            }
+            // The loops start in cleared space: run in straight from there,
+            // past the end nearer to it, and out past the other where that
+            // is open too.
+            let head = self.run_on(&line, b, false)?;
+            line.reverse();
+            let tail = self.run_on(&line, b, false)?;
+            let start = match (head, tail) {
+                (Some(h), Some(t)) if dist(t, line[0]) < dist(h, line[line.len() - 1]) => t,
+                (None, Some(t)) => t,
+                (Some(h), _) => {
+                    line.reverse();
+                    h
+                }
+                (None, None) => {
+                    self.notes.push(format!("{label}: a lane of {:.1} mm has no end that runs on straight to cleared space: it takes no loops{}", length(&line), if early { " yet" } else { "" }));
+                    continue;
+                }
             };
-            let (g0, g1) = (gap(first), gap(end));
-            if g0.min(g1) > OPEN_PER_R * r + b {
-                self.notes.push(format!("{label}: a lane of {:.1} mm with no open end takes no loops", length(&line)));
-                continue;
-            }
-            if g1 < g0 {
-                line.reverse();
-            }
-            // Run in from the cleared side: the lane starts back past its
-            // open end, its first loops clear of the material.
-            let back = self.run_in(&line, g0.min(g1) + r + b)?;
-            line.splice(0..0, back);
+            line.reverse();
+            let out = self.run_on(&line, b, true)?;
+            line.reverse();
+            line.insert(0, start);
+            line.extend(out);
             self.lane(Line::new(line), b, label)?;
         }
-        Ok(())
+        Ok(self.walks.len() > walks)
     }
 
-    /// The run-in of `line` back past its first point, at most `want` long,
-    /// as far as the legal centres reach (its points, first to last).
-    fn run_in(&self, line: &[Point2], want: f64) -> Result<Vec<Point2>, ZoneError> {
-        let (Some(&a), Some(&b)) = (line.first(), line.get(1)) else { return Ok(Vec::new()) };
-        let l = dist(a, b);
+    /// Does a lane of band half-width `b` along `line` have the air along
+    /// one side for more than half its length? Its loops would cut a slot
+    /// where a pass cuts in from the open side.
+    fn open_sided(&self, line: &[Point2], b: f64) -> bool {
+        let l = Line::new(line.to_vec());
+        let (n, off) = ((l.len() / SIDE_STEP).ceil().clamp(1.0, 4096.0) as usize, self.ask.r + b + SIDE_PAST);
+        let open = (0..=n)
+            .filter(|&k| {
+                let s = l.len() * k as f64 / n as f64;
+                let (p, Some(t)) = (l.at(s), l.dir(s, SIDE_STEP)) else { return false };
+                [off, -off].iter().any(|o| self.map.air.contains(Point2::new(p.x - o * t.y, p.y + o * t.x)))
+            })
+            .count();
+        2 * open > n + 1
+    }
+
+    /// Where a lane of band half-width `b` along `line` runs on to,
+    /// straight back past its first point: the nearest place where a loop
+    /// and the tool round it stand clear of the material (the lane's
+    /// start), or, going `out`, where the band's width with the tool does
+    /// (its last loop's ends are clear). `None` where the way there leaves
+    /// the legal centres first.
+    fn run_on(&self, line: &[Point2], b: f64, out: bool) -> Result<Option<Point2>, ZoneError> {
+        let (Some(&p), Some(&q)) = (line.first(), line.get(1)) else { return Ok(None) };
+        let l = dist(p, q);
         if l <= 1e-9 {
-            return Ok(Vec::new());
+            return Ok(None);
         }
-        let back = Point2::new((a.x - b.x) / l, (a.y - b.y) / l);
-        let mut e = want;
-        while e > SAMPLE {
-            let q = Point2::new(a.x + back.x * e, a.y + back.y * e);
-            if entry::inside(&self.inner, q, a)? {
-                return Ok(vec![q]);
+        let t = Point2::new((p.x - q.x) / l, (p.y - q.y) / l);
+        let near = self.standing.offset(if out { self.ask.r } else { self.ask.r + b })?;
+        let sides: &[f64] = if out { &[0.0, 1.0, -1.0] } else { &[0.0] };
+        for k in 0..MAX_RUN {
+            let e = RUN_STEP * k as f64;
+            let at = Point2::new(p.x + t.x * e, p.y + t.y * e);
+            if !self.inner.contains(at) {
+                return Ok(None);
             }
-            e *= 0.5;
+            if sides.iter().all(|s| !near.contains(Point2::new(at.x - s * b * t.y, at.y + s * b * t.x))) {
+                return Ok(entry::inside(&self.inner, at, p)?.then_some(at));
+            }
         }
-        Ok(Vec::new())
+        Ok(None)
     }
 
     /// One lane: its loops placed and posted one by one, each at the
@@ -171,7 +226,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             };
             let Some(tried) = tried else { break };
             u = Some(u.unwrap_or(0.0) + adv);
-            let Tried::Cut { walk, on, front, lead, tail, spot } = tried else {
+            let Tried::Cut { walk, on, front, lead, spot } = tried else {
                 // Nothing to cut here: the lane goes on a step ahead.
                 (last, next) = (None, self.ask.step);
                 continue;
@@ -180,17 +235,22 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 self.enter(spot, label);
             }
             let unlinked = self.unlinked;
-            links += self.post_runs(walk, on, &lead, &tail)?;
+            links += self.post_runs(walk, on, &lead, &[])?;
             if self.unlinked > unlinked {
                 ended = Some("no floor link reaches it".into());
                 break;
             }
             n += 1;
             advs = (advs.0.min(adv), advs.1.max(adv));
-            last = front;
+            last = Some(front);
             if adv > 0.0 {
                 next = (adv / PITCH_SHRINK).min(self.ask.step);
             }
+        }
+        if n > 0 {
+            let cut = u.unwrap_or(0.0).min(len);
+            let m = (cut / SAMPLE).ceil().clamp(1.0, 16384.0) as usize;
+            self.slots.push(((0..=m).map(|k| line.at(cut * k as f64 / m as f64)).collect(), b));
         }
         match (n, ended) {
             (0, why) => self.notes.push(format!("{label}: a lane of {len:.1} mm takes no loops: {}", why.unwrap_or_else(|| "nothing stands in it".into()))),
@@ -211,60 +271,59 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     /// `last` (the front the tool stands at the end of), tried on a clone
     /// of the stock; or why it cannot stand.
     fn place(&self, sh: &Shape, line: &Line, (u, adv): (f64, f64), last: Option<&Front>) -> Result<Result<Tried, String>, ZoneError> {
-        let Some(front) = sh.front(line, u, self.ask.step.max(SAMPLE), adv) else { return Ok(Err("it has no direction".into())) };
+        let win = self.ask.step.max(SAMPLE);
+        let mut fits = None;
+        for share in NARROWER {
+            let Some(f) = sh.narrowed(share).front(line, u, win, adv) else { return Ok(Err("it has no direction".into())) };
+            if entry::within(&self.map.legal, &f.pts)? {
+                fits = Some(f);
+                break;
+            }
+        }
+        let Some(front) = fits else { return Ok(Err("it leaves the legal centres".into())) };
         if let Some(f) = last {
             // Run on: back through the last cut, along the wall, the arc.
-            let mut walk = sh.back(f);
+            let mut walk = f.back();
             walk.extend(front.pts.iter().copied());
             if entry::within(&self.map.legal, &walk)? && !self.crossed(&walk) {
                 return Ok(self.holds(walk).map(|cut| match cut {
                     None => Tried::Air,
-                    Some(walk) => Tried::Cut { walk, on: true, front: Some(front), lead: Vec::new(), tail: Vec::new(), spot: None },
+                    Some(walk) => Tried::Cut { walk, on: true, front, lead: Vec::new(), spot: None },
                 }));
             }
         }
-        let Some(Ahead { pts, whole }) = self.ahead(&front.pts) else { return Ok(Ok(Tried::Air)) };
-        if !entry::within(&self.map.legal, &pts)? {
-            return Ok(Err(format!("it leaves the legal centres {u:.1} mm along the lane")));
+        if self.crossed(&front.pts) {
+            return Ok(Ok(Tried::Air));
         }
-        let (Some(&s), Some(&e)) = (pts.first(), pts.last()) else { return Ok(Ok(Tried::Air)) };
-        // Its link lands and leaves at 45 degrees from the cleared side,
-        // off the wall toward the lane's middle.
-        let (t, c) = (front.dir, line.at(u));
-        let air = |p: Point2| {
-            let y = t.x * (p.y - c.y) - t.y * (p.x - c.x);
-            let k = y.clamp(-LEAD, LEAD);
-            let q = Point2::new(p.x - LEAD * t.x + k * t.y, p.y - LEAD * t.y - k * t.x);
-            densify(&[p, q], LEAD_STEP)
-        };
-        let tail = air(e);
-        let mut lead = air(s);
-        lead.reverse();
-        let walk = match self.holds(pts) {
+        let Some(&s) = front.pts.first() else { return Ok(Ok(Tried::Air)) };
+        let mut walk = match self.holds(front.pts.clone()) {
             Ok(Some(w)) => w,
             Ok(None) => return Ok(Ok(Tried::Air)),
             Err(why) => return Ok(Err(why)),
         };
-        // It starts on cleared floor, where its link can land: an advance
-        // that puts its start in the material is too long.
+        if self.spot.is_none() {
+            // The level's descent, in the air nearest the lane, and its
+            // straight lead-in onto the loop.
+            let Some((spot, start)) = entry::descent(&self.room, self.ask, s) else {
+                return Ok(Err(format!("no room for the descent in the air near ({:.2}, {:.2})", s.x, s.y)));
+            };
+            walk.insert(0, start);
+            if !entry::inside(&self.map.legal, start, s)? || self.crossed(&walk) {
+                return Ok(Err(format!("no straight lead-in from the descent at ({:.2}, {:.2})", spot.x, spot.y)));
+            }
+            return Ok(self.holds(walk).map(|w| w.map_or(Tried::Air, |walk| Tried::Cut { walk, on: false, front, lead: Vec::new(), spot: Some(spot) })));
+        }
+        // Its link lands from the cleared side, off the wall, from the
+        // lane's middle. It starts on cleared floor: an advance that puts
+        // its start in the material is too long.
+        let (t, c) = (front.dir, line.at(u));
+        let k = (t.x * (s.y - c.y) - t.y * (s.x - c.x)).clamp(-LEAD, LEAD);
+        let from = Point2::new(s.x - LEAD * t.x + k * t.y, s.y - LEAD * t.y - k * t.x);
+        let lead = densify(&[from, s], LEAD_STEP);
         if self.holds(lead.clone()) != Ok(None) {
             return Ok(Err(format!("its start ({:.2}, {:.2}) stands in the material", s.x, s.y)));
         }
-        let front = whole.then_some(front);
-        if self.spot.is_some() {
-            return Ok(Ok(Tried::Cut { walk, on: false, front, lead, tail, spot: None }));
-        }
-        // The level's descent, in the air nearest the lane, and its
-        // straight lead-in onto the loop.
-        let Some((spot, start)) = entry::descent(&self.room, self.ask, s) else {
-            return Ok(Err(format!("no room for the descent in the air near ({:.2}, {:.2})", s.x, s.y)));
-        };
-        let mut walk = walk;
-        walk.insert(0, start);
-        if !entry::inside(&self.map.legal, start, s)? || self.crossed(&walk) {
-            return Ok(Err(format!("no straight lead-in from the descent at ({:.2}, {:.2})", spot.x, spot.y)));
-        }
-        Ok(self.holds(walk).map(|w| w.map_or(Tried::Air, |walk| Tried::Cut { walk, on: false, front, lead: Vec::new(), tail, spot: Some(spot) })))
+        Ok(Ok(Tried::Cut { walk, on: false, front, lead, spot: None }))
     }
 
     /// `w` where it holds the load on a clone of the stock; `None` where it
@@ -282,37 +341,19 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         Ok((worst.0 > self.ask.bite).then_some(w))
     }
 
-    /// The stretch of the front arc `arc` ahead of the posted walks: the
-    /// run about its tip whose chords cross none, carried on to within
-    /// [`CLIP`] of the walks it stops at; `None` where they run past the tip.
-    fn ahead(&self, arc: &[Point2]) -> Option<Ahead> {
-        let tip = arc.get(arc.len() / 2).copied()?;
-        let mut pts = arc.to_vec();
-        let runs = self.router.uncrossed(&mut pts);
-        let k = (0..pts.len()).min_by(|&a, &b| dist(pts[a], tip).total_cmp(&dist(pts[b], tip)))?;
-        let &(a, b) = runs.iter().find(|&&(a, b)| a <= k && k <= b)?;
-        if (a, b) == (0, pts.len() - 1) {
-            return Some(Ahead { pts, whole: true });
-        }
-        // The farthest point from `p` toward `q` no posted walk is crossed to.
-        let reach = |p: Point2, q: Point2| {
-            let (mut lo, mut hi) = (0.0f64, 1.0f64);
-            let at = |t: f64| on_lattice(Point2::new(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t));
-            while (hi - lo) * dist(p, q) > CLIP {
-                let m = 0.5 * (lo + hi);
-                if self.crossed(&[p, at(m)]) { hi = m } else { lo = m }
+    /// The largest fillet the first passes of zone `z` take: where a lane
+    /// ran through the zone, one that fits the slot it left (a wider one
+    /// closes the slot, its passes run across the lane's loops and fall to
+    /// pieces).
+    pub(super) fn widest_fillet(&self, z: &Region) -> Result<f64, ZoneError> {
+        let mut most = f64::INFINITY;
+        for (line, b) in &self.slots {
+            let inside = z.clip_polyline(line, true)?.iter().map(|s| length(s)).sum::<f64>();
+            if inside > THROUGH_PER_R * self.ask.r {
+                most = most.min(b + self.ask.step);
             }
-            (lo > 0.0).then(|| at(lo))
-        };
-        let mut out = Vec::with_capacity(b - a + 3);
-        if a > 0 {
-            out.extend(reach(pts[a], pts[a - 1]));
         }
-        out.extend_from_slice(&pts[a..=b]);
-        if b + 1 < pts.len() {
-            out.extend(reach(pts[b], pts[b + 1]));
-        }
-        Some(Ahead { pts: out, whole: false })
+        Ok(most)
     }
 
     /// Does `w` cross a posted walk, or itself?
