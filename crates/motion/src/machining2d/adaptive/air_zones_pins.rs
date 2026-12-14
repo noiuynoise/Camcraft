@@ -78,7 +78,7 @@ fn i_t_part_from_the_plus_y_stock_edge() {
 }
 
 #[test]
-#[ignore = "bug 2: plans, but 5 runs no floor link reaches leave 11% standing"]
+#[ignore = "bug 2: plans, but 5 runs no floor link reaches leave 4.5% standing"]
 fn j_two_islands_6_mm_gap() {
     good("J");
 }
@@ -194,7 +194,7 @@ fn rt_slot_trochoidal() {
 }
 
 #[test]
-#[ignore = "bug 2: plans, but 5 runs no floor link reaches leave 11% standing"]
+#[ignore = "bug 2: plans, but 5 runs no floor link reaches leave 4.5% standing"]
 fn jt_two_islands_trochoidal() {
     good("Jt");
 }

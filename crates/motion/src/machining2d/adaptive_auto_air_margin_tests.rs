@@ -334,3 +334,32 @@ fn the_inside_corner_of_a_band_is_named_where_it_keeps_stock() {
     println!("{:?}: {:.3} mm2 left, {:.3} off the corner", said, left.area(), far.area());
     assert!(far.area() <= 1.0, "{:.3} mm2 left off the corner", far.area());
 }
+
+/// Plan A4 with stock to leave: the cutter keeps its radius and the leave
+/// off the part; a band no wider than the leave has nothing to cut, and is
+/// refused by name, never planned into the leave.
+#[test]
+fn a_band_with_stock_to_leave_keeps_the_leave_on_the_part() {
+    let part = rect(-20.0, -15.0, 20.0, 15.0);
+    let plan = |w: f64| {
+        let stock = rect(-20.0 - w, -15.0 - w, 20.0 + w, 15.0 + w);
+        let Ok(area) = stock.difference(&part) else { panic!("area") };
+        let p = PocketParams { stock_to_leave: 0.5, ..params() };
+        adaptive_op_spiral(&area, &p, &[], &CornerRelief::default(), &side(PassStart::Auto), Some(&stock))
+    };
+    for w in [1.0, 2.0, 3.0] {
+        let (t, air) = match plan(w) {
+            Ok(planned) => planned,
+            Err(e) => panic!("{w}: {e}"),
+        };
+        let (d, at) = clearance(&t, &part, params().top_z);
+        println!("{w}: {d:.4} off the part");
+        assert!(air && d >= 5.5 - OFFSET_CHORD && d <= 5.52, "{w}: air {air}, move {at} stands {d:.6} mm off the part, {:?}", t.notes);
+    }
+    for w in [0.3, 0.5] {
+        match plan(w) {
+            Ok((t, _)) => panic!("{w}: planned {} moves into the leave, {:?}", t.moves.len(), t.notes),
+            Err(e) => println!("{w}: {e}"),
+        }
+    }
+}
