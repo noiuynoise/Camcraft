@@ -22,16 +22,24 @@ fn acc2() -> (Region, Region) {
     (area, rect(-44.0, -44.0, 44.0, 44.0))
 }
 
+/// Every fixture of the old dump (the sheet's, the ACC set and the closed
+/// pocket) that the steered plan can take: (id, name, area, stock, load).
+/// The Trochoidal `t` variants are left out: the steered planner has no
+/// method switch (it loops by itself where plain passes fail).
+fn all_shapes() -> Vec<(String, String, Region, Region, f64)> {
+    let mut v: Vec<_> = sheet_fixtures().into_iter().filter(|f| !f.troch()).map(|f| (f.id, f.name, f.area, f.stock, f.load)).collect();
+    for (id, area, stock, load, _) in super::super::air_zones_dump::acc() {
+        v.push((id.clone(), id, area, stock, load));
+    }
+    v
+}
+
 /// (id, name, area, stock).
 pub(super) fn shapes() -> Vec<(String, String, Region, Region)> {
     let (a, s) = acc2();
     let mut v = vec![("ACC-2".to_string(), "Seven-sided part in a square block".to_string(), a, s)];
     for f in sheet_fixtures().into_iter().filter(|f| ["S", "T", "Q"].contains(&f.id.as_str())) {
         v.push((f.id, f.name, f.area, f.stock));
-    }
-    if std::env::var_os("STEER_POCKET").is_some() {
-        let (a, s) = pocket();
-        v.push(("POCKET".to_string(), "Closed square pocket, entered by a helix".to_string(), a, s));
     }
     v
 }
@@ -60,9 +68,13 @@ fn len(a: Point2, b: Point2) -> f64 {
 }
 
 /// The case JSON of one plan.
-fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, String>, secs: f64) -> Value {
+fn ask_load(rho: Option<f64>, load: f64) -> Ask {
+    Ask { tune: AdaptiveTune { min_radius: rho, ..AdaptiveTune::NONE }, ..ask_at(load) }
+}
+
+fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, String>, secs: f64, load: f64) -> Value {
     let remove = stock.intersect(area).unwrap_or_default();
-    let mut c = json!({"id": id, "name": name, "load": LOAD, "method": "Steered", "stock": geo(stock), "area": geo(area), "remove": geo(&remove), "secs": secs});
+    let mut c = json!({"id": id, "name": name, "load": load, "method": "Steered", "stock": geo(stock), "area": geo(area), "remove": geo(&remove), "secs": secs});
     let p = match res {
         Ok(p) => p,
         Err(e) => {
@@ -111,7 +123,7 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
     c["notes"] = json!(notes);
     c["left"] = json!(p.left.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>());
     let pts: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
-    let rd = super::gate3_tests::steer_reading(&remove, &p.reach, 5.0, &pts, LOAD).unwrap_or_else(|e| json!({"error": e}));
+    let rd = super::gate3_tests::steer_reading(&remove, &p.reach, 5.0, &pts, load).unwrap_or_else(|e| json!({"error": e}));
     c["stats"] = json!({"passes": p.walks.len(), "links": p.links.len(), "worst": p.worst(), "limit": p.limit, "rest_pct": p.rest_pct,
         "cut_len": cut_len, "air_len": air_len, "link_len": link_len, "cell": p.cell,
         "short_passes": short, "links_floor": kinds(LinkKind::Floor), "links_over": kinds(LinkKind::Over),
@@ -136,24 +148,35 @@ fn dump_steered_plans() {
     let tag = std::env::var("STEER_TAG").unwrap_or_else(|_| "link".into());
     let helix: Option<f64> = std::env::var("STEER_HELIX").ok().and_then(|v| v.parse().ok());
     let mut jobs = Vec::new();
-    for (id, name, area, stock) in shapes() {
+    let all = std::env::var_os("STEER_ALL").is_some();
+    let list: Vec<_> = if all || !only.is_empty() {
+        all_shapes()
+    } else {
+        shapes().into_iter().map(|(i, n, a, s)| (i, n, a, s, LOAD)).collect()
+    };
+    let radii: Vec<(&str, Option<f64>)> = match std::env::var("STEER_RADII").as_deref() {
+        Ok("r0") => vec![("r0", None)],
+        Ok("r2") => vec![("r2", Some(2.0))],
+        _ => vec![("r0", None), ("r2", Some(2.0))],
+    };
+    for (id, name, area, stock, load) in list {
         if !only.is_empty() && !only.split(',').any(|o| o == id) {
             continue;
         }
-        for (sub, rho) in [("r0", None), ("r2", Some(2.0))] {
-            jobs.push((id.clone(), name.clone(), area.clone(), stock.clone(), format!("{tag}-{sub}"), rho));
+        for &(sub, rho) in &radii {
+            jobs.push((id.clone(), name.clone(), area.clone(), stock.clone(), load, format!("{tag}-{sub}"), rho));
         }
     }
     let rows: Vec<String> = std::thread::scope(|s| {
         let hs: Vec<_> = jobs
             .iter()
-            .map(|(id, name, area, stock, sub, rho)| {
+            .map(|(id, name, area, stock, load, sub, rho)| {
                 let dir = &dir;
                 s.spawn(move || {
                     let t0 = std::time::Instant::now();
-                    let res = plan(area, stock, &Ask { helix_r: helix.unwrap_or(ask(*rho).helix_r), ..ask(*rho) }, LOAD, true, caps);
+                    let res = plan(area, stock, &Ask { helix_r: helix.unwrap_or(ask(*rho).helix_r), ..ask_load(*rho, *load) }, *load, true, caps);
                     let secs = t0.elapsed().as_secs_f64();
-                    let c = case(id, name, area, stock, &res, secs);
+                    let c = case(id, name, area, stock, &res, secs, *load);
                     let table = c["notes"].as_array().and_then(|a| a.last()).and_then(|v| v.as_str()).unwrap_or("").to_string();
                     let out = std::path::Path::new(dir).join(sub);
                     let _ = std::fs::create_dir_all(&out);

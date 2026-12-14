@@ -321,7 +321,7 @@ fn poly(p: &[(f64, f64)]) -> Region {
     super::air_zones_tests::poly(p)
 }
 use crate::load::DEFAULT_OPTIMAL_LOAD;
-fn acc() -> Vec<(String, Region, Region, f64, bool)> {
+pub(super) fn acc() -> Vec<(String, Region, Region, f64, bool)> {
     let hept = poly(&[(30.0, 0.0), (18.0, 26.0), (-10.0, 30.0), (-30.0, 12.0), (-28.0, -16.0), (-6.0, -30.0), (20.0, -24.0)]);
     let ell = poly(&[(-30.0, -30.0), (30.0, -30.0), (30.0, -5.0), (-5.0, -5.0), (-5.0, 30.0), (-30.0, 30.0)]);
     let big = rect(-60.0, -60.0, 60.0, 60.0);
@@ -343,5 +343,7 @@ fn acc() -> Vec<(String, Region, Region, f64, bool)> {
     let Ok(a) = big.difference(&poly(&w)) else { panic!("area") };
     let Ok(a) = a.intersect(&rect(-44.0, -60.0, 60.0, 30.0)) else { panic!("area") };
     out.push(("ACC-5".into(), a, rect(-45.0, -35.0, 45.0, 35.0), DEFAULT_OPTIMAL_LOAD, false));
+    // A closed pocket: stock all round the area, so the tool must enter by a helix.
+    out.push(("POCKET".into(), rect(-15.0, -15.0, 15.0, 15.0), rect(-30.0, -30.0, 30.0, 30.0), DEFAULT_OPTIMAL_LOAD, false));
     out
 }

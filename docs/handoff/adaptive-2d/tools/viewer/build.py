@@ -71,7 +71,7 @@ def main():
         if '=' not in v: sys.exit(f'bad argument {v!r}: want label=dir')
         label, dr = v.rsplit('=', 1)
         key = f'v{i}'; labels[key] = label; order.append(key); data[key] = {}
-        files = sorted(glob.glob(os.path.join(dr, '*.json')))
+        files = sorted(f for f in glob.glob(os.path.join(dr, '*.json')) if not f.endswith('.reading.json'))
         if not files: sys.exit(f'no .json files in {dr}')
         for f in files:
             doc = json.load(open(f))
