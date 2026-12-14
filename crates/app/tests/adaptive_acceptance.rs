@@ -45,8 +45,8 @@ const NONE: Asks = Asks { lead_in: None, lead_out: None, rise_in: None, rise_out
 /// (10% of D) before and after it.
 const ARCS: Asks = Asks { lead_in: Some(3.0), lead_out: Some(3.0), rise_in: Some(1.0), rise_out: Some(1.0), ..NONE };
 const TURN: Asks = Asks { min_radius: Some(2.0), ..NONE };
-/// Leads a little tighter than the least turn: the normal setting (DG),
-/// where each one fits.
+/// The normal leads for a least turn R: 0.9 R flat and 0.5 R upright (DG),
+/// which no wall can stop.
 const BOTH: Asks = Asks { min_radius: Some(2.0), lead_in: Some(1.8), lead_out: Some(1.8), ..ARCS };
 const FAST: Asks = Asks { link_feed: Some(3000.0), ..NONE };
 

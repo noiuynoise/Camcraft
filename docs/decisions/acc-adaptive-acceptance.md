@@ -37,6 +37,13 @@ each fixture and theme, ignored with `ACC: <phase>` until that phase.
   the warning's count, each place within 0.1 mm of its lead, and at most 10%
   of the leads of one kind are straight. The survey behind DE fitted 98% of
   1449 flat lead-ins; 10% is five times its misfits.
+- **No wall may stop a normal lead** (DG). Where a flat radius of at most 0.9
+  and an upright one of at most 0.5 of the least turn are asked, a straight
+  lead fails if the checker's own arc there meets a wall. Straight leads for
+  load, stock or a later pass are printed with the product's reason.
+- **The least turn binds passes.** One arc at a walk's end, of the asked lead
+  radius, tangent, at most a quarter turn and clear at its outer end, is a
+  lead and is held to its own radius. Every other turn is a pass.
 - **Arcs not asked for are not judged.** The table still prints the count.
 - **Each method has its own target:** Spiral the load, Trochoidal its Max
   engagement (90 deg, half of D). The margins are the same.

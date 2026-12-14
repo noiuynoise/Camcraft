@@ -22,11 +22,13 @@ pub struct NcMove {
 
 /// A straight lead as the product's warning names it: which end of a walk,
 /// which part, and where (any point of it will do).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Named {
     pub onto: bool,
     pub upright: bool,
     pub at: P2,
+    /// Why the arc does not fit, in the product's words.
+    pub why: String,
 }
 
 #[derive(Clone, Debug)]

@@ -6,7 +6,7 @@
 //! Provenance: our own test support; no vendor material consulted.
 
 use super::fixture::{Fixture, Loop, MachiningSide};
-use camcraft_app::commands::{AddTool, CreateSetup, History, ImportModel, SetStock};
+use camcraft_app::commands::{AddTool, CreateSetup, History, ImportModel, SetStock, SetStockSourceOnly};
 use camcraft_app::geometry::{Point3, feature::LoopKind};
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::model;
@@ -57,6 +57,10 @@ pub fn world_of(f: &Fixture) -> (World, History) {
         (shape, at) = (StockShape::FromModel { source: ROUGH.into() }, Location::default());
     }
     h.execute(&world, SetStock::new(&world, shape, at).expect("stock"));
+    if f.rough.is_some() {
+        // The rough body is stock, not a part to keep.
+        h.execute(&world, SetStockSourceOnly::new(&world, true).expect("stock only"));
+    }
     (world, h)
 }
 

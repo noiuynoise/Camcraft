@@ -85,7 +85,7 @@ fn peak_limit(f: &Fixture) -> f64 {
 
 fn want(f: &Fixture, onto: bool) -> Want {
     let (radius, rise) = if onto { (f.asks.lead_in, f.asks.rise_in) } else { (f.asks.lead_out, f.asks.rise_out) };
-    Want { radius, straight: lead_law::straight(radius, f.asks.min_radius), rise, limit: load_limit(f), none: CELL / f.tool_d, widest: f.tool_d }
+    Want { radius, rise, limit: load_limit(f), none: CELL / f.tool_d, widest: f.tool_d }
 }
 
 /// The D3 floor (mm^2) for `reachable` mm^2: 1 mm^2 or 0.1%, the larger.
@@ -95,7 +95,7 @@ pub fn left_floor(reachable: f64) -> f64 {
 
 /// Position slack (mm) at the wall: the verifier's gouge tolerance 0.01 mm
 /// and the micron lattice of the posted words.
-const WALL_TOL: f64 = 0.012;
+pub const WALL_TOL: f64 = 0.012;
 
 /// Every verdict on `m`, in [`CHECKS`]' order.
 pub fn judge(f: &Fixture, m: &Made) -> Vec<(Check, Verdict)> {
@@ -119,8 +119,8 @@ pub fn judge(f: &Fixture, m: &Made) -> Vec<(Check, Verdict)> {
                 Check::Load => load(f, &log),
                 Check::DescentInAir => descents(&log, &uses),
                 Check::LinkClear => links(path, &log, &uses, &[&on.arcs[..], &off.arcs[..]].concat()),
-                Check::LeadIn => lead_law::judge(&on, &want(f, true), &m.named, true),
-                Check::LeadOut => lead_law::judge(&off, &want(f, false), &m.named, false),
+                Check::LeadIn => lead_law::judge(f, &on, &want(f, true), &m.named, true),
+                Check::LeadOut => lead_law::judge(f, &off, &want(f, false), &m.named, false),
                 Check::MinRadius => min_radius(f, path, &uses, &leads),
                 Check::Feeds => feeds(f, path, &uses, &[&on.upright[..], &off.upright[..]].concat()),
                 Check::Post => post(m),

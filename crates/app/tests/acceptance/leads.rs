@@ -30,8 +30,6 @@ const CHORD: f64 = 0.012;
 #[derive(Clone, Copy, Debug)]
 pub struct Want {
     pub radius: Option<f64>,
-    /// The share of straight leads that a warning may excuse.
-    pub straight: f64,
     /// The vertical radius.
     pub rise: Option<f64>,
     /// The most the arc may engage (ae/D), margin and all.
@@ -154,6 +152,9 @@ enum No {
 pub struct Plain {
     pub at: usize,
     pub run: Vec<P2>,
+    /// Where the arc asked for would end, and the heading there (read
+    /// backwards for a lead off the walk).
+    pub end: (P2, P2),
     pub why: String,
 }
 
@@ -197,6 +198,8 @@ pub fn read(path: &Toolpath, uses: &[Use], log: &CutLog, onto: bool, want: &Want
         };
         let edge = if onto { w.first } else { w.last };
         let run = |l: &[Leg]| l.iter().flat_map(|l| &l.pts).map(|p| (p[0], p[1])).collect();
+        let end = |l: &Leg| ((l.pts[0][0], l.pts[0][1]), l.heading(false).unwrap_or((1.0, 0.0)));
+        let cut = legs.iter().position(|l| l.at == edge).unwrap_or(0);
         let mut gap = false;
         match flat(&legs, want) {
             Ok((from, to)) => {
@@ -207,7 +210,7 @@ pub fn read(path: &Toolpath, uses: &[Use], log: &CutLog, onto: bool, want: &Want
             Err(No::Wrong(why)) => out.bad.push((edge, why)),
             Err(No::Straight(why)) => {
                 let c = legs.iter().position(|l| l.peak > want.none).unwrap_or(0);
-                out.plain.push(Plain { at: edge, run: run(&legs[..=c]), why });
+                out.plain.push(Plain { at: edge, run: run(&legs[..=c]), end: end(&legs[cut]), why });
             }
         }
         let Some(r) = want.rise.filter(|_| !beside.is_empty()) else { continue };
@@ -216,7 +219,7 @@ pub fn read(path: &Toolpath, uses: &[Use], log: &CutLog, onto: bool, want: &Want
             Ok(_) if gap => out.bad.push((edge, "a straight between the Z part and the arc".into())),
             Ok(up) => out.upright.extend(up),
             Err(No::Wrong(why)) => out.bad.push((edge, why)),
-            Err(No::Straight(why)) => out.plain_upright.push(Plain { at: edge, run: run(&beside[..1]), why }),
+            Err(No::Straight(why)) => out.plain_upright.push(Plain { at: edge, run: run(&beside[..1]), end: end(&legs[0]), why }),
         }
     }
     out

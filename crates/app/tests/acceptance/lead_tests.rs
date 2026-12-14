@@ -4,7 +4,7 @@
 
 use super::check::{Check, Verdict};
 use super::check_tests::{AWAY, DOWN, FEED, LEAD_IN, LEAD_OUT, LINK, SIDE, Step, arc, fails, fixture, good, line, made, verdict};
-use super::lead_law::{STRAIGHT, judge, straight};
+use super::lead_law::judge;
 use super::leads::{Plain, Read, Want};
 use super::run::Named;
 use super::fixture::{Asks, Fixture, Rough};
@@ -258,32 +258,42 @@ fn a_thin_floor_skin_is_stock_to_land_on_and_to_drag_over() {
 /// count must be the path's; and few enough of them.
 #[test]
 fn a_straight_lead_needs_its_warning_and_must_stay_rare() {
-    let want = Want { radius: Some(3.0), straight: STRAIGHT, rise: Some(1.0), limit: 0.2, none: 0.01, widest: 10.0 };
-    let plain = |n: usize| -> Vec<Plain> { (0..n).map(|k| Plain { at: k, run: vec![(k as f64, 0.0), (k as f64, 5.0)], why: "no arc".into() }).collect() };
-    let name = |n: usize, upright| -> Vec<Named> { (0..n).map(|k| Named { onto: true, upright, at: (k as f64, 2.0) }).collect() };
-    let read = |flat, up| Read { walks: 20, owed: 20, owed_upright: 20, plain: plain(flat), plain_upright: plain(up), ..Read::default() };
+    let want = Want { radius: Some(1.8), rise: Some(1.0), limit: 0.2, none: 0.01, widest: 10.0 };
+    // Along Y, X`k`, far over the 20 mm part or (`k` 0) up against it.
+    let plain = |from: usize, n: usize| -> Vec<Plain> {
+        let y = |k: usize| if k == 0 { -15.0 } else { 40.0 };
+        (from..from + n).map(|k| Plain { at: k, run: vec![(k as f64, y(k)), (k as f64, y(k) + 5.0)], end: ((k as f64, y(k)), (0.0, if k == 0 { -1.0 } else { 1.0 })), why: "no arc".into() }).collect()
+    };
+    let name = |p: &[Plain], upright| -> Vec<Named> { p.iter().map(|p| Named { onto: true, upright, at: (p.run[0].0, p.run[0].1 + 2.0), why: "over the load".into() }).collect() };
+    let read = |flat: &[Plain], up: &[Plain]| Read { walks: 20, owed: 20, owed_upright: 20, plain: flat.to_vec(), plain_upright: up.to_vec(), ..Read::default() };
+    let f = fixture();
     let fails = |r: &Read, named: &[Named], words: &str| {
-        let v = judge(r, &want, named, true);
+        let v = judge(&f, r, &want, named, true);
         assert!(matches!(&v, Verdict::Fail(w) if w.contains(words)), "wants '{words}': {v:?}");
     };
-    let said = judge(&read(2, 0), &want, &name(2, false), true);
-    assert!(matches!(&said, Verdict::Pass(w) if w.contains("2 of 20 flat leads are straight (10%)")), "{said:?}");
-    fails(&read(2, 0), &name(1, false), "no warning names the one at move 1");
-    fails(&read(1, 0), &name(2, false), "the warnings name 2");
-    fails(&read(0, 1), &name(1, false), "the warnings name 1");
-    fails(&read(0, 1), &[], "upright leads are straight (5%); no warning");
-    fails(&read(2, 0), &name(2, false).into_iter().map(|n| Named { onto: false, ..n }).collect::<Vec<_>>(), "no warning names");
-    fails(&read(3, 0), &name(3, false), "10% at most");
-    // DG: none where the lead is no wider than the least turn.
-    assert_eq!([straight(Some(1.8), Some(2.0)), straight(Some(3.0), Some(2.0)), straight(Some(3.0), None)], [0.0, STRAIGHT, STRAIGHT]);
-    let none = Want { straight: 0.0, ..want };
-    let v = judge(&read(1, 0), &none, &name(1, false), true);
-    assert!(matches!(&v, Verdict::Fail(w) if w.contains("0% at most. move 0 at X0.00 Y0.00: no arc")), "{v:?}");
+    let (one, two, three) = (plain(1, 1), plain(1, 2), plain(1, 3));
+    let said = judge(&f, &read(&two, &[]), &want, &name(&two, false), true);
+    assert!(matches!(&said, Verdict::Pass(w) if w.contains("2 of 20 flat leads are straight (10%)") && w.contains("clear of the walls, over the load")), "{said:?}");
+    fails(&read(&two, &[]), &name(&one, false), "no warning names the one at move 2");
+    fails(&read(&one, &[]), &name(&two, false), "the warnings name 2");
+    fails(&read(&[], &one), &name(&one, false), "the warnings name 1");
+    fails(&read(&[], &one), &[], "upright leads are straight (5%); no warning");
+    fails(&read(&two, &[]), &name(&two, false).into_iter().map(|n| Named { onto: false, ..n }).collect::<Vec<_>>(), "no warning names");
+    fails(&read(&three, &[]), &name(&three, false), "10% at most");
+    // DG: no wall may stop a lead that the least turn leaves room for. Away
+    // from the part's face at X0 Y-15 both arcs would start inside r.
+    let wall = plain(0, 1);
+    fails(&read(&wall, &[]), &name(&wall, false), "1 for a wall, where the least turn leaves room");
+    fails(&read(&[], &wall), &name(&wall, true), "1 for a wall, where the least turn leaves room");
+    // A wider lead than the least turn has no such promise.
+    let wide = Want { radius: Some(1.9), rise: None, ..want };
+    let v = judge(&f, &read(&wall, &[]), &wide, &name(&wall, false), true);
+    assert!(matches!(&v, Verdict::Pass(w) if w.contains("a wall is in the arc's way")), "{v:?}");
     // The places are the path's own: a lap whose one lead-in is straight.
     let mut s = good();
     s[LEAD_IN] = line(MoveRole::Lead, 15.0, -20.0, 0.0, FEED);
     let mut m = made(&s);
-    m.named = vec![Named { onto: true, upright: false, at: (16.5, -21.5) }];
+    m.named = vec![Named { onto: true, upright: false, at: (16.5, -21.5), why: "a test".into() }];
     let v = verdict(&fixture(), &m, Check::LeadIn);
     assert!(matches!(&v, Verdict::Fail(w) if w.contains("all named; 10% at most")), "{v:?}");
     m.named[0].at = (0.0, 0.0);
