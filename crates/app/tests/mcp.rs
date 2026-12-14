@@ -118,6 +118,8 @@ mod contour_finish;
 // The side of each picked loop of a 2D Adaptive.
 #[path = "mcp/loop_side.rs"]
 mod loop_side;
+#[path = "mcp/stock_contour.rs"]
+mod stock_contour;
 // #3568: the Multi-Axis Deburr's Axis4 reads the machine's tilting rotary.
 #[path = "mcp/multiaxis_deburr_rotary.rs"]
 mod multiaxis_deburr_rotary;

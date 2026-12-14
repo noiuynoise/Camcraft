@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::check::Check::{self, *};
 use super::fixture::{Asks, Fixture, acc2, acc3b2, acc3b3, acc5, all};
 use super::geom::{area, inside};
-use super::lower::{self, NO_CONTOUR, NO_LEAD_OUT, NO_RISE, world_of};
+use super::lower::{self, NO_LEAD_OUT, NO_RISE, world_of};
 use super::probes::{Area, Probe};
 use super::report::{Judged, failing, judged, rows};
 use super::run::{Outcome, run, run_by};
@@ -56,10 +56,10 @@ fn open_edges(m: &camcraft_app::geometry::Mesh) -> usize {
 fn the_product_has_no_field_for_these_yet() {
     let why = |f: &Fixture| lower::lower(&world_of(f).0, f).err();
     for f in all() {
-        assert_eq!(why(&f), f.contour.is_some().then_some(NO_CONTOUR), "{}", f.id);
+        assert_eq!(why(&f), None, "{}: a selected stock contour has a field", f.id);
     }
     let f = acc5();
-    assert_eq!(why(&Fixture { contour: Some(f.stock_outline()), ..f.clone() }), Some(NO_CONTOUR));
+    assert_eq!(why(&Fixture { contour: Some(f.stock_outline()), ..f.clone() }), None, "a selected stock contour has a field");
     let ask = |asks| why(&f.clone().asking(asks));
     assert_eq!(ask(Asks { lead_in: Some(3.0), ..Asks::default() }), None, "the arc entry has a field");
     assert_eq!(ask(Asks { lead_out: Some(3.0), ..Asks::default() }), Some(NO_LEAD_OUT));

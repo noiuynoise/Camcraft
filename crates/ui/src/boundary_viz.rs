@@ -94,7 +94,7 @@ pub(crate) fn draft_z(state: &State) -> Option<f64> {
 
 /// The stroke from `a` to `b` in the style of `like`, where both ends are
 /// in front of the camera.
-fn push_mark(out: &mut Vec<Mark>, mvp: &[[f32; 4]; 4], a: [f64; 3], b: [f64; 3], like: Mark) {
+pub(crate) fn push_mark(out: &mut Vec<Mark>, mvp: &[[f32; 4]; 4], a: [f64; 3], b: [f64; 3], like: Mark) {
     if let (Some(a), Some(b)) = (project_uv(mvp, a), project_uv(mvp, b))
         && a != b
     {

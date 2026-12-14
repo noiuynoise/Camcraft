@@ -179,6 +179,12 @@ fn stock_assumed(path: &Toolpath) -> Warning {
     Warning::SetupStockAssumed { at }
 }
 
+/// A picked stock contour stood for the setup stock: the operation says so.
+fn stock_declared_note(path: &Toolpath) -> Warning {
+    let at = path.moves.iter().position(|m| m.kind != crate::cl::MoveKind::Rapid).unwrap_or(0);
+    Warning::StockDeclared { at }
+}
+
 /// [`run_job`]'s body: every arm, unchanged.
 fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     let GenJob {
@@ -230,6 +236,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         around_part,
         outside_loops,
         setup_stock_assumed,
+        stock_declared,
         open_band,
         mut keep_parts,
         mut neighbour_parts,
@@ -5207,6 +5214,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // engagement limit - advisory (verified path, load risk).
             warns.extend(cleanup_engagement_warning(&path));
             warns.extend(setup_stock_assumed.then(|| stock_assumed(&path)));
+            warns.extend(stock_declared.then(|| stock_declared_note(&path)));
             // #3748: a selected entry that is not the recommended Arc on a
             // start-side pass - one advisory warning, the entry kept.
             let advice = entry_not_recommended(&path);

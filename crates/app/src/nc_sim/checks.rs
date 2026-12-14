@@ -81,6 +81,7 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::StandInDive { at, .. }
         | Warning::EngagementExceeded { at, .. }
         | Warning::SetupStockAssumed { at }
+        | Warning::StockDeclared { at }
         | Warning::CornerLeft { at, .. }
         | Warning::SteeredStopped { at, .. }
         | Warning::SteeredLaneClosed { at, .. }

@@ -227,6 +227,11 @@ pub enum Warning {
     /// is the first cut. Advisory: the path is verified against that stock,
     /// so the post is not held. The explicit choice takes it away.
     SetupStockAssumed { at: usize },
+    /// 2D Adaptive: the stock was declared by the user (a picked stock
+    /// contour), so every stock-reading law judged that contour, not the
+    /// setup stock; `at` is the first cut. Advisory: a wrong contour is the
+    /// user's responsibility, the part and fixture checks still stand.
+    StockDeclared { at: usize },
     /// 2D Adaptive plan A8: a corner, or a neck, that the minimum cutting radius
     /// leaves standing for a rest pass - the centre of its bounds, the floor
     /// level, its area, its share of the stock of the operation's area and
@@ -268,6 +273,7 @@ impl Warning {
                 | Warning::EngagementExceeded { .. }
                 | Warning::AreaLeftUncut { .. }
                 | Warning::SetupStockAssumed { .. }
+                | Warning::StockDeclared { .. }
                 | Warning::CornerLeft { .. }
                 | Warning::SteeredStopped { .. }
                 | Warning::SteeredLaneClosed { .. })

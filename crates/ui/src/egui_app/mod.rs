@@ -130,6 +130,7 @@ mod offset_pick_rows;
 mod start_exit_rows;
 // #6098: the Geometry tab's Pick holes row.
 mod hole_pick_row;
+mod stock_contour_section;
 mod turning_start_exit_rows;
 mod predrilled_page;
 pub(crate) mod op_tabs;

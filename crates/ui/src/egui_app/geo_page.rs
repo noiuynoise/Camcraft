@@ -88,7 +88,7 @@ fn body(ui: &mut Ui, state: &mut State, target: &str, live_setup: Option<&str>, 
     }
     if state.op_ui.src_kind == 2 {
         crate::frame_cost::time("ui/properties.op.picks.chips", || chips(ui, state, target, pal));
-        super::loop_side_rows::stock_contour_row(ui, state, target);
+        super::stock_contour_section::section(ui, state, target);
         // #187, #5270: the 3-2-1 alignment reads the picks as datums - a
         // flat face for Z, a straight edge for X, a vertex or bore for
         // the origin. The app builds the frame (or names what to

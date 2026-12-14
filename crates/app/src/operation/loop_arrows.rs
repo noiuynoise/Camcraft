@@ -38,9 +38,10 @@ pub(super) fn account(
         Ok(p) => p,
         Err(e) => return (Vec::new(), loops.any_outside().then(|| words(e))),
     };
-    let stock = || match super::stock_contour::facets(world, setup) {
-        Some(f) => super::stock_contour::outline(loops, &f),
-        None => Err(GenError::Invalid(super::stock_contour::NO_STOCK.into())),
+    let stock = || {
+        let facets = super::stock_contour::facets(world, setup);
+        let picked = super::stock_contour_pick::resolve(world, setup, params, loops, facets.as_deref())?;
+        super::stock_contour::outline(loops, &picked, facets.as_deref())
     };
     match paint(&pieces, stock) {
         Ok(p) => (pieces.iter().zip(&p.clears).flat_map(|(piece, &clears)| arrows(piece, clears)).collect(), None),

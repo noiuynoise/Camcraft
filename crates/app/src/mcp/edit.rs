@@ -316,6 +316,7 @@ pub(super) fn edit_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Va
     let name = req_str(a, "name")?;
     let key = find_op(env, name)?;
     let patch = a.get("params").ok_or("\"params\" is required")?;
+    let patch = &super::stock_contour_tool::friendly(env, patch)?;
     let e = model::find_by_name(&env.world, &key).ok_or_else(|| format!("no operation named '{key}'"))?;
     let op = model::operation_of(&env.world, &e).ok_or_else(|| format!("'{key}' is not an operation"))?;
     let named_entry = patch.as_object().is_some_and(|p| p.contains_key("entry"));
