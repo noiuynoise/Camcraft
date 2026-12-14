@@ -82,6 +82,10 @@ const TRIES: usize = 16;
 const FINE_TURN: f64 = 1e-3;
 /// The cutter may go this far (in radii) without a bite.
 const IDLE_PER_R: f64 = 2.0;
+/// A step whose cut clears less than this share of what a cut at the
+/// bite clears is idle, whatever the overlap reads: a cutter that circles
+/// beside stock it has already cut reads an overlap but clears nothing.
+const FRESH: f64 = 0.25;
 /// Most steps of one pass.
 const MAX_STEPS: usize = 100_000;
 /// The steps taken back when the overlap cannot be held, tried in turn.
@@ -95,6 +99,9 @@ struct At {
     t: f64,
     load: f64,
     mark: usize,
+    /// The step here cleared new stock (at least a [`FRESH`] share of a
+    /// bite's).
+    fresh: bool,
 }
 
 pub(super) struct Steer<'a> {
@@ -105,6 +112,11 @@ pub(super) struct Steer<'a> {
     /// The legal centres.
     pub hard: &'a Fence,
     pub law: Law,
+}
+
+/// The middle of a chord: where [`Steer::walk`] reads it besides its end.
+fn mid(a: Point2, b: Point2) -> Point2 {
+    Point2::new(0.5 * (a.x + b.x), 0.5 * (a.y + b.y))
 }
 
 pub(super) fn turned(u: Point2, a: f64) -> Point2 {
@@ -171,7 +183,7 @@ impl Steer<'_> {
             let q = self.next(a, t, step);
             let most = if t < 0.0 { cap } else { self.law.target };
             let l = self.load(a, q, most);
-            (l <= most && self.open(q)).then_some((q, l, t))
+            (l <= most && self.fence.depth(mid(a.p, q.p)).is_some() && self.open(q)).then_some((q, l, t))
         };
         let (mut best, mut bad) = (good(t0), None);
         let toward = if best.is_some() { 1.0 } else { -1.0 };
@@ -211,7 +223,7 @@ impl Steer<'_> {
         // sharpest turn away is the way on the last step was chosen with.
         let q = self.next(a, -1.0, step);
         let l = self.load(a, q, cap);
-        if self.hard.depth(q.p).is_none() {
+        if self.hard.depth(q.p).is_none() || self.hard.depth(mid(a.p, q.p)).is_none() {
             Err(End::Wall)
         } else if l > cap {
             Err(End::Full)
@@ -222,10 +234,13 @@ impl Steer<'_> {
 
     fn push(&mut self, w: &mut Vec<At>, (pose, load, t): (Pose, f64, f64)) {
         let mark = self.grid.mark();
+        let mut fresh = false;
         if let Some(a) = w.last() {
-            self.grid.cut(a.pose.p, pose.p, self.law.r);
+            let n = self.grid.cut(a.pose.p, pose.p, self.law.r) as f64;
+            let len = (pose.p.x - a.pose.p.x).hypot(pose.p.y - a.pose.p.y);
+            fresh = n * self.grid.h * self.grid.h >= FRESH * self.law.bite * 2.0 * self.law.r * len;
         }
-        w.push(At { pose, t, load, mark });
+        w.push(At { pose, t, load, mark, fresh });
     }
 
     fn pop_to(&mut self, w: &mut Vec<At>, n: usize) {
@@ -252,7 +267,7 @@ impl Steer<'_> {
                 let Some(a) = w.last() else { break };
                 let q = self.next(a.pose, -1.0, self.law.step);
                 let l = self.load(a.pose, q, f64::INFINITY);
-                if l > self.law.limit - SPARE || self.hard.depth(q.p).is_none() {
+                if l > self.law.limit - SPARE || self.hard.depth(q.p).is_none() || self.hard.depth(mid(a.pose.p, q.p)).is_none() {
                     good = 0;
                     break;
                 }
@@ -278,7 +293,7 @@ impl Steer<'_> {
     pub fn pass(&mut self, s: &Start) -> Pass {
         let law = self.law;
         let mark = self.grid.mark();
-        let mut w: Vec<At> = vec![At { pose: s.pose, t: 0.0, load: 0.0, mark }];
+        let mut w: Vec<At> = vec![At { pose: s.pose, t: 0.0, load: 0.0, mark, fresh: false }];
         let mut end = End::Cap;
         // Straight on to the place the pass was asked to start cutting at.
         let n = (s.straight / law.step).ceil().max(0.0) as usize;
@@ -298,8 +313,9 @@ impl Steer<'_> {
             let Some(a) = w.last() else { break };
             match self.choose(a.pose, a.t) {
                 Ok((q, l, t)) => {
-                    idle = if l > law.bite { 0.0 } else { idle + law.step };
                     self.push(&mut w, (q, l, t));
+                    let fresh = w.last().is_some_and(|a| a.fresh);
+                    idle = if l > law.bite && fresh { 0.0 } else { idle + law.step };
                     if idle > most_idle {
                         end = End::OutOfCut;
                         break;
@@ -318,7 +334,7 @@ impl Steer<'_> {
             }
         }
         // The air at the end is the link planner's.
-        while w.len() > 1 && w.last().is_some_and(|a| a.load <= law.bite) {
+        while w.len() > 1 && w.last().is_some_and(|a| a.load <= law.bite || !a.fresh) {
             w.pop();
         }
         Pass { pts: w.iter().map(|a| a.pose.p).collect(), loads: w.iter().skip(1).map(|a| a.load).collect(), end, back }

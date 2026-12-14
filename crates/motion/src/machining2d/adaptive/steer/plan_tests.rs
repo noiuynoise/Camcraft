@@ -1,0 +1,163 @@
+//! Whole plans of the steered prototype on synthetic shapes (ACC-2, S, T,
+//! Q), and their dump as the viewer's case JSON (the shape that
+//! `air_zones_dump::dump_sheet_plans` writes with the viewer's patch). Ours.
+
+use serde_json::{Value, json};
+
+use super::super::air_zones_fixtures::sheet_fixtures;
+use super::super::air_zones_tests::{ask_at, poly, rect};
+use super::super::zones::{Ask, pieces};
+use super::fence::Fence;
+use super::grid::Grid;
+use super::link::{LinkKind, link};
+use super::plan::{Caps, Plan, plan};
+use crate::adaptive_tune::AdaptiveTune;
+use crate::geo2d::{Point2, Region};
+use crate::load::DEFAULT_OPTIMAL_LOAD as LOAD;
+
+/// The seven-sided part in a square block (ACC-2 of the viewer's patch).
+fn acc2() -> (Region, Region) {
+    let hept = poly(&[(30.0, 0.0), (18.0, 26.0), (-10.0, 30.0), (-30.0, 12.0), (-28.0, -16.0), (-6.0, -30.0), (20.0, -24.0)]);
+    let area = rect(-60.0, -60.0, 60.0, 60.0).difference(&hept).unwrap_or_else(|e| panic!("{e}"));
+    (area, rect(-44.0, -44.0, 44.0, 44.0))
+}
+
+/// (id, name, area, stock).
+fn shapes() -> Vec<(String, String, Region, Region)> {
+    let (a, s) = acc2();
+    let mut v = vec![("ACC-2".to_string(), "Seven-sided part in a square block".to_string(), a, s)];
+    for f in sheet_fixtures().into_iter().filter(|f| ["S", "T", "Q"].contains(&f.id.as_str())) {
+        v.push((f.id, f.name, f.area, f.stock));
+    }
+    v
+}
+
+fn ask(rho: Option<f64>) -> Ask {
+    Ask { tune: AdaptiveTune { min_radius: rho, ..AdaptiveTune::NONE }, ..ask_at(LOAD) }
+}
+
+/// A region as the dump draws it: pieces, each its loops closed.
+fn geo(reg: &Region) -> Value {
+    let close = |pts: &[Point2]| {
+        let mut v: Vec<[f64; 2]> = pts.iter().map(|q| [q.x, q.y]).collect();
+        if let Some(&f) = v.first() {
+            v.push(f);
+        }
+        v
+    };
+    match pieces(reg) {
+        Ok(ps) => json!(ps.iter().map(|p| p.loops().iter().map(|l| close(l.points())).collect::<Vec<_>>()).collect::<Vec<_>>()),
+        Err(_) => json!([reg.loops().iter().map(|l| close(l.points())).collect::<Vec<_>>()]),
+    }
+}
+
+fn len(a: Point2, b: Point2) -> f64 {
+    (b.x - a.x).hypot(b.y - a.y)
+}
+
+/// The case JSON of one plan.
+fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, String>, secs: f64) -> Value {
+    let remove = stock.intersect(area).unwrap_or_default();
+    let mut c = json!({"id": id, "name": name, "load": LOAD, "method": "Steered", "stock": geo(stock), "area": geo(area), "remove": geo(&remove), "secs": secs});
+    let p = match res {
+        Ok(p) => p,
+        Err(e) => {
+            c["keep"] = geo(&stock.difference(area).unwrap_or_default());
+            c["unreach"] = json!([]);
+            c["walks"] = json!([]);
+            c["links"] = json!([]);
+            c["refused"] = json!(e);
+            c["notes"] = json!([format!("refused: {e}")]);
+            return c;
+        }
+    };
+    let (mut cut_len, mut air_len) = (0.0, 0.0);
+    let walks: Vec<Value> = p
+        .walks
+        .iter()
+        .map(|w| {
+            let cut: Vec<bool> = w.loads.iter().map(|&l| l > p.bite).collect();
+            for (s, &k) in w.pts.windows(2).zip(&cut) {
+                if k { cut_len += len(s[0], s[1]) } else { air_len += len(s[0], s[1]) }
+            }
+            json!({"pts": w.pts.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>(), "kind": "steer", "cut": cut, "loads": w.loads,
+                "max_load": w.loads.iter().copied().fold(0.0, f64::max), "end": format!("{:?}", w.end)})
+        })
+        .collect();
+    let link_len: f64 = p.links.iter().flat_map(|(_, l)| l.legs.iter().map(|g| g.len())).sum();
+    c["keep"] = geo(&p.keep);
+    c["unreach"] = geo(&remove.difference(&p.reach).map(|u| u.without_slivers(1e-3)).unwrap_or_default());
+    c["walks"] = json!(walks);
+    c["links"] = json!(p.links.iter().map(|(to, l)| json!({"to": to, "kind": if l.kind == LinkKind::Floor { "floor" } else { "over" }, "high": l.kind == LinkKind::Over,
+        "legs": l.legs.iter().map(|g| [g.a.x, g.a.y, g.za, g.b.x, g.b.y, g.zb, 0.0]).collect::<Vec<_>>()})).collect::<Vec<_>>());
+    c["notes"] = json!(p.notes);
+    c["left"] = json!(p.left.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>());
+    c["stats"] = json!({"passes": p.walks.len(), "links": p.links.len(), "worst": p.worst(), "limit": p.limit, "rest_pct": p.rest_pct,
+        "cut_len": cut_len, "air_len": air_len, "link_len": link_len, "cell": p.cell});
+    c
+}
+
+/// Plan ACC-2, S, T and Q at no minimum radius and at 2 mm and write each
+/// as `{"cases": [case], "tool_r": 5}` to `$STEER_DUMP_DIR/new-r0/<id>.json`
+/// and `new-r2/`. `STEER_ONLY` (ids, comma separated) and `STEER_SECS` (the
+/// plan time cap) narrow it.
+#[test]
+#[ignore = "writes the steered plans as the viewer's JSON"]
+fn dump_steered_plans() {
+    let Ok(dir) = std::env::var("STEER_DUMP_DIR") else { panic!("set STEER_DUMP_DIR") };
+    let only = std::env::var("STEER_ONLY").unwrap_or_default();
+    let secs = std::env::var("STEER_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(Caps::default().secs);
+    let caps = Caps { secs, ..Caps::default() };
+    let mut jobs = Vec::new();
+    for (id, name, area, stock) in shapes() {
+        if !only.is_empty() && !only.split(',').any(|o| o == id) {
+            continue;
+        }
+        for (sub, rho) in [("new-r0", None), ("new-r2", Some(2.0))] {
+            jobs.push((id.clone(), name.clone(), area.clone(), stock.clone(), sub, rho));
+        }
+    }
+    let rows: Vec<String> = std::thread::scope(|s| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|(id, name, area, stock, sub, rho)| {
+                let dir = &dir;
+                s.spawn(move || {
+                    let t0 = std::time::Instant::now();
+                    let res = plan(area, stock, &ask(*rho), LOAD, caps);
+                    let secs = t0.elapsed().as_secs_f64();
+                    let c = case(id, name, area, stock, &res, secs);
+                    let out = std::path::Path::new(dir).join(sub);
+                    let _ = std::fs::create_dir_all(&out);
+                    let slug: String = id.to_lowercase().chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' }).collect();
+                    let file = out.join(format!("{slug}.json"));
+                    if let Err(e) = std::fs::write(&file, json!({"cases": [c], "tool_r": 5.0}).to_string()) {
+                        panic!("write {}: {e}", file.display());
+                    }
+                    match &res {
+                        Ok(p) => format!("{id} {sub}: {} passes, rest {:.2} %, worst {:.4} (limit {:.4}), {secs:.1} s; {}", p.walks.len(), p.rest_pct, p.worst(), p.limit, p.notes.join(" | ")),
+                        Err(e) => format!("{id} {sub}: refused: {e} [{secs:.1} s]"),
+                    }
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap_or_else(|_| "a plan panicked".into())).collect()
+    });
+    for r in &rows {
+        println!("{r}");
+    }
+    assert!(!rows.iter().any(|r| r.contains("panicked")));
+}
+
+/// A link runs straight at the floor where nothing stands in its way, and
+/// over the clearance plane where stock does.
+#[test]
+fn a_link_lifts_over_standing_stock_only() {
+    let room = rect(-50.0, -50.0, 50.0, 50.0);
+    let Ok(hard) = Fence::new(&room) else { panic!("fence") };
+    let Ok(grid) = Grid::new(&rect(-5.0, -5.0, 5.0, 5.0), 0.05) else { panic!("grid") };
+    let (a, b) = (Point2::new(-20.0, 0.0), Point2::new(20.0, 0.0));
+    assert_eq!(link(&grid, &hard, 5.0, a, b).kind, LinkKind::Over);
+    let l = link(&grid, &hard, 5.0, Point2::new(-20.0, 15.0), Point2::new(20.0, 15.0));
+    assert_eq!((l.kind, l.legs.len()), (LinkKind::Floor, 1));
+}
