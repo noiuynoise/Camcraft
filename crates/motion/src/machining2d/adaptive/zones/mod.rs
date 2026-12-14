@@ -13,6 +13,7 @@
 
 use crate::geo2d::{GeoError, Point2};
 
+mod blend;
 mod clear;
 mod corner;
 mod entry;

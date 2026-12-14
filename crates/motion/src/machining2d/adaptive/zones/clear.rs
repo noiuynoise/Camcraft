@@ -16,7 +16,7 @@ use crate::geo2d::{Point2, Region, RingClip};
 mod rate;
 use rate::{bites, projected, trim};
 use super::path::{Ring, densify, dist, length, nearest_on};
-use super::{Ask, FloorRouter, LoadOracle, Map, ZoneError, refuse};
+use super::{Ask, FloorRouter, LoadOracle, Map, ZoneError, blend, refuse};
 
 /// The fillet stages, in tool radii: big first (the corners held back),
 /// none last.
@@ -45,7 +45,7 @@ const SNAP: f64 = 0.02;
 pub(super) const SEG: f64 = 1.0;
 /// Caps: passes a zone, spots held off a zone (never hang).
 const MAX_PASSES: usize = 400;
-const MAX_HOLDS: usize = 120;
+pub(super) const MAX_HOLDS: usize = 120;
 /// A zone's clearing rate is read over this many passes of one fillet
 /// stage; a zone whose projected passes stay over [`OVER_CAP`] times the
 /// cap for this many passes in a row is refused then, not walked to the
@@ -68,7 +68,7 @@ const LEFT_SHARE: f64 = 0.02;
 const HOLD_PER_R: f64 = 0.3;
 /// Material under this (mm^2) is cleared; a pass taking less makes no
 /// progress.
-const DONE_AREA: f64 = 0.05;
+pub(super) const DONE_AREA: f64 = 0.05;
 const PROGRESS: f64 = 0.01;
 /// One stretch of a pass: its walk, the air before and after it, and
 /// its ring when it is a whole closed ring.
@@ -110,9 +110,6 @@ pub(super) struct Shop<'a, O, F: FloorRouter<O>> {
     pub inner: Region,
     pub holds: Region,
     pub nholds: usize,
-    /// The lanes posted: each one's line as far as its loops went, and its
-    /// band's half-width.
-    pub slots: Vec<(Vec<Point2>, f64)>,
     /// Runs no floor link reached: left standing (the rest reads them).
     pub unlinked: usize,
     /// The depth the last pass held (mm).
@@ -290,13 +287,11 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         Ok(t)
     }
 
-    /// Clear the zone `z` (`label` names it in the notes).
-    pub(super) fn clear(&mut self, z: &Region, label: &str) -> Result<(), ZoneError> {
+    /// Clear the zone `z` (`label` names it in the notes); with `fit`, by
+    /// the passes that fit only (`blend`): it ends where none does, with no
+    /// spot held and nothing refused, and what stands is the loops'.
+    pub(super) fn clear(&mut self, z: &Region, label: &str, fit: bool) -> Result<(), ZoneError> {
         let (r, mut fi, mut passes, mut links) = (self.ask.r, 0usize, 0usize, 0usize);
-        let widest = self.widest_fillet(z)?;
-        while fi + 1 < FILLETS.len() && FILLETS[fi] * r > widest {
-            fi += 1;
-        }
         self.depth = self.ask.step;
         // Spots held are the zone's own: its crumbs, left to the zones
         // after it (a spot held at a neck's end would close the neck).
@@ -306,13 +301,15 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         let mut taken: Vec<f64> = Vec::new();
         // The passes in a row whose projection was over the cap.
         let mut over = 0usize;
+        let stages = if fit { blend::fit_knob().1 } else { FILLETS.len() };
         for _ in 0..MAX_PASSES {
             let m = z.intersect(&self.standing)?;
             let before = m.area();
-            if before < DONE_AREA || fi >= FILLETS.len() {
+            if before < DONE_AREA || fi >= stages {
                 break;
             }
-            let Some((sts, t)) = self.choose(&m, FILLETS[fi] * r)? else {
+            let chosen = if fit { self.fitting(&m, FILLETS[fi] * r) } else { self.choose(&m, FILLETS[fi] * r)? };
+            let Some((sts, t)) = chosen else {
                 fi += 1;
                 (taken, over) = (Vec::new(), 0);
                 continue;
@@ -320,6 +317,9 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             passes += 1;
             links += self.commit(sts, t, label)?;
             let after = z.intersect(&self.standing)?.area();
+            if std::env::var("BLEND_DBG").is_ok() {
+                println!("LOOPP {label} fit {fit} fi {fi} depth {:.3} took {:.3} of {before:.1} unl {} holds {} walks {}", self.depth, before - after, self.unlinked, self.nholds, self.walks.len());
+            }
             if before - after < PROGRESS {
                 fi += 1;
                 (taken, over) = (Vec::new(), 0);
@@ -333,19 +333,24 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             if over >= RATE_PASSES
                 && let Some((total, rate)) = projected(&taken, after, area, passes)
             {
+                if fit {
+                    break;
+                }
                 return refuse(format!(
                     "would need about {total:.0} passes to clear {label}, over {OVER_CAP} x its cap of {MAX_PASSES} ({after:.0} mm^2 stands after {passes} passes, at {rate:.1} mm^2 a pass over the last {RATE_PASSES})"
                 ));
             }
         }
-        self.notes.push(format!("{label}: {passes} passes, {links} floor links between them"));
+        if !fit || passes > 0 {
+            self.notes.push(format!("{label}: {passes} passes, {links} floor links between them"));
+        }
         Ok(())
     }
 
     /// The deepest pass at fillet `fil` that holds the load, holding the
     /// tool off each spot no depth holds; `None` when no pass cuts.
     #[allow(clippy::type_complexity)] // the stretches and their trial
-    fn choose(&mut self, m: &Region, fil: f64) -> Result<Option<(Vec<Stretch>, Trial)>, ZoneError> {
+    pub(super) fn choose(&mut self, m: &Region, fil: f64) -> Result<Option<(Vec<Stretch>, Trial)>, ZoneError> {
         let r = self.ask.r;
         let (near, bite) = (self.standing.offset(r + NEAR)?, m.offset(r - BITE)?);
         // One step deeper than the last pass held, at most the step.

@@ -76,14 +76,10 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
 
     /// Post the walk `pts` (`on`: it runs on from the last walk; `lead`
     /// and `tail`: its air before and after) run by run, each run's chords
-    /// crossing no posted walk; returns the links taken.
-    pub(super) fn post_runs(&mut self, pts: Vec<Point2>, on: bool, lead: &[Point2], tail: &[Point2]) -> Result<usize, ZoneError> {
-        self.post_cutting(pts, on, lead, tail, false)
-    }
-
-    /// [`Shop::post_runs`]; with `cutting`, less the runs that cut nothing
-    /// (not a lane's: its loops run on from one another).
-    fn post_cutting(&mut self, mut pts: Vec<Point2>, on: bool, lead: &[Point2], tail: &[Point2], cutting: bool) -> Result<usize, ZoneError> {
+    /// crossing no posted walk; returns the links taken. With `cutting`,
+    /// less the runs that cut nothing (not a lane's whole loops: they run
+    /// on from one another).
+    pub(super) fn post_cutting(&mut self, mut pts: Vec<Point2>, on: bool, lead: &[Point2], tail: &[Point2], cutting: bool) -> Result<usize, ZoneError> {
         let mut links = 0;
         // The runs whose chords cross no posted walk; the air between
         // them rides the links.
@@ -117,7 +113,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     }
 
     /// Does the walk `pts` cut anything of the stock as it stands?
-    fn cuts(&self, pts: &[Point2]) -> bool {
+    pub(super) fn cuts(&self, pts: &[Point2]) -> bool {
         self.stock.clone().walk(pts).iter().any(|m| m.0 > self.ask.bite)
     }
 

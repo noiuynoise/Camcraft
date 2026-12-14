@@ -1,5 +1,6 @@
 //! Tests of the trochoidal lanes (`troch.rs`): the medial line and the loops.
 
+use super::shape::{Front, Shape};
 use super::*;
 use crate::geo2d::Loop;
 
