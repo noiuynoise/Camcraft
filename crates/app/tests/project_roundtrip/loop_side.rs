@@ -22,12 +22,17 @@ use flecs_ecs::prelude::World;
 
 const TOOL: &str = "EM-0600-4FL";
 
-/// The up and the down face of the block.
+/// The top and the bottom face of the block, by their height (the sense of
+/// a face's normal is not stated).
 fn faces(world: &World) -> [GeoSel; 2] {
     let e = model::find_by_name(world, "part").expect("model");
     let f = model::features_of(world, &e).expect("features");
-    [1.0, -1.0].map(|up| {
-        let face = f.faces.iter().find(|face| face.normal[2] * up > 0.99).expect("a flat face");
+    [10.0, 0.0].map(|z: f64| {
+        let face = f
+            .faces
+            .iter()
+            .find(|face| face.loops.iter().flat_map(|l| &l.verts).all(|&v| (f.verts[v as usize][2] - z).abs() < 1e-9))
+            .expect("a flat face");
         GeoSel { entity: "part".into(), feature: FeatureSel::Face(face.id) }
     })
 }
