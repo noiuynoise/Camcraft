@@ -35,7 +35,16 @@ pub(super) enum Via {
     /// A floor link whose descending run crosses an earlier link's on
     /// every free rung ([`Rule::Tail`]): high.
     TailHigh,
+    /// A loop's way-back, lifted to rung `k` of `lifts(l)` (seam map §7, step 2).
+    Back(usize),
+    /// A loop's way-back whose run or descent crosses an earlier link's on
+    /// every free rung: high.
+    BackHigh,
 }
+
+/// The mapped plan, how each walk is reached, and each walk's source
+/// (plan walk, loop).
+pub(super) type Mapped = (Planned, Vec<Via>, Vec<(usize, usize)>);
 
 /// How a floor link's rung is chosen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,19 +64,90 @@ pub(super) enum Rule {
     OverLow,
 }
 
+type Seg = (Point2, Point2);
+
+/// One mapped walk: a plan walk, or one loop's cutting half of a loop walk
+/// (`Walk::spans`: the half and its 1 mm taper). `back` is the way-back
+/// that reaches it from the loop before it: the cutting half's last point,
+/// the way points, this item's first point.
+struct Item {
+    pts: Vec<Point2>,
+    origin: (usize, usize),
+    back: Option<Vec<Point2>>,
+}
+
+/// The straight XY segments of a polyline.
+fn segs(poly: &[Point2]) -> Vec<Seg> {
+    poly.windows(2).map(|w| (w[0], w[1])).collect()
+}
+
+/// Segments `s` and `t` cross properly (a bounding-box test first).
+fn hit(s: Seg, t: Seg) -> bool {
+    s.0.x.min(s.1.x) <= t.0.x.max(t.1.x)
+        && t.0.x.min(t.1.x) <= s.0.x.max(s.1.x)
+        && s.0.y.min(s.1.y) <= t.0.y.max(t.1.y)
+        && t.0.y.min(t.1.y) <= s.0.y.max(s.1.y)
+        && seg_cross(s.0, s.1, t.0, t.1)
+}
+
+/// The last `h * RUN_PER_RISE` of the polyline, as `microlift::profile`
+/// descends along a traverse: its descending run.
+fn tail_segs(poly: &[Point2], h: f64) -> Vec<Seg> {
+    let mut left = h * crate::machining2d::microlift::RUN_PER_RISE;
+    let mut out = Vec::new();
+    for w in poly.windows(2).rev() {
+        let len = dist(w[0], w[1]);
+        if len <= 1e-12 {
+            continue;
+        }
+        if len <= left {
+            out.push((w[0], w[1]));
+            left -= len;
+        } else {
+            let f = left / len;
+            out.push((Point2::new(w[1].x - (w[1].x - w[0].x) * f, w[1].y - (w[1].y - w[0].y) * f), w[1]));
+            break;
+        }
+    }
+    out
+}
+
 /// The steered plan as the ladder's `Planned`, its descent seated as
 /// `pocket_air_seat::seated` seats one (helix radius 0, the first point
-/// kept), and how each walk is reached. `open`: the legal centres; `lift`:
-/// the microlift's base lift. Refused by name: an empty plan, a helix or
-/// plunge link (walk 0 in a closed pocket, or a later restart), a walk with
-/// no link or two.
-pub(super) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<(Planned, Vec<Via>), String> {
-    let walks: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
-    let n = walks.len();
-    let Some(&seed) = walks.first().and_then(|w| w.first()) else { return Err("the plan has no walk".into()) };
-    let mut into = vec![None; n];
+/// kept), how each walk is reached, and where each comes from: (plan walk,
+/// loop). A loop walk is one Cut walk for each loop (its cutting half and
+/// taper, `Walk::spans`), joined by the loop's way-back as a lifted link
+/// (seam map §7, step 2). `open`: the legal centres; `lift`: the
+/// microlift's base lift. Refused by name: an empty plan, a helix or plunge
+/// link (walk 0 in a closed pocket, or a later restart), a walk with no
+/// link or two.
+pub(super) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<Mapped, String> {
+    let mut items: Vec<Item> = Vec::new();
+    for (wi, w) in p.walks.iter().enumerate() {
+        if w.spans.is_empty() {
+            items.push(Item { pts: w.pts.clone(), origin: (wi, 0), back: None });
+            continue;
+        }
+        let mut start = 0usize;
+        for (k, &(cut_end, back_end)) in w.spans.iter().enumerate() {
+            if start >= cut_end || cut_end > back_end || back_end >= w.pts.len() {
+                return Err(format!("loop {k} of walk {wi}: span ({start}, {cut_end}, {back_end}) of {} points", w.pts.len()));
+            }
+            let back = (k > 0).then(|| {
+                let prev = w.spans[k - 1];
+                let mut v = vec![w.pts[prev.0]];
+                v.extend_from_slice(&w.pts[prev.0 + 1..=start]);
+                v
+            });
+            items.push(Item { pts: w.pts[start..=cut_end].to_vec(), origin: (wi, k), back });
+            start = back_end;
+        }
+    }
+    let n = items.len();
+    let Some(&seed) = items.first().and_then(|w| w.pts.first()) else { return Err("the plan has no walk".into()) };
+    let mut into = vec![None; p.walks.len()];
     for (i, l) in &p.links {
-        if *i == 0 || *i >= n {
+        if *i == 0 || *i >= p.walks.len() {
             return Err(format!("a {:?} link onto walk {i}: walk 0 enters from the air only here", l.kind));
         }
         if matches!(l.kind, LinkKind::Helix | LinkKind::Plunge) {
@@ -78,55 +158,64 @@ pub(super) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<(
         }
     }
     let rungs = lifts(lift);
-    // The low traverses so far: (a, b, rung).
-    let mut low: Vec<(Point2, Point2, usize)> = Vec::new();
+    // The low traverses so far: (segment, rung).
+    let mut low: Vec<(Seg, usize)> = Vec::new();
     // The descending runs so far (XY), every link's.
-    let mut ramps: Vec<(Point2, Point2)> = Vec::new();
-    let rpr = crate::machining2d::microlift::RUN_PER_RISE;
-    let tail = |a: Point2, b: Point2, h: f64| {
-        let len = dist(a, b);
-        let f = if len > 1e-12 { ((h * rpr) / len).min(1.0) } else { 1.0 };
-        (Point2::new(b.x - (b.x - a.x) * f, b.y - (b.y - a.y) * f), b)
-    };
+    let mut ramps: Vec<Seg> = Vec::new();
     let mut joins = vec![None];
     let mut vias = vec![Via::Air];
     for i in 1..n {
-        let Some(l) = into[i] else { return Err(format!("walk {i} has no link")) };
-        let (Some(&a), Some(&b)) = (walks[i - 1].last(), walks[i].first()) else { return Err(format!("walk {i} is empty")) };
-        let (la, lb) = match (l.legs.first(), l.legs.last()) {
-            (Some(f), Some(t)) => (f.a, t.b),
-            _ => return Err(format!("the link onto walk {i} has no leg")),
+        let (Some(&a), Some(&b)) = (items[i - 1].pts.last(), items[i].pts.first()) else { return Err(format!("walk {i} is empty")) };
+        let (poly, back, kind) = match &items[i].back {
+            Some(v) => (v.clone(), true, LinkKind::Floor),
+            None => {
+                let wi = items[i].origin.0;
+                let Some(l) = into[wi] else { return Err(format!("walk {wi} has no link")) };
+                let (la, lb) = match (l.legs.first(), l.legs.last()) {
+                    (Some(f), Some(t)) => (f.a, t.b),
+                    _ => return Err(format!("the link onto walk {wi} has no leg")),
+                };
+                if dist(la, a) > 1e-6 || dist(lb, b) > 1e-6 {
+                    return Err(format!("the link onto walk {wi} runs ({:.3},{:.3})->({:.3},{:.3}), not from the last walk's end to the start", la.x, la.y, lb.x, lb.y));
+                }
+                let kind = if rule == Rule::OverLow && l.kind == LinkKind::Over { LinkKind::Floor } else { l.kind };
+                (vec![a, b], false, kind)
+            }
         };
-        if dist(la, a) > 1e-6 || dist(lb, b) > 1e-6 {
-            return Err(format!("the link onto walk {i} runs ({:.3},{:.3})->({:.3},{:.3}), not from the last walk's end to the start", la.x, la.y, lb.x, lb.y));
+        if poly.first().is_some_and(|&f| dist(f, a) > 1e-6) || poly.last().is_some_and(|&t| dist(t, b) > 1e-6) {
+            return Err(format!("the way-back onto item {i} does not join the cut's end to the next start"));
         }
-        let kind = if rule == Rule::OverLow && l.kind == LinkKind::Over { LinkKind::Floor } else { l.kind };
-        let chord_free = |k: usize| !low.iter().any(|&(c, d, j)| j == k && seg_cross(a, b, c, d));
+        let run = segs(&poly);
+        let chord_free = |k: usize| !run.iter().any(|&s| low.iter().any(|&(t, j)| j == k && hit(s, t)));
         let tail_free = |k: usize| {
-            let (c, d) = tail(a, b, rungs[k]);
-            rule == Rule::Chord || !ramps.iter().any(|&(e, f)| seg_cross(c, d, e, f))
+            rule == Rule::Chord || {
+                let t = tail_segs(&poly, rungs[k]);
+                !t.iter().any(|&s| ramps.iter().any(|&r| hit(s, r)))
+            }
         };
         let floor_rung = (kind == LinkKind::Floor).then(|| (0..rungs.len()).find(|&k| chord_free(k) && tail_free(k))).flatten();
         let by_tail = kind == LinkKind::Floor && floor_rung.is_none() && (0..rungs.len()).any(chord_free);
         let (ret, via) = match (kind, floor_rung) {
             (LinkKind::Floor, Some(k)) => {
-                low.push((a, b, k));
-                ramps.push(tail(a, b, rungs[k]));
-                (Return { lift: rungs[k], high: false, up: vec![], via: vec![], down: vec![b] }, Via::Floor(k))
+                low.extend(run.iter().map(|&s| (s, k)));
+                ramps.extend(tail_segs(&poly, rungs[k]));
+                let via = poly[1..poly.len() - 1].to_vec();
+                (Return { lift: rungs[k], high: false, up: vec![], via, down: vec![b] }, if back { Via::Back(k) } else { Via::Floor(k) })
             }
             (kind, _) => {
                 // `down` needs two points (`microlift::try_prof`): back off
                 // along the start's heading by 3 lifts.
-                let Some(&c) = walks[i].get(1) else { return Err(format!("walk {i} has one point")) };
+                let Some(&c) = items[i].pts.get(1) else { return Err(format!("walk {i} has one point")) };
                 let len = dist(b, c);
                 if len <= 1e-9 {
                     return Err(format!("walk {i} has no heading"));
                 }
                 let d0 = Point2::new(b.x - 3.0 * lift * (c.x - b.x) / len, b.y - 3.0 * lift * (c.y - b.y) / len);
                 ramps.push((d0, b));
-                let via = match (kind, by_tail) {
-                    (LinkKind::Over, _) => Via::Over,
-                    (_, true) => Via::TailHigh,
+                let via = match (kind, by_tail, back) {
+                    (_, _, true) => Via::BackHigh,
+                    (LinkKind::Over, _, _) => Via::Over,
+                    (_, true, _) => Via::TailHigh,
                     _ => Via::FloorHigh,
                 };
                 (Return { lift, high: true, up: vec![], via: vec![], down: vec![d0, b] }, via)
@@ -135,6 +224,8 @@ pub(super) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<(
         joins.push(Some(ret));
         vias.push(via);
     }
+    let origin: Vec<(usize, usize)> = items.iter().map(|it| it.origin).collect();
+    let walks: Vec<Vec<Point2>> = items.into_iter().map(|it| it.pts).collect();
     // As `seated` builds it with a helix radius of 0: the triangle the
     // ladder's `dive_room` finds the seed in, and the room about it.
     let tess = triangle_about(seed, 0.01).map_err(|e| e.to_string())?;
@@ -145,7 +236,7 @@ pub(super) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<(
     let seat = EntryRoom { seed: found, clear: boundary_dist(open, found) - 1e-6, helix_r: 0.0, tess, in_air: true };
     let mut notes = p.notes.iter().map(|s| format!("adaptive (steered): {s}")).collect::<Vec<_>>();
     notes.push(format!("adaptive (steered): descends straight in the air at ({:.2}, {:.2}): no helix fits beside the stock", seed.x, seed.y));
-    Ok(((walks, notes, PocketStrategy::Adaptive, Some(seat), joins), vias))
+    Ok(((walks, notes, PocketStrategy::Adaptive, Some(seat), joins), vias, origin))
 }
 
 fn dist(a: Point2, b: Point2) -> f64 {
@@ -253,14 +344,15 @@ fn name(w: &Warning) -> String {
 }
 
 /// The steer item a move comes from, in words.
-fn cause(p: &Plan, vias: &[Via], src: &[(usize, bool, usize)], path: &Toolpath, i: usize) -> String {
+fn cause(p: &Plan, vias: &[Via], origin: &[(usize, usize)], src: &[(usize, bool, usize)], path: &Toolpath, i: usize) -> String {
     let Some(&(w, cut, lv)) = src.get(i) else { return format!("move {i}: no source") };
     let m = &path.moves[i];
     let role = path.role_of(i).map_or("untagged".to_string(), |r| format!("{r:?}"));
     let what = if cut {
-        let wk = &p.walks[w];
+        let (pw, lk) = origin.get(w).copied().unwrap_or((w, 0));
+        let wk = &p.walks[pw];
         if wk.loops > 0 {
-            format!("loop walk {w} ({} loops, way-back not split)", wk.loops)
+            format!("loop {lk} of walk {pw} ({} loops)", wk.loops)
         } else if wk.against {
             format!("conventional lap {w}")
         } else {
@@ -274,6 +366,8 @@ fn cause(p: &Plan, vias: &[Via], src: &[(usize, bool, usize)], path: &Toolpath, 
             Some(Via::FloorHigh) => format!("floor link onto {w} (every rung crossed: high)"),
             Some(Via::Over) => format!("over link onto {w}"),
             Some(Via::TailHigh) => format!("floor link onto {w} (ramp crossed: high)"),
+            Some(Via::Back(k)) => format!("way-back link onto {w} (rung {k})"),
+            Some(Via::BackHigh) => format!("way-back link onto {w} (high)"),
             _ => format!("item {w}"),
         }
     };
@@ -297,7 +391,7 @@ fn one_case(id: &str, rho: Option<f64>, levels_asked: usize, area: &Region, stoc
     let stepdown = TOP / levels_asked as f64;
     let pp = params(entry, stepdown, rho, centre_cut);
     let tag = format!("{id} r{} L{levels_asked}", rho.map_or(0.0, |r| r));
-    let (planned, vias) = match mapped(p, open, pp.links.tune.lift(), rule) {
+    let (planned, vias, origin) = match mapped(p, open, pp.links.tune.lift(), rule) {
         Ok(x) => x,
         Err(e) => return format!("CASE {tag}: NOT MAPPED: {e}"),
     };
@@ -306,6 +400,8 @@ fn one_case(id: &str, rho: Option<f64>, levels_asked: usize, area: &Region, stoc
     let rungs: Vec<usize> = (0..5).map(|k| vias.iter().filter(|v| **v == Via::Floor(k)).count()).collect();
     let (high, over) = (vias.iter().filter(|v| **v == Via::FloorHigh).count(), vias.iter().filter(|v| **v == Via::Over).count());
     let tail_high = vias.iter().filter(|v| **v == Via::TailHigh).count();
+    let backs: Vec<usize> = (0..5).map(|k| vias.iter().filter(|v| **v == Via::Back(k)).count()).collect();
+    let back_high = vias.iter().filter(|v| **v == Via::BackHigh).count();
     let raw = super::super::guard::crossing_pairs(&planned.0);
     let raw_line = format!(
         "\n   2D steer walks cross (guard::crossing_pairs, walk pairs): {} {:?}; first at {:?}",
@@ -316,13 +412,13 @@ fn one_case(id: &str, rho: Option<f64>, levels_asked: usize, area: &Region, stoc
     let t0 = std::time::Instant::now();
     // A refused post: said, then counted on the walks before the refused link.
     let (path, region, nwalks, head) = match posted(area, stock, open, planned.clone(), &pp) {
-        Ok((path, region)) => (path, region, p.walks.len(), String::new()),
+        Ok((path, region)) => (path, region, planned.0.len(), String::new()),
         Err(e) => {
             let (why, k) = refused_at(area, stock, open, &planned, &vias, &pp);
             let Some(k) = k.filter(|&k| k > 0) else { return format!("CASE {tag}: POST REFUSED: {e}{raw_line}\n   {why}") };
             let cut = (planned.0[..k].to_vec(), planned.1.clone(), planned.2, planned.3.clone(), planned.4[..k].to_vec());
             match posted(area, stock, open, cut, &pp) {
-                Ok((path, region)) => (path, region, k, format!(" POST REFUSED: {e}\n   {why}\n   COUNTED ON THE PREFIX of walks 0..{k} of {}:", p.walks.len())),
+                Ok((path, region)) => (path, region, k, format!(" POST REFUSED: {e}\n   {why}\n   COUNTED ON THE PREFIX of walks 0..{k} of {}:", planned.0.len())),
                 Err(e2) => return format!("CASE {tag}: POST REFUSED: {e}{raw_line}\n   {why}; the prefix too: {e2}"),
             }
         }
@@ -331,7 +427,7 @@ fn one_case(id: &str, rho: Option<f64>, levels_asked: usize, area: &Region, stoc
     let warns = judged(&path, &region, stock, centre_cut);
     let secs = t0.elapsed().as_secs_f64();
     let mut out = format!(
-        "CASE {tag}:{head} levels {levels}, walks {nwalks} (loop walks at {:?}, against {}), whole plan: links floor by rung {rungs:?}, floor high {high}, floor high by its ramp {tail_high}, over {over}; seat {:.2},{:.2} passes the in_air gate: {seat_gate}; moves {}; post+verify {secs:.1} s",
+        "CASE {tag}:{head} levels {levels}, walks {nwalks} (loop walks at {:?}, against {}), whole plan: links floor by rung {rungs:?}, floor high {high}, floor high by its ramp {tail_high}, over {over}; way-backs by rung {backs:?}, way-back high {back_high}; seat {:.2},{:.2} passes the in_air gate: {seat_gate}; moves {}; post+verify {secs:.1} s",
         p.walks.iter().enumerate().filter(|(_, w)| w.loops > 0).map(|(i, _)| i).collect::<Vec<_>>(),
         p.walks.iter().filter(|w| w.against).count(),
         seed.x,
@@ -383,7 +479,7 @@ fn one_case(id: &str, rho: Option<f64>, levels_asked: usize, area: &Region, stoc
         // Group by cause class (the words before the first comma of each named move).
         let mut groups: std::collections::BTreeMap<String, (usize, String)> = Default::default();
         for w in &these {
-            let words: Vec<String> = at(w).into_iter().map(|i| cause(p, &vias, &src, &path, i)).collect();
+            let words: Vec<String> = at(w).into_iter().map(|i| cause(p, &vias, &origin, &src, &path, i)).collect();
             let class: String = words.iter().map(|s| s.split(',').next().unwrap_or("").split(" onto").next().unwrap_or("").split(|c: char| c.is_ascii_digit()).next().unwrap_or("").trim().to_string()).collect::<Vec<_>>().join(" x ");
             let extra = match w {
                 Warning::FeedLinkInStock { mm, .. } | Warning::AirDescentHitsStock { mm, .. } => format!(" {mm:.4} mm"),
@@ -431,7 +527,7 @@ fn tails(planned: &Planned) -> Vec<Option<(Point2, Point2)>> {
             if r.high {
                 return Some((*r.down.first()?, b));
             }
-            let a = *planned.0.get(i.checked_sub(1)?)?.last()?;
+            let a = r.via.last().copied().or_else(|| planned.0.get(i.checked_sub(1)?)?.last().copied())?;
             let len = dist(a, b);
             let f = if len > 1e-12 { ((r.lift * rpr) / len).min(1.0) } else { 1.0 };
             Some((Point2::new(b.x - (b.x - a.x) * f, b.y - (b.y - a.y) * f), b))
@@ -522,7 +618,7 @@ fn mapped_air_seat_descent() {
     for entry in [Entry3D::Helix, Entry3D::Plunge] {
         for cc in [true, false] {
             let pp = params(entry, TOP, None, cc);
-            let Ok((planned, _)) = mapped(p, open, pp.links.tune.lift(), Rule::Tail) else { panic!("not mapped") };
+            let Ok((planned, _, _)) = mapped(p, open, pp.links.tune.lift(), Rule::Tail) else { panic!("not mapped") };
             let seed = planned.3.as_ref().map_or(Point2::new(0.0, 0.0), |s| s.seed);
             match posted(area, stock, open, planned, &pp) {
                 Ok((path, region)) => {

@@ -66,6 +66,9 @@ pub(super) struct Walk {
     pub against: bool,
     /// The loops of a pass run down a narrow lane (0: a plain pass).
     pub loops: usize,
+    /// Per loop, the indices into `pts` where its cut ends (half and taper)
+    /// and where its way back ends (empty: a plain pass).
+    pub spans: Vec<(usize, usize)>,
 }
 
 #[derive(Clone, Debug)]
@@ -167,7 +170,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
                         links.push((walks.len(), into));
                         tool = lp.pts.last().copied().unwrap_or(tool);
                         advances.extend_from_slice(&lp.advances);
-                        walks.push(Walk { pts: lp.pts, loads: l, end: End::OutOfCut, against: false, loops: lp.count });
+                        walks.push(Walk { pts: lp.pts, loads: l, end: End::OutOfCut, against: false, loops: lp.count, spans: lp.spans });
                         continue;
                     }
                     Err(e) => {
@@ -329,7 +332,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         tool = pts.last().copied().unwrap_or(tool);
         let length: f64 = pts.windows(2).map(|s| (s[1].x - s[0].x).hypot(s[1].y - s[0].y)).sum();
         short_row = if length < SHORT { short_row + 1 } else { 0 };
-        walks.push(Walk { pts, loads, end: raw.end, against, loops: 0 });
+        walks.push(Walk { pts, loads, end: raw.end, against, loops: 0, spans: Vec::new() });
     }
     if let Some(e) = refused.filter(|_| walks.is_empty()) {
         // Nothing could be cut at all: the plan is refused by that name.

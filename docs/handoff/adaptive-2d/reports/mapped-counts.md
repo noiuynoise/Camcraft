@@ -144,3 +144,42 @@ $BIN mapped_air_seat_descent --ignored --nocapture              # the seat pin (
 - `MAPPED_RULE=chord` and `MAPPED_RULE=overlow` select the other rules.
 - Counts were the same over repeated runs.
 - Not run: clippy and the crate's other tests. The new file adds no compiler warning.
+
+## Step 2 (loops): cut / taper / way-back as spans, way-back posted as a lifted link
+
+What changed (steer only; walks, passes and loads of the 8 dumped plans are byte-for-byte the same):
+- `Loops.spans` and `Walk.spans`: per loop `(cut_end, back_end)` as point indices. Cut = the steered half plus the 1 mm taper
+  (the way-back's leading chords with a load over `BACK_LOAD`, at most `TAPER`). Back = the rest of the Dubins way-back.
+- Floor-link clear test (`link.rs`) and the way-back side test (`loops.rs`, past the taper) use V1's side film:
+  footprint `r - SIDE_FILM`, `SIDE_FILM = GOUGE_TOL (0.01) + LINK_FIT (0.0075)`, named constants in `link.rs`.
+  The taper itself may touch the film (it finishes it), so the whole-way test stays at `r - h`.
+  A way-back that fails the tighter test takes the existing fallback (the loop run ends); nothing is cut silently.
+- Mapper (`mapped_tests.rs`): a loop walk becomes one `Cut` walk per loop cutting span, joined by
+  `Return { high: false, lift: Rule::Tail rung, via: way-back points, down }`, i.e. a floor link.
+
+Crossings (law a), entry Helix, rule Tail, 16 cases. V1 `FeedLinkInStock` 0, V3 `AirDescentHitsStock` 0, other blocking 0 in all.
+Only Q r0 changed:
+
+| shape | radius | levels | crossings before | crossings after |
+|---|---|---|---|---|
+| Q | none | 1 | 4155 | **1029** |
+| Q | none | 3 | 12465 | **3087** |
+| ACC-2, S, T, Q r2 (all) | both | 1 / 3 | unchanged (187/561, 163/489, 92/276, 57/171, 217/651, 220/660, 1442/4326) | same |
+
+Q r0 L1 after: 246 walks (loop walk at [13], 227 loops); floor links by rung [5,2,4,0,0]; way-backs by rung [180,19,11,11,2],
+3 of them high; 6 `Plunge` tagged `Descent{in_air:false}` (as before). "Crossings with a non-cut move": 0.
+- **Gone: the loop way-back.** It was 3170 of the 4155. The loop's way-back is no longer a cut: no crossing involves it.
+- **Left, 1029:** pass × pass 886 (not from loops: pre-existing), conventional lap × pass 3, **loop × loop 94**, loop × pass 41,
+  loop × conventional lap 5. Before, the loop × pass/lap count was 96 and loop × loop 0 of cuts (all were way-back).
+  The 140 left with loops are cut against cut. For loop × loop the first example is loop 0 and loop 2 of walk 13 at (−57.74, −1.99):
+  both cutting spans start at the same point, so the loops there stack at the lane's start. That is a property of the loop
+  placement, not of the way-back. Not changed here (outside the brief).
+- So "Q r0's loop crossings must go" is met for the way-back (all 3170), not for the cutting spans (140 left).
+
+Plan checks (dumped steered plans, 8 of them; before = the build at HEAD, after = this change, both re-read on the 0.0025 grid):
+- left %, worst overlap, cut length, islands: identical for all 8. Passes, links, rest, worst load and cut/air/link mm: identical.
+  Plan s: ACC-2 15.6 → 15.8 / 13.4 → 13.5, Q 18.9 → 20.8 / 3.5 → 3.5, S 7.5 → 7.6 / 8.5 → 8.5, T 10.2 → 10.2 / 9.8 → 9.9
+  (parallel run, indicative). The 8 shapes do not take the loop path; it is reached by `a_channel_is_looped_and_its_closing_by_the_radius_named`
+  and by Q's narrow lane in the mapper.
+- `cargo test --release --locked -p camcraft-motion --lib -- adaptive::steer`: 14 passed, 4 ignored (mapped_counts, mapped_air_seat_descent,
+  dump_steered_plans, reread_dumped_plans, run by hand: ok).
