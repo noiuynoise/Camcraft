@@ -136,7 +136,11 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         // one ended) is taken instead of a link over the plane.
         let mut against = false;
         if !walks.is_empty() && found.is_none_or(|f| f.lifts) && std::env::var_os("STEER_ASKED_ONLY").is_none() {
-            if let Some(f) = link::start(&Want { climb: !law.climb, ..want }).filter(|f| !f.lifts) {
+            let other = link::start(&Want { climb: !law.climb, ..want });
+            if std::env::var_os("STEER_TRACE").is_some() {
+                eprintln!("from ({:.2}, {:.2}): asked {:?}, against {:?}", tool.x, tool.y, found.map(|f| (f.start.pose.p, f.feature, f.lifts)), other.map(|f| (f.start.pose.p, f.feature, f.lifts)));
+            }
+            if let Some(f) = other.filter(|f| !f.lifts) {
                 found = Some(f);
                 against = true;
             }

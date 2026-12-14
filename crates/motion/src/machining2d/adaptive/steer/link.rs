@@ -145,6 +145,10 @@ const MAX_FRONTS: usize = 48;
 const MAX_TRACE: f64 = 600.0;
 /// A front counts for this much of its length (mm) at most.
 const FRONT_CAP: f64 = 60.0;
+/// A start may move this far (in radii) along its front from the first
+/// one found, where that one is reached only over the plane and this one at
+/// the floor: the sliver it skips is left for a later pass.
+const SLIDE_PER_R: f64 = 2.0;
 /// What a link over the clearance plane costs, in mm of floor travel.
 const OVER_COST: f64 = 30.0;
 /// A corner of a closed front turns this much (deg) over [`CORNER_SPAN`]
@@ -273,6 +277,7 @@ pub(super) fn start(w: &Want) -> Option<Found> {
             }
         }
     };
+    let slide = SLIDE_PER_R * r;
     let better = |a: (bool, f64), b: (bool, f64)| a.0 < b.0 || (a.0 == b.0 && a.1 < b.1);
     let mut best: Option<((bool, f64), Start, Feature)> = None;
     let mut fronts = 0;
@@ -313,7 +318,13 @@ pub(super) fn start(w: &Want) -> Option<Found> {
                 pts.first().map_or(0.0, |p| p.x), pts.first().map_or(0.0, |p| p.y), pts.last().map_or(0.0, |p| p.x), pts.last().map_or(0.0, |p| p.y),
                 pts.first().is_some_and(|p| w.is_banned(*p)));
         }
-        for &p in pts.iter().take(FRONT_TRIES).step_by(2) {
+        // The first start along the front; where its link lifts, one up to
+        // [`SLIDE_PER_R`] radii further on that is reached at the floor.
+        let mut first: Option<((bool, f64), Start, usize)> = None;
+        for (j, &p) in pts.iter().enumerate().take(FRONT_TRIES).step_by(2) {
+            if first.is_some_and(|f| j as f64 * STEP > f.2 as f64 * STEP + slide) {
+                break;
+            }
             if w.is_banned(p) {
                 // A start here cleared nothing (the stock near it has not
                 // changed since): a little further along the front.
@@ -321,10 +332,19 @@ pub(super) fn start(w: &Want) -> Option<Found> {
             }
             if let Some(s) = w.fine(p) {
                 let c = w.cost(s.pose.p, len);
-                if best.as_ref().is_none_or(|b| better(c, b.0)) {
-                    best = Some((c, s, feature));
+                match first {
+                    None => first = Some((c, s, j)),
+                    Some(_) if !c.0 => first = Some((c, s, j)),
+                    Some(_) => continue,
                 }
-                break;
+                if !c.0 {
+                    break;
+                }
+            }
+        }
+        if let Some((c, s, _)) = first {
+            if best.as_ref().is_none_or(|b| better(c, b.0)) {
+                best = Some((c, s, feature));
             }
         }
     }
