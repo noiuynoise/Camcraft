@@ -103,6 +103,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, caps: Ca
     let (mut barren_row, mut barren) = (0usize, 0usize);
     let mut over_limit = 0usize;
     let mut cut_short = 0usize;
+    let mut unbanned = 0usize;
     loop {
         if walks.len() >= caps.passes {
             notes.push(format!("capped: {} passes, the most a plan may have", caps.passes));
@@ -117,7 +118,14 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, caps: Ca
             break;
         }
         let Some(s) = link::start(&grid, &fence, r, law.climb, tool, &banned, BAN) else {
-            notes.push("no start left beside the standing stock (naive start finder)".into());
+            // The stock has changed since the barren starts were banned:
+            // they are tried once more (the barren cap still ends it).
+            if !banned.is_empty() && link::start(&grid, &fence, r, law.climb, tool, &[], BAN).is_some() {
+                banned.clear();
+                unbanned += 1;
+                continue;
+            }
+            notes.push("no start left: no legal centre clear of the stock stands within the start band beside it (naive start finder)".into());
             break;
         };
         // Read on the stock as it stands before the pass cuts.
@@ -183,6 +191,9 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, caps: Ca
     let left = counts.iter().enumerate().filter(|(_, c)| **c > 0).map(|(i, _)| Point2::new(o.x + ((i % sx) as f64 + 0.5) * side, o.y + ((i / sx) as f64 + 0.5) * side)).collect();
     if barren > 0 {
         notes.push(format!("{barren} starts cleared under {MIN_CLEAR} mm2 and were taken back"));
+    }
+    if unbanned > 0 {
+        notes.push(format!("the barren starts were tried again {unbanned} times, the bans having closed every start"));
     }
     if cut_short > 0 {
         notes.push(format!("{cut_short} passes were cut short before their first chord over the limit (the smoothed path did not hold, the raw one read over)"));
