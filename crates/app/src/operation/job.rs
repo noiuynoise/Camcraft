@@ -461,14 +461,13 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
     if let Some(made) = super::stock_contour::declared(world, setup, &op.params) {
         let region = made?;
         // Wholly inside the part: no stock stands outside it, whatever the loops say.
-        if !matches!(op.src, SrcRef::Stock) {
-            if let Some(part) = super::stock_contour::silhouette(&material.facets) {
-                if region.difference(&part)?.area() <= super::loop_paint::TOUCH_AREA {
-                    return Err(GenError::Invalid(
-                        "the picked stock contour lies wholly inside the part - nothing of the stock stands outside it; pick the contour of the stock that is left".into(),
-                    ));
-                }
-            }
+        if !matches!(op.src, SrcRef::Stock)
+            && let Some(part) = super::stock_contour::silhouette(&material.facets)
+            && region.difference(&part)?.area() <= super::loop_paint::TOUCH_AREA
+        {
+            return Err(GenError::Invalid(
+                "the picked stock contour lies wholly inside the part - nothing of the stock stands outside it; pick the contour of the stock that is left".into(),
+            ));
         }
         let Some((lo, hi)) = stock_aabb else {
             return Err(GenError::Invalid("a picked stock contour takes its height from the setup stock, and this setup has no stock".into()));
