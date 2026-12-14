@@ -6,7 +6,8 @@ use crate::machining2d::adaptive::air_zones_tests::{poly, rect};
 use crate::machining2d::adaptive::steer::link::{Leg, Link, LinkKind};
 use crate::machining2d::adaptive::steer::path::End;
 use crate::machining2d::adaptive::steer::plan::{Plan, Walk};
-use super::{Rule, SteerStop, SteeredOut, adaptive_op_steered, mapped, post, prepared};
+use super::{Rule, SteerStop, SteeredOut, adaptive_op_steered, mapped, mapped_on, post, prepared, ramp_in};
+use crate::machining2d::adaptive::steer::grid::Grid;
 use crate::machining2d::pass_start::{PassStart, StartSide};
 use crate::machining2d::pocket::{PocketParams, PocketStrategy};
 use crate::cl::{MoveRole, Toolpath};
@@ -103,7 +104,7 @@ fn hand() -> (Region, Region, Plan) {
     ];
     let plan = Plan {
         keep: Region::default(),
-        reach: Region::default(),
+        reach: stock.clone(),
         walks: vec![walk(w0), walk(w1), walk(w2)],
         links,
         notes: Vec::new(),
@@ -282,4 +283,91 @@ fn min_radius_is_stop_or_refusal() {
         }
         Err(e) => assert!(e.contains("adaptive (steered)"), "{e}"),
     }
+}
+
+// ---- the Over link's drop and ramp (d0), proved on the replayed grid ----
+
+/// A grid over a 20 x 20 square (cell 0.05), the tool 2 mm, lift 1 mm, the
+/// ramp's end at (10, 10): where does the ramp start?
+fn d0_on(cut: impl Fn(&mut Grid)) -> Result<Point2, String> {
+    let Ok(mut g) = Grid::new(&rect(0.0, 0.0, 20.0, 20.0), 0.05) else { return Err("grid".into()) };
+    cut(&mut g);
+    ramp_in(Some((&g, 2.0)), Point2::new(10.0, 10.0), &[Point2::new(1.0, 0.0)], 1.0)
+}
+
+#[test]
+fn ramp_keeps_three_lifts_when_clear() {
+    // Everything round the start is cut away: the full back-off stands.
+    let d0 = d0_on(|g| {
+        g.cut(Point2::new(5.0, 10.0), Point2::new(15.0, 10.0), 3.0);
+    });
+    assert!(matches!(d0, Ok(d) if (d.x - 13.0).abs() < 1e-9 && (d.y - 10.0).abs() < 1e-9), "{d0:?}");
+}
+
+#[test]
+fn ramp_backs_off_shorter_when_stock_stands_at_three_lifts() {
+    // Cleared to x = 11.2 only: 3 lifts (x = 13) stands in stock, 1.5 does not.
+    let d0 = d0_on(|g| {
+        g.cut(Point2::new(5.0, 10.0), Point2::new(11.2, 10.0), 3.0);
+    });
+    assert!(matches!(d0, Ok(d) if (d.x - 11.5).abs() < 1e-9 && (d.y - 10.0).abs() < 1e-9), "{d0:?}");
+}
+
+#[test]
+fn ramp_goes_straight_only_where_the_start_disc_is_cleared() {
+    // Only the start's own disc is cleared: the 0.05 mm stub is the one fit.
+    let d0 = d0_on(|g| {
+        g.cut(Point2::new(10.0, 10.0), Point2::new(10.0, 10.0), 2.2);
+    });
+    assert!(matches!(d0, Ok(d) if (d.x - 10.05).abs() < 1e-9), "{d0:?}");
+}
+
+#[test]
+fn ramp_refuses_by_name_in_stock() {
+    let d0 = d0_on(|_| {});
+    assert!(matches!(&d0, Err(e) if e.contains("feed link in stock")), "{d0:?}");
+}
+
+/// A plan whose over link lands where the grid still stands: `mapped_on`
+/// with the proof refuses by name; without it the same plan maps.
+#[test]
+fn over_link_in_stock_is_refused_with_the_proof() {
+    let (_, stock, plan) = hand();
+    let mut stood = plan;
+    // Stock stands round the start (36, -3); a hair-thin tool of 0.1 mm
+    // cuts almost none of it away on the walks before.
+    stood.reach = rect(30.0, -30.0, 60.0, 30.0);
+    // The grid samples cell centres: a 0.1 mm tool needs a cell well below it.
+    stood.cell = 0.05;
+    let open = stock;
+    let fine = mapped(&stood, &open, 1.0, Rule::Tail);
+    assert!(fine.is_ok(), "{:?}", fine.err());
+    let proved = mapped_on(&stood, &open, 1.0, Rule::Tail, Some(0.1));
+    assert!(matches!(&proved, Err(e) if e.contains("return onto item") && e.contains("feed link in stock")), "{:?}", proved.err());
+}
+
+#[test]
+fn over_link_in_air_keeps_three_lifts_with_the_proof() {
+    let (_, stock, plan) = hand();
+    let proved = mapped_on(&plan, &stock, 1.0, Rule::Tail, Some(R));
+    let plain = mapped(&plan, &stock, 1.0, Rule::Tail);
+    let (Ok((a, _, _)), Ok((b, _, _))) = (proved, plain) else { panic!("both map") };
+    let down = |j: &Vec<Option<crate::machining2d::adaptive::Return>>| j.iter().flatten().filter(|r| r.high).map(|r| r.down.clone()).collect::<Vec<_>>();
+    assert!(!down(&a.4).is_empty());
+    assert_eq!(down(&a.4), down(&b.4));
+}
+
+/// A link of two legs (a straight leg out, a polyline back) maps as one run;
+/// a leg that does not start where the last ends is refused by name.
+#[test]
+fn multi_leg_links_map_and_a_broken_one_is_refused() {
+    let (_, stock, mut plan) = hand();
+    let leg = |a: Point2, b: Point2| Leg { a, za: 0.0, b, zb: 0.0 };
+    let (a, m, b) = (Point2::new(36.0, 3.0), Point2::new(40.0, 0.0), Point2::new(36.0, -3.0));
+    plan.links[1].1.legs = vec![leg(a, m), leg(m, b)];
+    let ok = mapped_on(&plan, &stock, 1.0, Rule::Tail, Some(R));
+    assert!(ok.is_ok(), "{:?}", ok.err());
+    plan.links[1].1.legs = vec![leg(a, m), leg(Point2::new(41.0, 0.0), b)];
+    let bad = mapped(&plan, &stock, 1.0, Rule::Tail);
+    assert!(matches!(&bad, Err(e) if e.contains("does not start where")), "{:?}", bad.err());
 }

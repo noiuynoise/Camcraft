@@ -20,14 +20,14 @@ use super::path::{Pose, Start};
 pub(super) const CLEAR_Z: f64 = 15.0;
 /// The operation's gouge tolerance (mm) as the planner takes it: the
 /// verifier's value for the standard operation.
-pub(super) const GOUGE_TOL: f64 = 0.01;
+pub(in crate::machining2d) const GOUGE_TOL: f64 = 0.01;
 /// What the feed-link check adds to the footprint of a link (mm): its
 /// fit plus the arc tolerance.
-pub(super) const LINK_FIT: f64 = 0.0075;
+pub(in crate::machining2d) const LINK_FIT: f64 = 0.0075;
 /// How far inside the tool's radius (mm) a link's footprint is taken, as the
 /// feed-link check takes it: no stock may stand in the capsule of this
 /// radius about the link.
-pub(super) const SIDE_FILM: f64 = GOUGE_TOL + LINK_FIT;
+pub(in crate::machining2d) const SIDE_FILM: f64 = GOUGE_TOL + LINK_FIT;
 /// The side (mm) of the squares the start is looked for on.
 const SQUARE: f64 = 1.0;
 /// A square counts as stock where this share of its cells stand: thinner

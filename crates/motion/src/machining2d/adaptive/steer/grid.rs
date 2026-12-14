@@ -37,7 +37,7 @@ pub(super) fn cell_for(tol: f64, d: f64) -> f64 {
     tol.clamp(FINEST_PER_D * d, COARSEST_PER_D * d)
 }
 
-pub(super) struct Grid {
+pub(in crate::machining2d) struct Grid {
     x0: f64,
     y0: f64,
     pub h: f64,

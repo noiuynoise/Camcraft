@@ -13,7 +13,8 @@ use crate::entry::{Entry3D, dive_room};
 use crate::geo2d::{Point2, Region};
 use crate::machining3d::LevelSeam;
 
-use super::adaptive::steer::link::LinkKind;
+use super::adaptive::steer::grid::Grid;
+use super::adaptive::steer::link::{GOUGE_TOL, LINK_FIT, LinkKind};
 use super::adaptive::steer::plan::{Caps, Plan, plan};
 use super::adaptive::zones::Map;
 use super::adaptive::{Return, Travel, ZoneAsk, boundary_dist, first_crossing, lifts};
@@ -116,7 +117,7 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     }
     let map = Map::new(region, stock, ask).map_err(|e| refuse(format!("the legal centres: {e}")))?;
     let lift = pz.links.tune.lift();
-    let (mut planned, _, _) = mapped(steered, &map.legal, lift, Rule::Tail).map_err(refuse)?;
+    let (mut planned, _, _) = mapped_on(steered, &map.legal, lift, Rule::Tail, Some(r)).map_err(refuse)?;
     gates(pz, &planned.0, steered, ask.limit)?;
     // What the plan leaves, said as notes.
     let mut left = super::zone_left::left_uncut(region, stock, &map.legal, pz)?;
@@ -273,6 +274,13 @@ fn tail_segs(poly: &[Point2], h: f64) -> Vec<Seg> {
 /// link (walk 0 in a closed pocket, or a later restart), a walk with no
 /// link or two.
 pub(in crate::machining2d) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<Mapped, String> {
+    mapped_on(p, open, lift, rule, None)
+}
+
+/// [`mapped`]; with `proof: Some(r)` (the tool's radius) every high return's
+/// drop and ramp are proved clear on a replay of the plan's own grid (see
+/// [`ramp_in`]), else refused by name.
+pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule: Rule, proof: Option<f64>) -> Result<Mapped, String> {
     let mut items: Vec<Item> = Vec::new();
     for (wi, w) in p.walks.iter().enumerate() {
         if w.spans.is_empty() {
@@ -313,6 +321,17 @@ pub(in crate::machining2d) fn mapped(p: &Plan, open: &Region, lift: f64, rule: R
     let mut low: Vec<(Seg, usize)> = Vec::new();
     // The descending runs so far (XY), every link's.
     let mut ramps: Vec<Seg> = Vec::new();
+    // The plan's own grid replayed item by item: what stands when a link onto
+    // item `i` runs (the planner reads each link on the grid after the earlier
+    // walks are cut).
+    let mut grid = match proof {
+        Some(r) => {
+            let mut g = Grid::new(&p.reach, p.cell).map_err(|e| format!("the replay of the plan's grid: {e}"))?;
+            cut_item(&mut g, &items[0].pts, r);
+            Some((g, r))
+        }
+        None => None,
+    };
     let mut joins = vec![None];
     let mut vias = vec![Via::Air];
     for i in 1..n {
@@ -322,15 +341,22 @@ pub(in crate::machining2d) fn mapped(p: &Plan, open: &Region, lift: f64, rule: R
             None => {
                 let wi = items[i].origin.0;
                 let Some(l) = into[wi] else { return Err(format!("walk {wi} has no link")) };
-                let (la, lb) = match (l.legs.first(), l.legs.last()) {
-                    (Some(f), Some(t)) => (f.a, t.b),
-                    _ => return Err(format!("the link onto walk {wi} has no leg")),
-                };
+                let Some(first) = l.legs.first() else { return Err(format!("the link onto walk {wi} has no leg")) };
+                // Every leg's end is the next leg's start: the polyline is
+                // the first start, then each leg's end.
+                let mut poly = vec![first.a];
+                for (k, leg) in l.legs.iter().enumerate() {
+                    if dist(leg.a, poly[k]) > 1e-6 {
+                        return Err(format!("the link onto walk {wi}: leg {k} does not start where leg {} ends", k.saturating_sub(1)));
+                    }
+                    poly.push(leg.b);
+                }
+                let (la, lb) = (poly[0], poly[poly.len() - 1]);
                 if dist(la, a) > 1e-6 || dist(lb, b) > 1e-6 {
                     return Err(format!("the link onto walk {wi} runs ({:.3},{:.3})->({:.3},{:.3}), not from the last walk's end to the start", la.x, la.y, lb.x, lb.y));
                 }
                 let kind = if rule == Rule::OverLow && l.kind == LinkKind::Over { LinkKind::Floor } else { l.kind };
-                (vec![a, b], false, kind)
+                (poly, false, kind)
             }
         };
         if poly.first().is_some_and(|&f| dist(f, a) > 1e-6) || poly.last().is_some_and(|&t| dist(t, b) > 1e-6) {
@@ -355,13 +381,24 @@ pub(in crate::machining2d) fn mapped(p: &Plan, open: &Region, lift: f64, rule: R
             }
             (kind, _) => {
                 // `down` needs two points (`microlift::try_prof`): back off
-                // along the start's heading by 3 lifts.
+                // from the start along the last leg's heading, else the
+                // walk's, as far as the replayed grid proves it clear.
                 let Some(&c) = items[i].pts.get(1) else { return Err(format!("walk {i} has one point")) };
                 let len = dist(b, c);
                 if len <= 1e-9 {
                     return Err(format!("walk {i} has no heading"));
                 }
-                let d0 = Point2::new(b.x - 3.0 * lift * (c.x - b.x) / len, b.y - 3.0 * lift * (c.y - b.y) / len);
+                let mut dirs = Vec::new();
+                if !back {
+                    if let Some(&q) = poly.len().checked_sub(2).and_then(|k| poly.get(k)) {
+                        let m = dist(q, b);
+                        if m > 1e-9 {
+                            dirs.push(Point2::new((q.x - b.x) / m, (q.y - b.y) / m));
+                        }
+                    }
+                }
+                dirs.push(Point2::new((b.x - c.x) / len, (b.y - c.y) / len));
+                let d0 = ramp_in(grid.as_ref().map(|(g, r)| (g, *r)), b, &dirs, lift).map_err(|e| format!("the return onto item {i}: {e}"))?;
                 ramps.push((d0, b));
                 let via = match (kind, by_tail, back) {
                     (_, _, true) => Via::BackHigh,
@@ -374,6 +411,9 @@ pub(in crate::machining2d) fn mapped(p: &Plan, open: &Region, lift: f64, rule: R
         };
         joins.push(Some(ret));
         vias.push(via);
+        if let Some((g, r)) = grid.as_mut() {
+            cut_item(g, &items[i].pts, *r);
+        }
     }
     let origin: Vec<(usize, usize)> = items.iter().map(|it| it.origin).collect();
     let walks: Vec<Vec<Point2>> = items.into_iter().map(|it| it.pts).collect();
@@ -388,6 +428,52 @@ pub(in crate::machining2d) fn mapped(p: &Plan, open: &Region, lift: f64, rule: R
     let mut notes = p.notes.iter().map(|s| format!("adaptive (steered): {s}")).collect::<Vec<_>>();
     notes.push(format!("adaptive (steered): descends straight in the air at ({:.2}, {:.2}) whatever the entry setting", seed.x, seed.y));
     Ok(((walks, notes, PocketStrategy::Adaptive, Some(seat), joins), vias, origin))
+}
+
+/// Back-offs (in lifts) tried for a high return's ramp, longest first.
+const RAMP_BACKS: [f64; 4] = [3.0, 1.5, 0.75, 0.25];
+/// The ramp's length (mm) when only a straight descent at the start is left.
+const STRAIGHT: f64 = 0.05;
+
+/// Cut one item's path out of the replayed grid, at the tool's radius.
+fn cut_item(g: &mut Grid, pts: &[Point2], r: f64) {
+    if let Some(&p0) = pts.first() {
+        g.cut(p0, p0, r);
+    }
+    for w in pts.windows(2) {
+        g.cut(w[0], w[1], r);
+    }
+}
+
+/// Where a high return's ramp starts: `b` backed off along a unit direction
+/// of `dirs` (pointing from `b`), `3` lifts, else shorter, else a straight
+/// descent (`STRAIGHT` mm). With a replayed grid and the tool's radius the
+/// first back-off is taken whose rapid drop (a full disc at the ramp's top)
+/// and ramp (the capsule `microlift` posts it in, as the feed-link check
+/// takes it: `r - GOUGE_TOL - LINK_FIT`) stand in no stock; none: refused.
+/// Without a grid: the first direction, 3 lifts.
+fn ramp_in(grid: Option<(&Grid, f64)>, b: Point2, dirs: &[Point2], lift: f64) -> Result<Point2, String> {
+    let at = |d: Point2, f: f64| Point2::new(b.x + f * d.x, b.y + f * d.y);
+    let Some(&first) = dirs.first() else { return Err("no heading to ramp in along".into()) };
+    let Some((g, r)) = grid else { return Ok(at(first, 3.0 * lift)) };
+    let side = r - GOUGE_TOL - LINK_FIT;
+    let fits = |d0: Point2| g.clear(d0, d0, r) && g.clear(d0, b, side);
+    for &d in dirs {
+        for f in RAMP_BACKS {
+            let d0 = at(d, f * lift);
+            if fits(d0) {
+                return Ok(d0);
+            }
+        }
+    }
+    let d0 = at(first, STRAIGHT);
+    if fits(d0) {
+        return Ok(d0);
+    }
+    Err(format!(
+        "stock stands in the drop or the ramp onto ({:.2}, {:.2}) at every back-off, and in its straight descent: refused (feed link in stock)",
+        b.x, b.y
+    ))
 }
 
 pub(in crate::machining2d) fn dist(a: Point2, b: Point2) -> f64 {

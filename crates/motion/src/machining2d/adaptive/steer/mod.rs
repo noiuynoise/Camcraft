@@ -7,7 +7,7 @@
 
 mod fence;
 mod front;
-mod grid;
+pub(in crate::machining2d) mod grid;
 pub(in crate::machining2d) mod link;
 mod loops;
 mod overlap;
