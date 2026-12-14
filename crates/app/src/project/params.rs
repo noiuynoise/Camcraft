@@ -374,6 +374,15 @@ pub enum ParamsDto {
         pass_start: PassStartDto,
         #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
         picks: PathPicksDto,
+        /// The machined side of each picked loop; a pick with no row is
+        /// `inside`, and absent is every earlier file. A file with a row
+        /// says v98.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        loop_sides: Vec<LoopSideRowDto>,
+        /// The declared stock outlines (`["stock_outline"]`) that a loop set
+        /// to `outside` is cleared out to; absent is not chosen.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        stock_contour: Vec<StockContourDto>,
     },
     /// 2D Offset (M2.4 A): the same arm minus the engagement door -
     /// style-A rings are spaced by the stepover alone.

@@ -403,6 +403,7 @@ impl OpParams {
                 method,
                 troch,
                 corner_relief,
+                loops,
                 ..
             } => {
                 pos(*stepover)
@@ -417,6 +418,7 @@ impl OpParams {
                     && pos(*helix_radius)
                     && crate::load::load_in_door(*optimal_load)
                     && troch.is_sane()
+                    && loops.is_sane()
                     && corner_relief.validate().is_ok()
                     && !(*method == crate::machining2d::AdaptiveMethod::Trochoidal && !corner_relief.is_off())
             }

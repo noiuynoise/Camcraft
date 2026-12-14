@@ -218,6 +218,11 @@ pub enum Warning {
     /// than the tool (or has no open edge) and that no pass of the plan
     /// reaches it.
     AreaLeftUncut { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, width_mm: Option<f64>, tool_mm: f64, leave_mm: f64 },
+    /// A 2D Adaptive loop set to Outside is cleared out to the setup
+    /// stock's outline, and the user did not choose that stock contour; `at`
+    /// is the first cut. Advisory: the path is verified against that stock,
+    /// so the post is not held. The explicit choice takes it away.
+    SetupStockAssumed { at: usize },
 }
 
 impl Warning {
@@ -241,7 +246,8 @@ impl Warning {
                 | Warning::PlungeIntoStock { .. }
                 | Warning::StandInDive { .. }
                 | Warning::EngagementExceeded { .. }
-                | Warning::AreaLeftUncut { .. })
+                | Warning::AreaLeftUncut { .. }
+                | Warning::SetupStockAssumed { .. })
     }
 
     /// The envelope report's unjudged hidden half, as the warning that

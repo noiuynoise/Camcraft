@@ -236,6 +236,7 @@ fn adaptive2d(climb: bool) -> OpParams {
         corner_relief: Default::default(),
         pass_start: Default::default(),
         picks: Default::default(),
+        loops: Default::default(),
     }
 }
 

@@ -143,6 +143,11 @@ impl core::fmt::Display for Warning {
                  above the flutes, the shank or the holder goes into the cut; the findings after this one name the moves where \
                  it meets material - use a tool with a longer flute, or cut less deep (this finding alone does not hold the post)"
             ),
+            Warning::SetupStockAssumed { at } => write!(
+                f,
+                "a loop is set to Outside and no stock contour is chosen: the setup stock outline is assumed, from move {at} - \
+                 set Stock contour to \"Setup stock outline\" if that is the stock on the machine (the post is not held)"
+            ),
             Warning::PlungeTooDeep { at, mm, limit_mm } => write!(
                 f,
                 "feed plunge at move {at} reaches {mm:.3} mm below the floor that no level above cut, deeper than one \

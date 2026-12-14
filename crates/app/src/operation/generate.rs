@@ -88,6 +88,13 @@ pub fn cleanup_engagement_warning(path: &Toolpath) -> Option<Warning> {
     Some(Warning::EngagementExceeded { at, measured_deg, limit_deg })
 }
 
+/// A 2D Adaptive loop set to Outside with no stock contour chosen: the
+/// setup stock's outline was assumed, and the operation says it.
+fn stock_assumed(path: &Toolpath) -> Warning {
+    let at = path.moves.iter().position(|m| m.kind != crate::cl::MoveKind::Rapid).unwrap_or(0);
+    Warning::SetupStockAssumed { at }
+}
+
 /// [`run_job`]'s body: every arm, unchanged.
 fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     let GenJob {
@@ -137,6 +144,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         rotary_axis,
         part_solid,
         around_part,
+        outside_loops,
+        setup_stock_assumed,
         open_band,
         mut keep_parts,
         mut neighbour_parts,
@@ -4531,7 +4540,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     let path = super::turning_holder_steel::noted(path, &params, lathe_body.is_some(), &unread_steel);
     // #1655, #2438: a band or corner of the stock around the part that the
     // tool cannot reach gets no pass - the op names it.
-    let cleared_around = around_part || (matches!(src, SrcRef::Stock) && !keep_parts.is_empty());
+    let cleared_around = around_part || outside_loops || (matches!(src, SrcRef::Stock) && !keep_parts.is_empty());
     let around_stock;
     let narrow_stock = if !cleared_around {
         None
@@ -5059,6 +5068,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // #3849: trochoidal clean-up passes that still exceed the
             // engagement limit - advisory (verified path, load risk).
             warns.extend(cleanup_engagement_warning(&path));
+            warns.extend(setup_stock_assumed.then(|| stock_assumed(&path)));
             // #3748: a selected entry that is not the recommended Arc on a
             // start-side pass - one advisory warning, the entry kept.
             let advice = entry_not_recommended(&path);

@@ -122,6 +122,7 @@ fn adaptive_with(method: AdaptiveMethod, top: f64, troch: AdaptiveTrochParams) -
         corner_relief: Default::default(),
         pass_start: Default::default(),
         picks: Default::default(),
+        loops: Default::default(),
     }
 }
 

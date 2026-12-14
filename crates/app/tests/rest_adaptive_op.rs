@@ -129,6 +129,7 @@ fn adaptive_with(
         pass_start: Default::default(),
         tilt,
         picks: Default::default(),
+        loops: Default::default(),
     }
 }
 

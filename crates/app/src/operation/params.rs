@@ -275,7 +275,7 @@ impl OpParams {
                 troch,
                 rest,
                 tilt,
-                pass_start, picks: _
+                pass_start, picks: _, loops
             } => {
                 w(h, *stepover);
                 w(h, *stock_to_leave);
@@ -329,6 +329,7 @@ impl OpParams {
                 write_rest(rest, h, false);
                 write_corner_relief(corner_relief, h);
                 digest::write_pass_start(*pass_start, h);
+                digest_loops::write_loops(loops, h);
             }
             OpParams::Offset2D { .. }
             | OpParams::Slot { .. }
@@ -380,6 +381,7 @@ impl OpParams {
 }
 
 mod digest;
+mod digest_loops;
 mod mill2d;
 mod mill3d;
 mod multiaxis;

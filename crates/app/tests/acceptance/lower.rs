@@ -6,12 +6,13 @@
 //! Provenance: our own test support; no vendor material consulted.
 
 use super::fixture::{Fixture, Loop, MachiningSide};
+use super::geom::{P2, edges, pt_seg};
 use camcraft_app::commands::{AddTool, CreateSetup, History, ImportModel, SetStock};
-use camcraft_app::geometry::{Point3, feature::LoopKind};
+use camcraft_app::geometry::{Point3, feature::{LoopKind, chain_points, chains}};
 use camcraft_app::machining2d::AdaptiveMethod;
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::model;
-use camcraft_app::operation::{AreaControls, FeatureSel, GeoSel, Height, OpParams, SrcRef};
+use camcraft_app::operation::{AreaControls, FeatureSel, GeoSel, Height, LoopSide, OpParams, SrcRef};
 use camcraft_app::schema::Location;
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
@@ -23,7 +24,6 @@ pub const OP: &str = "ACC";
 
 /// Why a fixture cannot be an operation yet. Each one is a feature of the
 /// plan that a later phase builds; `lower` then maps it.
-pub const NO_LOOP_SIDE: &str = "a machining side per picked loop is not supported yet (A1/A2)";
 pub const NO_CONTOUR: &str = "a selected stock contour is not supported yet (P5, DA)";
 pub const NO_LEAD_OUT: &str = "an arc lead-out is not supported yet (P2, A7)";
 pub const NO_MIN_RADIUS: &str = "a minimum cutting radius is not supported yet (F18, A8)";
@@ -75,6 +75,23 @@ pub fn pick(face: FeatureSel) -> Vec<GeoSel> {
     vec![GeoSel { entity: PART.into(), feature: face }]
 }
 
+/// Every edge run of the part on the loop `l` at height `z`, as a click on
+/// the whole loop picks them: a closed chain, or the runs between corners.
+fn rim(world: &World, l: &[P2], z: f64) -> Vec<GeoSel> {
+    let e = model::find_by_name(world, PART).expect("the part");
+    let f = model::features_of(world, &e).expect("features");
+    let on = |p: &[f64; 3]| (p[2] - z).abs() < 1e-6 && edges(l).any(|(a, b)| pt_seg((p[0], p[1]), a, b) < 1e-6);
+    let mut out: Vec<GeoSel> = Vec::new();
+    for c in chains(&f).iter().filter(|c| chain_points(&f, c).iter().all(on)) {
+        let g = GeoSel { entity: PART.into(), feature: FeatureSel::Chain(c.id) };
+        if !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    assert!(!out.is_empty(), "a rim at Z {z}");
+    out
+}
+
 /// The operation's numbers: everything but the area, the same for a pin
 /// and for a probe.
 pub fn params(f: &Fixture) -> OpParams {
@@ -106,15 +123,13 @@ pub fn params(f: &Fixture) -> OpParams {
         corner_relief: Default::default(),
         pass_start: Default::default(),
         picks: Default::default(),
+        loops: Default::default(),
     }
 }
 
 /// `f` as an operation of `world` ([`world_of`]), or the feature it needs
 /// that the product does not have.
 pub fn lower(world: &World, f: &Fixture) -> Result<Lowered, &'static str> {
-    if f.picks.iter().any(|k| k.side == MachiningSide::Outside) {
-        return Err(NO_LOOP_SIDE);
-    }
     if f.contour.is_some() {
         return Err(NO_CONTOUR);
     }
@@ -127,9 +142,23 @@ pub fn lower(world: &World, f: &Fixture) -> Result<Lowered, &'static str> {
     if f.asks.lead_out.is_some() {
         return Err(NO_LEAD_OUT);
     }
-    // Today a picked face is cleared inside its own border: what the side
-    // Inside says.
-    let [one] = f.picks[..] else { return Err(NO_LOOP_SIDE) };
-    let Loop::Shelf = one.at else { return Err(NO_LOOP_SIDE) };
-    Ok(Lowered { src: SrcRef::Selection(pick(flat_face(world, f.bottom))), params: params(f), area: AreaControls::default() })
+    let (mut items, mut params) = (Vec::new(), params(f));
+    let OpParams::Adaptive2D { loops, .. } = &mut params else { unreachable!("a 2D Adaptive") };
+    for k in &f.picks {
+        // The shelf is its floor face; an outline is its edges on the top.
+        let picked = match k.at {
+            Loop::Shelf => pick(flat_face(world, f.bottom)),
+            Loop::Outline => rim(world, &f.part.wall, f.top),
+            Loop::Hole => rim(world, f.part.hole.as_deref().expect("a hole"), f.top),
+        };
+        let side = match k.side {
+            MachiningSide::Inside => LoopSide::Inside,
+            MachiningSide::Outside => LoopSide::Outside,
+        };
+        for p in picked {
+            loops.set_side(&p, side);
+            items.push(p);
+        }
+    }
+    Ok(Lowered { src: SrcRef::Selection(items), params, area: AreaControls::default() })
 }

@@ -92,6 +92,7 @@ fn adaptive(rest: Option<RestParams>) -> OpParams {
         corner_relief: Default::default(),
         pass_start: Default::default(),
         picks: Default::default(),
+        loops: Default::default(),
     }
 }
 

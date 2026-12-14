@@ -867,6 +867,7 @@ fn seed_adaptive2d(c: &Carried) -> OpParams {
         tilt: c.tilt,
         pass_start: crate::machining2d::PassStart::Auto,
         picks: crate::path_picks::PathPicks::default(),
+        loops: Default::default(),
     }
 }
 

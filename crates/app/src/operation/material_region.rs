@@ -114,6 +114,13 @@ fn region_turn_core(
         let (r, turn) = controlled(plan.region().ok()?)?;
         return Some((r, turn, None));
     }
+    if let Some(sided) = super::loop_region::of_op(world, op) {
+        if frame.is_some() {
+            return None;
+        }
+        let (r, turn) = controlled(Some(sided.ok()?.region))?;
+        return Some((r, turn, None));
+    }
     if super::area_sketch::is_sketch_area(world, &op.src, &op.params) {
         if frame.is_some() {
             return None;

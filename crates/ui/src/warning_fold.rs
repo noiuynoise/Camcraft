@@ -77,6 +77,8 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             // #6102: a piece a zone plan left uncut - advisory; each piece
             // is its own line (never folded: each names its own piece).
             Warning::AreaLeftUncut { .. } => (234, false),
+            // The setup stock assumed for an Outside loop - advisory.
+            Warning::SetupStockAssumed { .. } => (236, false),
             // A lathe holder's rub (#369) splits part from stock too.
             Warning::HolderHit { part, .. } => (212 + *part as u8, false),
         }
@@ -115,6 +117,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::PlungeIntoStock { at }
             | Warning::StandInDive { at, .. }
             | Warning::EngagementExceeded { at, .. }
+            | Warning::SetupStockAssumed { at }
             | Warning::AreaLeftUncut { at, .. } => *at,
         }
     }

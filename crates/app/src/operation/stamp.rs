@@ -357,6 +357,10 @@ fn stamp_full(
             None => {}
         }
     }
+    // An Outside loop of a 2D Adaptive is cleared round every part of the
+    // setup, so each of them is a moved input. Nothing is written for an
+    // operation without one.
+    super::loop_region::stamp_parts(world, setup, src, params, &mut h)?;
     match src {
         SrcRef::Stock => {
             h.write_u8(b'S');

@@ -78,6 +78,11 @@ fn mark_z(state: &State) -> Option<f64> {
     if let Some(p) = &state.boundary_view.preview {
         return Some(p.z);
     }
+    draft_z(state)
+}
+
+/// The region plane of the open operation's draft.
+pub(crate) fn draft_z(state: &State) -> Option<f64> {
     let src = camcraft_app::model::find_by_name(&state.world, &state.op_ui.name)
         .and_then(|e| camcraft_app::model::operation_of(&state.world, &e))
         .map(|o| (o.setup, o.src))?;
@@ -85,6 +90,29 @@ fn mark_z(state: &State) -> Option<f64> {
     operation::display_heights(|| {
         operation::region_z(&state.world, src.0.as_deref(), Some(&src.1), &state.op_ui.params)
     })
+}
+
+/// The stroke from `a` to `b` in the style of `like`, where both ends are
+/// in front of the camera.
+fn push_mark(out: &mut Vec<Mark>, mvp: &[[f32; 4]; 4], a: [f64; 3], b: [f64; 3], like: Mark) {
+    if let (Some(a), Some(b)) = (project_uv(mvp, a), project_uv(mvp, b))
+        && a != b
+    {
+        out.push(Mark { a, b, ..like });
+    }
+}
+
+/// A side arrow `l` mm long from `at` along the unit direction `dir`.
+pub(crate) fn push_arrow(out: &mut Vec<Mark>, mvp: &[[f32; 4]; 4], at: Point2, dir: Point2, z: f64, l: f64, rgb: [f32; 3]) {
+    let like = Mark { a: [0.0; 2], b: [0.0; 2], rgb, width: 2.0, kind: MarkKind::Side };
+    let tip = [at.x + dir.x * l, at.y + dir.y * l];
+    push_mark(out, mvp, [at.x, at.y, z], [tip[0], tip[1], z], like);
+    for turn in [2.6_f64, -2.6] {
+        let (c, si) = (turn.cos(), turn.sin());
+        let h = [dir.x * c - dir.y * si, dir.x * si + dir.y * c];
+        let back = [tip[0] + h[0] * l * 0.35, tip[1] + h[1] * l * 0.35];
+        push_mark(out, mvp, [tip[0], tip[1], z], [back[0], back[1], z], like);
+    }
 }
 
 /// Every mark of the group this frame (empty when not [`active`]).
@@ -96,13 +124,7 @@ pub fn boundary_marks(state: &State, aspect: f64) -> Vec<Mark> {
     }
     let mvp = state.cam.mvp(aspect);
     let z = mark_z(state);
-    let push = |out: &mut Vec<Mark>, a: [f64; 3], b: [f64; 3], rgb, width, kind| {
-        if let (Some(a), Some(b)) = (project_uv(&mvp, a), project_uv(&mvp, b))
-            && a != b
-        {
-            out.push(Mark { a, b, rgb, width, kind });
-        }
-    };
+    let push = |out: &mut Vec<Mark>, a, b, rgb, width, kind| push_mark(out, &mvp, a, b, Mark { a: [0.0; 2], b: [0.0; 2], rgb, width, kind });
     for e in boundary_draft::entries(state) {
         let rgb = role_rgb(state, e.role);
         let target = state.boundary_pick == Some(boundary_draft::target_of(e.at));
@@ -136,15 +158,7 @@ pub fn boundary_marks(state: &State, aspect: f64) -> Vec<Mark> {
             && let Some(region) = state.boundary_view.preview.as_ref().and_then(|p| p.region.as_ref())
         {
             for (m, dir) in side_arrows(chain, region) {
-                let l = (len * 0.06).clamp(1.5, 12.0);
-                let tip = [m.x + dir.x * l, m.y + dir.y * l];
-                push(&mut out, [m.x, m.y, z], [tip[0], tip[1], z], rgb, 2.0, MarkKind::Side);
-                for turn in [2.6_f64, -2.6] {
-                    let (c, si) = (turn.cos(), turn.sin());
-                    let h = [dir.x * c - dir.y * si, dir.x * si + dir.y * c];
-                    let back = [tip[0] + h[0] * l * 0.35, tip[1] + h[1] * l * 0.35];
-                    push(&mut out, [tip[0], tip[1], z], [back[0], back[1], z], rgb, 2.0, MarkKind::Side);
-                }
+                push_arrow(&mut out, &mvp, m, dir, z, (len * 0.06).clamp(1.5, 12.0), rgb);
             }
         }
     }
