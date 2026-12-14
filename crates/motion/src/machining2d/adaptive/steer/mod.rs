@@ -15,6 +15,8 @@ mod path;
 mod plan;
 
 #[cfg(test)]
+mod fine_tests;
+#[cfg(test)]
 mod front_tests;
 #[cfg(test)]
 mod gate3_tests;
