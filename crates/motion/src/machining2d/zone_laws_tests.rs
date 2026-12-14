@@ -194,6 +194,7 @@ fn trace_films() {
                 let w = judged(&path, &region, &f.stock);
                 let v1: Vec<usize> = w.iter().filter_map(|w| if let Warning::FeedLinkInStock { at, .. } = w { Some(*at) } else { None }).collect();
                 println!("PLAN {}: {t1:.1} s, V1 {}", f.id, v1.len());
+                if std::env::var("PLANONLY").is_ok() { return; }
                 let fs = films(&path, &f.stock);
                 let mut out = format!("FILM {}: plan {t1:.1} s, moves {}, V1 {} ({} on level 1), blocks {}, link moves {}; bins <= {bins:?}", f.id, path.moves.len(), v1.len(), fs.iter().filter(|x| v1.contains(&x.0)).count(), w.iter().filter(|w| w.blocks_post()).count(), fs.len());
                 for ph in ["climb", "cross", "ramp", "floor"] {

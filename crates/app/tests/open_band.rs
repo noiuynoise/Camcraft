@@ -263,18 +263,57 @@ fn an_adaptive_band_at_auto_keeps_the_auto_plan_and_says_so() {
     assert!(!path.notes.iter().any(|n| n.contains(camcraft_app::machining2d::AUTO_FROM_AIR)), "{:?}", path.notes);
 }
 
-/// #6102: Outside on the band, extended past the stock, asks the zone
-/// plan from the air, whose floor links find no route pass after pass.
-/// It ran for hours; its router's budget now refuses it by name and the
-/// named fallback stands.
+/// The distance from `(x, y)` to the nearer wall of the slot.
+fn off_walls(x: f64, y: f64) -> f64 {
+    (x.abs() - 20.0).max(W - x.abs()).max(0.0).hypot((y.abs() - 20.0).max(0.0))
+}
+
+/// #6102: Outside on the band, extended past the stock, asks the zone plan
+/// from the air. Its links land (the route budget that refused it is pinned
+/// on a router that lands none, `air_zones_tests`), so what is proved is the
+/// cut: the tool off both walls by its radius wherever it is below their top,
+/// nothing under the floor, the whole floor cut from end to end, and no
+/// verdict that blocks, a link through standing stock named first.
 #[test]
-fn an_adaptive_band_at_outside_ends_with_the_route_budget_named() {
+fn an_adaptive_band_at_outside_is_cut_from_the_air_wall_to_wall_and_end_to_end() {
     let world = slot_world();
     let mut p = kind(OpType::Adaptive2D, 20.0, 10.0);
     if let OpParams::Adaptive2D { pass_start, .. } = &mut p {
         *pass_start = camcraft_app::machining2d::PassStart::Outside;
     }
     let area = AreaControls { extension: 7.0, ..Default::default() };
-    let (path, _) = run(&world, &op(walls(&world), p, area)).expect("generates");
-    assert!(path.notes.iter().any(|n| n.contains("found no route through the cleared floor")), "{:?}", path.notes);
+    let (path, warns) = operation::generate(&world, &op(walls(&world), p, area), "").expect("generates");
+    assert!(path.notes.iter().any(|n| n.contains("the zone plan enters from the air")), "{:?}", path.notes);
+    assert!(!warns.iter().any(|w| matches!(w, Warning::FeedLinkInStock { .. })), "{warns:?}");
+    assert!(!warns.iter().any(|w| matches!(w, Warning::Gouge { .. }) || w.blocks_post()), "{warns:?}");
+    let mut floor = Vec::new();
+    for (i, m) in path.moves.iter().enumerate() {
+        assert!(m.from.z.min(m.to.z) >= 10.0 - 1e-6, "move {i} goes under the floor: {m:?}");
+        let on_floor = m.from.z.max(m.to.z) <= 10.0 + 1e-6 && m.kind != MoveKind::Rapid;
+        for (a, b) in m.chords(1e-3) {
+            let n = ((b.x - a.x).hypot(b.y - a.y) / 0.05).ceil().max(1.0) as usize;
+            for k in 0..=n {
+                let t = k as f64 / n as f64;
+                let (x, y) = (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+                if m.from.z.min(m.to.z) < 20.0 - 1e-6 {
+                    assert!(off_walls(x, y) >= R - EPS, "move {i} stands {:.4} mm off a wall at ({x:.3}, {y:.3})", off_walls(x, y));
+                }
+            }
+            if on_floor {
+                floor.push((a, b));
+            }
+        }
+    }
+    let cut = |x: f64, y: f64| {
+        floor.iter().any(|(a, b)| {
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let l2 = dx * dx + dy * dy;
+            let t = if l2 > 0.0 { (((x - a.x) * dx + (y - a.y) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+            (x - a.x - t * dx).hypot(y - a.y - t * dy) <= R + 0.02
+        })
+    };
+    for (ix, iy) in (0..=32).flat_map(|i| (0..=80).map(move |j| (i, j))) {
+        let (x, y) = (-W + 0.5 * f64::from(ix), -20.0 + 0.5 * f64::from(iy));
+        assert!(cut(x, y), "the floor at ({x}, {y}) is left uncut");
+    }
 }

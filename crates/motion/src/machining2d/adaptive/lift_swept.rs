@@ -29,8 +29,10 @@ use super::swept_proof::Proof;
 pub(super) const FIT: f64 = 0.0125;
 
 /// The same of a chord the arc fit posts as the line it is (`fit_arcs`): the
-/// verifier reads it exactly, so only the fit's tolerance is kept (mm).
-const LINE_FIT: f64 = 0.25 * ARC_FIT_TOL;
+/// verifier reads it exactly. The fit's tolerance (a quarter of
+/// `ARC_FIT_TOL`), for a line that is fitted after all in a longer walk, and
+/// as much again, so that a link proved here is strictly inside V1 (mm).
+const LINE_FIT: f64 = 0.5 * ARC_FIT_TOL;
 
 /// The landing disc proved is the cutter's less this (mm): the gouge
 /// tolerance every disc reading of the mill laws grants the rim

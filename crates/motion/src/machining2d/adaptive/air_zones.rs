@@ -101,6 +101,7 @@ impl FloorRouter<Stock> for Links<'_> {
         {
             self.calls += 1;
             if self.refuse.contains(&(self.calls - 1)) {
+                self.misses.set(self.misses.get().saturating_add(1));
                 return None;
             }
         }

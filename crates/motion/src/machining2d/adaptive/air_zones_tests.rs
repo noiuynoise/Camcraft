@@ -213,6 +213,17 @@ fn a_run_no_link_reaches_leaves_its_material_for_the_passes_after_it() {
     assert!(z.worst.0 <= a.limit && z.rest <= HSM_REST_MAX, "load {:.3}, rest {:.4}", z.worst.0, z.rest);
 }
 
+/// A router that lands no link at all, and no return over the plane, spends
+/// its budget: the plan is refused in its words, never left to search on.
+#[test]
+fn a_plan_whose_links_all_miss_is_refused_by_the_route_budget() {
+    let Some((_, area, stock)) = fixtures().into_iter().find(|f| f.0.starts_with('A')) else { panic!("no A") };
+    match super::air_zones::air_zones_with(&area, &stock, &ask(), 0..usize::MAX) {
+        Err(e) => assert!(e.contains("found no route through the cleared floor") && e.contains("(0 landed)"), "{e}"),
+        Ok(z) => panic!("planned with no link: {:?}", z.notes),
+    }
+}
+
 /// At the default load the 12 wide neck stalls: a pass into its concave
 /// front reads over the load at the depth floor, the spots held close its
 /// 2 mm band of centres, and the bay behind it is refused by name.
