@@ -57,6 +57,7 @@ mod lift_coarse;
 mod lift_link;
 mod lift_split;
 mod lift_swept;
+mod swept_proof;
 mod link;
 mod loops;
 // Issue #5: the trochoidal fallback (`pocket_hsm`: spiral -> trochoid ->

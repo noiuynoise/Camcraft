@@ -21,6 +21,10 @@ use super::{BITE_LOAD, GRID_PER_D};
 /// A routed return's extra clearance off the walls, in grid cells.
 const ROUTE_MARGIN_CELLS: f64 = 2.0;
 
+/// How near the first stock a cell centre may stand and the cell still hold
+/// some of it, in grid cells: half of each cell's diagonal, and a spare.
+const NEAR_STOCK: f64 = 2.0;
+
 /// The routed returns a level's plan may search for in vain (#6102). Each
 /// is an A* search on a fresh clearance map (cells D / 120): a plan whose
 /// links find no route pass after pass (a band cut from its open ends
@@ -68,6 +72,9 @@ pub(super) struct Links<'a> {
     legs: Vec<Vec<Leg>>,
     swept: Swept,
     stock: &'a Region,
+    /// The cells at most a cell off the stock and the walls at the start:
+    /// the others are air whatever is cut.
+    solid: Vec<bool>,
     bite: f64,
     orbit: (Point2, f64),
     /// The walks posted: the crossing law's.
@@ -98,6 +105,10 @@ impl FloorRouter<Stock> for Links<'_> {
         let law = LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, stock: Some(self.stock), r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit };
         let p = Piece { pts: pass.to_vec(), lead: lead.to_vec(), tail: Vec::new(), fine: None };
         let wide = std::cell::OnceCell::new();
+        // The same cells less each one not proved cut whole: a film between
+        // two rows of cell centres stands unseen on the first map, so its
+        // route runs through it and the exact proof of its legs refuses it.
+        let (proved, plain, cell) = (std::cell::OnceCell::new(), std::cell::OnceCell::new(), s.ras.h);
         // The routed return's cells keep a margin of grid cells off the
         // walls (the cells are read off a stock with the walls widened),
         // so they are legal centres exactly; its legs are proved on the
@@ -107,12 +118,23 @@ impl FloorRouter<Stock> for Links<'_> {
         }
         let find = |tail: &[Point2], p: &Piece| {
             law.find(from, tail, p, None).or_else(|| {
-                let map = wide.get_or_init(|| {
+                let wide = wide.get_or_init(|| {
                     let mut w = s.ras.clone();
                     w.close(&self.band);
+                    w
+                });
+                let map = proved.get_or_init(|| {
+                    let mut w = wide.clone();
+                    let hint = std::cell::Cell::new(0);
+                    w.shut(|i, c| {
+                        let mut at = hint.get();
+                        let cut = !self.solid.get(i).copied().unwrap_or(true) || self.swept.cell_cut(c, cell, &mut at);
+                        hint.set(at);
+                        !cut
+                    });
                     free_map(&w)
                 });
-                let routed = law.find(from, tail, p, Some(map));
+                let routed = law.find(from, tail, p, Some(map)).or_else(|| law.find(from, tail, p, Some(plain.get_or_init(|| free_map(wide)))));
                 if routed.is_none() {
                     self.misses.set(self.misses.get().saturating_add(1));
                 }
@@ -236,7 +258,7 @@ pub(super) fn air_zones_with(area: &Region, stock: &Region, ask: &Ask, #[cfg(tes
     let ras0 = ras.clone();
     let mut st = Stock { ras, r, rim, step };
     let band = map.keep.offset(ask.leave + ROUTE_MARGIN_CELLS * ras0.h).map_err(|e| e.to_string())?;
-    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), stock, bite, orbit: (Point2::default(), 0.0), kept: Kept::default(), misses: std::cell::Cell::new(0), landed: 0, #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
+    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), stock, solid: free_map(&ras0).iter().map(|&d| d < NEAR_STOCK * NEAR_STOCK).collect(), bite, orbit: (Point2::default(), 0.0), kept: Kept::default(), misses: std::cell::Cell::new(0), landed: 0, #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
     let plan = zones::plan(&map, ask, &mut st, &mut links).map_err(|e| e.to_string())?;
     let travel = travel(&ras0, &plan.walks, &plan.joins, (r, rim, step, bite));
     // The gates' own reading: the walks on a fresh stock.

@@ -7,7 +7,7 @@
 //! already cut: proved square by square (a quadtree over the disc; the
 //! distance to a segment set is 1-Lipschitz, so a square whose center
 //! is within the bound less its half-diagonal is covered whole), and
-//! refused where the proof does not close at [`MIN_SIDE`] - never
+//! refused where the proof does not close at `swept_proof::MIN_SIDE` - never
 //! sampled. Point-to-segment distance and the uniform grid broad phase
 //! are textbook computational geometry (O'Rourke, "Computational
 //! Geometry in C"; de Berg et al., "Computational Geometry", quadtrees).
@@ -19,6 +19,7 @@ use crate::geo2d::{Point2, Region};
 use crate::verify::LINK_SIDE_FILM;
 
 use super::lift_split::seg_dist;
+use super::swept_proof::Proof;
 
 /// What the cut the verifier reads may stand off its planned chord
 /// (mm): the adaptive arc fit (`arcs::ARC_FIT_TOL / 4`, 2.5 um) and the
@@ -31,21 +32,11 @@ pub(super) const FIT: f64 = 0.0125;
 /// (`verify::rapids`, the footprint of radius `r - gouge_tol`).
 pub(super) const EDGE: f64 = 0.01;
 
-/// The smallest square the proof divides to (mm, its side; half-diagonal
-/// 0.7 um): what is not proved by then is refused. `FIT` is past `EDGE`,
-/// so a landing ON an earlier cut's own path is not proved by that cut
-/// alone - the stock about it must have been swept by its neighbours
-/// too, as it is anywhere but along a wall.
-const MIN_SIDE: f64 = 0.001;
-
-/// Most squares one proof may open; past it the landing is refused.
-const MAX_SQUARES: usize = 4_000_000;
-
 /// The segments cut so far by a cutter of radius `r`.
 #[derive(Clone, Debug)]
 pub(super) struct Swept {
-    r: f64,
-    segs: Vec<(Point2, Point2)>,
+    pub(super) r: f64,
+    pub(super) segs: Vec<(Point2, Point2)>,
     /// Segment indices by the `r`-sized buckets their boxes meet.
     grid: HashMap<(i64, i64), Vec<u32>>,
 }
@@ -91,7 +82,7 @@ impl Swept {
 
     /// Is a cut segment within `lim` (at most `r`) of `q`? `hint`: the last
     /// segment that was, tried first.
-    fn near(&self, q: Point2, lim: f64, hint: &mut usize) -> bool {
+    pub(super) fn near(&self, q: Point2, lim: f64, hint: &mut usize) -> bool {
         let hit = |i: usize| self.segs.get(i).is_some_and(|s| seg_dist(q, s.0, s.1) <= lim);
         if hit(*hint) {
             return true;
@@ -121,6 +112,13 @@ impl Swept {
         self.proved(a, b, self.r - LINK_SIDE_FILM, Some(stock))
     }
 
+    /// Is the whole square cell of side `h` about `c` cut already? Read off
+    /// its centre, so `false` says only that it is not proved.
+    pub(super) fn cell_cut(&self, c: Point2, h: f64, hint: &mut usize) -> bool {
+        let lim = self.r - FIT - h * std::f64::consts::FRAC_1_SQRT_2;
+        lim > 0.0 && self.near(c, lim, hint)
+    }
+
     /// Is each point of the capsule of radius `rad` about `a -> b` within
     /// `r - FIT` of a cut segment, or off `stock` (`None`: all is stock)?
     fn proved(&self, a: Point2, b: Point2, rad: f64, stock: Option<&Region>) -> bool {
@@ -128,55 +126,18 @@ impl Swept {
         if !(a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite() && rad.is_finite() && rad >= 0.0 && lim > 0.0) {
             return false;
         }
-        // Squares of side `2 rad` along the axis, each split where it must.
-        let half = rad.max(0.5 * MIN_SIDE);
-        let len = (b.x - a.x).hypot(b.y - a.y);
-        let n = (len / half).ceil().max(1.0);
-        if n > MAX_SQUARES as f64 {
-            return false;
-        }
-        let at = |t: f64| Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-        let mut open: Vec<(Point2, f64)> = if len <= 0.0 { vec![(a, half)] } else { (0..=n as usize).map(|k| (at(k as f64 / n), 1.5 * half)).collect() };
-        let mut spent = 0usize;
-        let mut hint = 0usize;
-        while let Some((p, half)) = open.pop() {
-            spent += 1;
-            if spent > MAX_SQUARES {
-                return false;
-            }
-            let diag = half * std::f64::consts::SQRT_2;
-            // Wholly off the capsule: nothing of it to prove.
-            let off = seg_dist(p, a, b);
-            if off - diag > rad || (lim > diag && self.near(p, lim - diag, &mut hint)) {
-                continue;
-            }
-            let air = stock.map(|s| (!s.contains(p), edge_dist(s, p)));
-            if air.is_some_and(|(out, d)| out && d >= diag) {
-                continue;
-            }
-            // Its centre is a witness: in the capsule, in stock, not cut.
-            let witness = off <= rad && air.is_none_or(|(out, _)| !out) && !self.near(p, lim, &mut hint);
-            if witness || 2.0 * half <= MIN_SIDE {
-                return false;
-            }
-            let q = 0.5 * half;
-            for (sx, sy) in [(-q, -q), (q, -q), (-q, q), (q, q)] {
-                open.push((Point2::new(p.x + sx, p.y + sy), q));
-            }
-        }
-        true
+        Proof::new(self, (a, b, rad), lim, stock).holds()
     }
-}
 
-/// The distance from `p` to the boundary of `g`.
-fn edge_dist(g: &Region, p: Point2) -> f64 {
-    g.loops()
-        .iter()
-        .flat_map(|l| {
-            let q = l.points();
-            (0..q.len()).map(move |i| (q[i], q[(i + 1) % q.len()]))
-        })
-        .fold(f64::INFINITY, |d, (a, b)| d.min(seg_dist(p, a, b)))
+    /// The segments in the buckets within `reach` of `q`, each once.
+    pub(super) fn about(&self, q: Point2, reach: f64) -> Vec<u32> {
+        let (x0, x1) = (self.bucket(q.x - reach), self.bucket(q.x + reach));
+        let (y0, y1) = (self.bucket(q.y - reach), self.bucket(q.y + reach));
+        let mut v: Vec<u32> = (x0..=x1).flat_map(|x| (y0..=y1).map(move |y| (x, y))).filter_map(|k| self.grid.get(&k)).flatten().copied().collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
 }
 
 #[cfg(test)]

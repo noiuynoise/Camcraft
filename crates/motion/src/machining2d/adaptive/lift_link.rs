@@ -135,9 +135,9 @@ impl LinkLaw<'_> {
     }
 
     /// The clearance a routed return's cells keep: with the exact proof the
-    /// whole disc's, so the route does not hug stock its legs must clear.
+    /// proved disc's, so the route does not hug stock its legs must clear.
     fn route_rad(&self) -> f64 {
-        if self.stock.is_some() { self.r } else { self.r - GRAZE }
+        self.r - if self.stock.is_some() { crate::verify::LINK_SIDE_FILM } else { GRAZE }
     }
 
     /// May a descent down the chord plunge onto `t`? Its whole rim reads
@@ -193,9 +193,13 @@ impl LinkLaw<'_> {
                     continue;
                 }
                 // The route (when asked) is the same at every lift.
+                let from = up.last().copied().unwrap_or(a);
+                // Every leg's capsule holds its end discs.
+                if !self.exact(from, from) || !self.exact(down[0], down[0]) {
+                    continue;
+                }
                 let via = match routed {
                     Some(clear) => {
-                        let from = up.last().copied().unwrap_or(a);
                         match route(self.ras, clear, from, down[0], (self.route_rad(), self.orbit, ORBIT_GAP), &|u, v| self.leg_ok(u, v)) {
                             Some(via) => via,
                             None => continue,
