@@ -123,3 +123,13 @@ Build box: the build server, env ~/git/Camcraft2/.build/env (own Rust 1.100.1, C
 **DM (user, 2026-12-14, new planner concept, UNDER REVIEW, nothing built yet), verbatim:** "new planner concept: the stock is laid out on a grid (decided by cut tolerance parameter). There are 2 components to this algorithm: the link planner and the path planner. The path planner takes the stock and cutter at a point in time and finds the direction the cutter should move in to cut with a stepover up to the cut maximum. the stepover is measured as the overlap on the endmill perpendicular to the direction of cut. The endmill them moves one step and the planner repeats. The planner also must respect keep zones, but may move out into air zones. When the planner eventually runs out of cut, it falls back to the link planner to decide where the next cut should start and the linking strategy (linear XY moves only for the first prototype. If the path is obstructed make it a safe Z move) The link planner finds corner and sliver features where the cut should start, and if it cannot find those external features it should fall back into a helix or plunge depending on the operation parameters"
 
 **DM approved (user, 2026-12-14):** "yes, build the prototype with the minimum radius included" + "build in this repo on a branch". Branch adaptive-2d/steer in ~/git/Camcraft (worktree .claude/worktrees/steer), base dcd79dd90. All other branches stay stopped. Prototype is for viewing only, not for cutting.
+
+## Steer prototype, 2026-12-14 (lead of machine adaptive-2)
+- USER: "This looks good.. implement the rest of the plan to build this toolpath into the application" = approval of README "Next steps" 4 (wire steer into the operation), given after the viewer of ACC-2, S, T, Q against the old planner.
+- UNCONFIRMED (asked four times, no answer; recommended option taken, the user may overrule):
+  - U-conv: conventional laps allowed where a climb lap has no straight floor link (T 35 %, ACC-2 3 %). Climb-only stays a parameter.
+  - U-plunge: a straight plunge start is refused by name, also with a centre-cutting tool.
+  - U-helix-load: the helix descent is exempt from the radial load limit, named in the notes; the first pass starts tangent on the cleared disc.
+  - U-helix-r: default helix radius 3 mm when a minimum radius is set.
+- Lead ruling: the loop way-back may finish the cut's film over its first 1 mm, never over the load limit (Q: 3.4 mm total, max 0.018 D).
+- Lead ruling: sub-cell slivers. A conservative second grid layer is used: any stock touching a cell counts, and a cell is cleared only when fully covered. Load reading errs high only.
