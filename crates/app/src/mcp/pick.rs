@@ -8,11 +8,12 @@
 //! Provenance: our own tool surface over this repo's pick commands.
 
 use super::edit::find_op;
+use super::pick_sides::{loop_side_of, sided_view};
 use super::tools::req_str;
 use crate::commands::SetOperationGeometry;
 use crate::geometry::sketch_chains::ChainId;
 use crate::model;
-use crate::operation::{self, ChainOverride, ChainSide, FeatureSel, GeoSel, LoopSide, LoopSideRow, OpParams, SrcRef};
+use crate::operation::{self, ChainOverride, ChainSide, FeatureSel, GeoSel, LoopSideRow, OpParams, SrcRef};
 use crate::script::Env;
 
 use flecs_ecs::prelude::{Entity, World};
@@ -120,17 +121,6 @@ fn parse_chain_side(v: &Value) -> Result<Option<ChainSide>, String> {
     }
 }
 
-/// The machined side of a 2D Adaptive pick: the stock side of an open chain
-/// and a direction are 2D Contour words.
-fn loop_side_of((side, reverse): (Option<ChainSide>, bool)) -> Result<LoopSide, String> {
-    match side {
-        _ if reverse => Err("\"reverse\" applies to 2D Contour only: a 2D Adaptive loop has a side, not a direction".into()),
-        None | Some(ChainSide::Inside) => Ok(LoopSide::Inside),
-        Some(ChainSide::Outside) => Ok(LoopSide::Outside),
-        Some(s) => Err(format!("a 2D Adaptive loop is machined \"inside\" or \"outside\", not \"{}\"", s.word())),
-    }
-}
-
 struct ContourPick {
     sel: GeoSel,
     override_spec: Option<(Option<ChainSide>, bool)>,
@@ -206,16 +196,6 @@ pub(super) fn picks_view(w: &World, items: &[GeoSel]) -> Vec<Value> {
         .collect();
     // #3915: SolidCraft names on face and patch picks of a `.sc` model.
     super::source_names::annotate_picks(w, items, rows)
-}
-
-/// The machined side of each pick, on the rows of a 2D Adaptive.
-fn sided_view(params: &OpParams, items: &[GeoSel], mut rows: Vec<Value>) -> Vec<Value> {
-    if let OpParams::Adaptive2D { loops, .. } = params {
-        for (row, pick) in rows.iter_mut().zip(items) {
-            row["side"] = json!(loops.side_of(pick).word());
-        }
-    }
-    rows
 }
 
 /// The feature-kind door: refusals the generation walks make by name,
