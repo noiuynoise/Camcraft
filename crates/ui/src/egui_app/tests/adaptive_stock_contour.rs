@@ -47,6 +47,11 @@ fn take(h: &mut Harness<'static, ShellUi>, pick: GeoSel, mods: Mods) {
     h.run_steps(3);
 }
 
+fn take_chain(h: &mut Harness<'static, ShellUi>, layer: &str) {
+    let pick = chain(h, layer);
+    take(h, pick, Mods::default());
+}
+
 fn buttons(h: &Harness<'static, ShellUi>, label: &str) -> usize {
     h.query_all_by(|n| n.role() == Role::Button && n.label().as_deref() == Some(label)).count()
 }
@@ -88,7 +93,7 @@ fn a_pick_is_one_undo_step_and_the_list_takes_remove() {
 fn an_open_chain_has_a_stock_side_that_flips() {
     let _g = snapshot_guard();
     let mut h = armed();
-    take(&mut h, chain(&h, "line"), Mods::default());
+    take_chain(&mut h, "line");
     assert_eq!(buttons(&h, "Stock on the left"), 1);
     click_first(&mut h, "Stock on the left");
     assert!(matches!(&saved(&h).1.stock_contour[..], [StockContour::Picked { side: StockSide::Right, .. }]));
@@ -106,7 +111,7 @@ fn a_point_is_refused_and_the_setup_stock_is_chosen_again_by_name() {
     take(&mut h, point, Mods::default());
     assert!(saved(&h).1.stock_contour.is_empty());
     assert!(h.state().state.status.contains("a point bounds nothing"), "{}", h.state().state.status);
-    take(&mut h, chain(&h, "stock"), Mods::default());
+    take_chain(&mut h, "stock");
     h.get_by(|n| n.role() == Role::ComboBox && n.value().as_deref() == Some(STOCK_CONTOUR_NAMES[2])).click();
     h.run_steps(3);
     h.get_by_label(STOCK_CONTOUR_NAMES[1]).click();
@@ -121,7 +126,7 @@ fn the_picked_contour_stands_in_the_viewport_in_its_own_colour() {
     let mut h = armed();
     let marks = |h: &Harness<'static, ShellUi>| crate::loop_side_viz::loop_side_marks(&h.state().state, 1.0);
     let before = marks(&h);
-    take(&mut h, chain(&h, "stock"), Mods::default());
+    take_chain(&mut h, "stock");
     let after = marks(&h);
     let palette = crate::egui_app::colorvision::palette_of(&h.state().state.world);
     assert_ne!(palette.bound_open, palette.bound_include);
@@ -140,11 +145,11 @@ fn render_stock_contour_evidence() {
     let _g = snapshot_guard();
     let mut h = armed();
     h.render().expect("render").save(out.join("1_armed.png")).expect("save image");
-    take(&mut h, chain(&h, "stock"), Mods::default());
+    take_chain(&mut h, "stock");
     h.run_steps(4);
     h.render().expect("render").save(out.join("2_closed_contour.png")).expect("save image");
-    take(&mut h, chain(&h, "stock"), Mods::default());
-    take(&mut h, chain(&h, "line"), Mods::default());
+    take_chain(&mut h, "stock");
+    take_chain(&mut h, "line");
     h.run_steps(4);
     h.render().expect("render").save(out.join("3_open_chain.png")).expect("save image");
 }
