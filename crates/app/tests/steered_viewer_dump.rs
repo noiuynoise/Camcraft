@@ -115,8 +115,8 @@ fn shapes(r: Option<f64>) -> Vec<Shape> {
     // Q: a slab larger than the stock with a through channel (14 wide) that
     // runs past both stock ends; the channel (the hole, Inside) is machined.
     let mut qf = acc2();
-    qf.part.wall = rect(-70.0, -30.0, 70.0, 30.0);
-    qf.part.hole = Some(rect(-64.0, -7.0, 64.0, 7.0));
+    qf.part.wall = rect(-90.0, -30.0, 90.0, 30.0);
+    qf.part.hole = Some(rect(-80.0, -7.0, 80.0, 7.0)); // ends 20 mm past the stock, so a start clears it
     qf.picks = vec![acceptance::fixture::LoopPick { at: acceptance::fixture::Loop::Hole, side: acceptance::fixture::MachiningSide::Inside }];
     qf.helix_radius = 1.0;
     qf.stock = ((-60.0, -25.0), (60.0, 25.0));
