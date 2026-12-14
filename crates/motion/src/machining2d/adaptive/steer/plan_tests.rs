@@ -111,7 +111,8 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
 /// Plan ACC-2, S, T and Q at no minimum radius and at 2 mm and write each
 /// as `{"cases": [case], "tool_r": 5}` to `$STEER_DUMP_DIR/link-r0/<id>.json`
 /// and `link-r2/`. `STEER_ONLY` (ids, comma separated) and `STEER_SECS` (the
-/// plan time cap) narrow it; `STEER_POCKET` adds the closed pocket.
+/// plan time cap) narrow it; `STEER_POCKET` adds the closed pocket;
+/// `STEER_HELIX` (mm) sets the helix radius.
 #[test]
 #[ignore = "writes the steered plans as the viewer's JSON"]
 fn dump_steered_plans() {
@@ -119,6 +120,7 @@ fn dump_steered_plans() {
     let only = std::env::var("STEER_ONLY").unwrap_or_default();
     let secs = std::env::var("STEER_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(Caps::default().secs);
     let caps = Caps { secs, ..Caps::default() };
+    let helix: Option<f64> = std::env::var("STEER_HELIX").ok().and_then(|v| v.parse().ok());
     let mut jobs = Vec::new();
     for (id, name, area, stock) in shapes() {
         if !only.is_empty() && !only.split(',').any(|o| o == id) {
@@ -135,7 +137,7 @@ fn dump_steered_plans() {
                 let dir = &dir;
                 s.spawn(move || {
                     let t0 = std::time::Instant::now();
-                    let res = plan(area, stock, &ask(*rho), LOAD, true, caps);
+                    let res = plan(area, stock, &Ask { helix_r: helix.unwrap_or(ask(*rho).helix_r), ..ask(*rho) }, LOAD, true, caps);
                     let secs = t0.elapsed().as_secs_f64();
                     let c = case(id, name, area, stock, &res, secs);
                     let table = c["notes"].as_array().and_then(|a| a.last()).and_then(|v| v.as_str()).unwrap_or("").to_string();

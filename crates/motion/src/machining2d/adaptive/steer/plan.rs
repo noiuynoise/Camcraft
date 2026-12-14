@@ -272,6 +272,13 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
     let [sliver, corner, front, near] = features;
     notes.push(format!("starts: {sliver} at slivers against the wall, {corner} at corners, {front} at the beginning of other fronts, {near} beside the stock near the tool (no front gave one); {entries} by a helix or plunge"));
     let kind = |k: LinkKind| links.iter().filter(|(_, l)| l.kind == k).count();
+    let overs = |part: bool, stock: bool| links.iter().filter(|(_, l)| l.kind == LinkKind::Over && l.by_part == part && l.by_stock == stock).count();
+    if kind(LinkKind::Over) > 0 {
+        notes.push(format!(
+            "links over the plane: {} as the straight leaves the legal centres (the part is in the way), {} as stock stands in it, {} both",
+            overs(true, false), overs(false, true), overs(true, true)
+        ));
+    }
     notes.push(format!(
         "{} links: {} straight at the floor, {} over the clearance plane, {} by helix, {} by plunge",
         links.len(), kind(LinkKind::Floor), kind(LinkKind::Over), kind(LinkKind::Helix), kind(LinkKind::Plunge)

@@ -67,6 +67,10 @@ pub(super) enum LinkKind {
 pub(super) struct Link {
     pub kind: LinkKind,
     pub legs: Vec<Leg>,
+    /// What kept an over link off the floor: the straight leaves the
+    /// legal centres (the part is in the way), and stock stands in it.
+    pub by_part: bool,
+    pub by_stock: bool,
 }
 
 /// The link from `a` to `b` (both at the floor) for a cutter of radius `r`
@@ -74,19 +78,23 @@ pub(super) struct Link {
 pub(super) fn link(grid: &Grid, hard: &Fence, r: f64, a: Point2, b: Point2) -> Link {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let len = dx.hypot(dy);
-    let low = len <= 1e-9 || {
+    let (by_part, by_stock) = if len <= 1e-9 {
+        (false, false)
+    } else {
         let u = Point2::new(dx / len, dy / len);
         // A cell less than the radius: the cells the passes' capsules left
         // standing at their very edge are not met by a disc that only
         // grazes them.
-        hard.ray(a, u, len, 0.05) && grid.clear(a, b, r - grid.h)
+        (!hard.ray(a, u, len, 0.05), !grid.clear(a, b, r - grid.h))
     };
-    if low {
-        Link { kind: LinkKind::Floor, legs: vec![Leg { a, za: 0.0, b, zb: 0.0 }] }
+    if !by_part && !by_stock {
+        Link { kind: LinkKind::Floor, legs: vec![Leg { a, za: 0.0, b, zb: 0.0 }], by_part, by_stock }
     } else {
         Link {
             kind: LinkKind::Over,
             legs: vec![Leg { a, za: 0.0, b: a, zb: CLEAR_Z }, Leg { a, za: CLEAR_Z, b, zb: CLEAR_Z }, Leg { a: b, za: CLEAR_Z, b, zb: 0.0 }],
+            by_part,
+            by_stock,
         }
     }
 }
@@ -399,7 +407,7 @@ pub(super) fn entry(grid: &Grid, hard: &Fence, r: f64, turn: f64, climb: bool, e
     if rh == 0.0 {
         let mut legs = over(c);
         legs.push(Leg { a: c, za: CLEAR_Z, b: c, zb: 0.0 });
-        return Ok((Link { kind: LinkKind::Plunge, legs }, (c, r), Start { pose: Pose { p: c, u: Point2::new(1.0, 0.0) }, straight: 0.0 }));
+        return Ok((Link { kind: LinkKind::Plunge, legs, by_part: false, by_stock: false }, (c, r), Start { pose: Pose { p: c, u: Point2::new(1.0, 0.0) }, straight: 0.0 }));
     }
     // Counter-clockwise for climb: the stock outside the helix is then on
     // the right of the pass that leaves it at angle 0.
@@ -418,5 +426,5 @@ pub(super) fn entry(grid: &Grid, hard: &Fence, r: f64, turn: f64, climb: bool, e
     }
     let (p, _) = at(n);
     let start = Start { pose: Pose { p, u: Point2::new(0.0, s) }, straight: 0.0 };
-    Ok((Link { kind: LinkKind::Helix, legs }, (c, r + rh), start))
+    Ok((Link { kind: LinkKind::Helix, legs, by_part: false, by_stock: false }, (c, r + rh), start))
 }
