@@ -206,8 +206,11 @@ pub(super) fn ways(from: Point2, to: Point2, u: Point2, rho: f64) -> Vec<Vec<Poi
     out.into_iter().map(|(_, w)| w).collect()
 }
 
+/// A plan: the walks and three more parts of it, or the refusal.
+pub(super) type Plan<A, B, C> = Result<(Vec<Vec<Point2>>, A, B, C), String>;
+
 /// The trochoid's walks where they hold the minimum cutting radius of `p`.
-pub(super) fn held<A, B, C>(plan: Result<(Vec<Vec<Point2>>, A, B, C), String>, p: &PocketParams) -> Result<(Vec<Vec<Point2>>, A, B, C), String> {
+pub(super) fn held<A, B, C>(plan: Plan<A, B, C>, p: &PocketParams) -> Plan<A, B, C> {
     let plan = plan?;
     match p.links.tune.min_radius.and_then(|rho| too_tight(&plan.0, rho)) {
         Some(why) => Err(why),

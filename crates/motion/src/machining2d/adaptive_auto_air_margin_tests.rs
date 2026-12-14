@@ -354,7 +354,7 @@ fn a_band_with_stock_to_leave_keeps_the_leave_on_the_part() {
         };
         let (d, at) = clearance(&t, &part, params().top_z);
         println!("{w}: {d:.4} off the part");
-        assert!(air && d >= 5.5 - OFFSET_CHORD && d <= 5.52, "{w}: air {air}, move {at} stands {d:.6} mm off the part, {:?}", t.notes);
+        assert!(air && (5.5 - OFFSET_CHORD..=5.52).contains(&d), "{w}: air {air}, move {at} stands {d:.6} mm off the part, {:?}", t.notes);
     }
     for w in [0.3, 0.5] {
         match plan(w) {

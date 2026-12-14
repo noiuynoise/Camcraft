@@ -39,6 +39,7 @@ pub struct Map {
     /// `legal` with the disc at each of its boundary points, where a
     /// minimum cutting radius opened it: an arc of a smaller radius on that
     /// boundary fits (decision DG).
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by adaptive-2d/arc-leads (the arc leads fit a disc to it); pinned by opening_tests until then"))]
     pub round: Option<Opening>,
     /// The remove a legal disc reaches.
     pub reach: Region,

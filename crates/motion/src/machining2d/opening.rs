@@ -24,10 +24,12 @@ use super::min_turn::{fine, opened};
 
 /// A touching disc, and every arc inside it, keeps within this (mm) of the
 /// area: three offsets and one cut, each within [`fine`].
+#[cfg_attr(not(test), allow(dead_code, reason = "read by adaptive-2d/arc-leads (the arc leads fit a disc to the opened centres); pinned by opening_tests until then"))]
 pub(crate) const OPENING_TOL: f64 = 1e-3;
 
 /// The area opened; see the module.
 #[derive(Clone, Debug)]
+#[cfg_attr(not(test), allow(dead_code, reason = "read by adaptive-2d/arc-leads (the arc leads fit a disc to the opened centres); pinned by opening_tests until then"))]
 pub(crate) struct Opening {
     /// The opened centres.
     pub area: Region,
@@ -38,6 +40,7 @@ pub(crate) struct Opening {
 
 /// The disc that touches the boundary at a point.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code, reason = "read by adaptive-2d/arc-leads (the arc leads fit a disc to the opened centres); pinned by opening_tests until then"))]
 pub(crate) struct Touch {
     pub centre: Point2,
     /// The unit normal of the boundary there, into the area: a lead of
@@ -54,6 +57,7 @@ impl Opening {
 
     /// The disc of [`Self::radius`] inside the area that touches its
     /// boundary at `p`; `None` where `p` is no boundary point.
+    #[cfg_attr(not(test), allow(dead_code, reason = "read by adaptive-2d/arc-leads (the arc leads fit a disc to the opened centres); pinned by opening_tests until then"))]
     pub(crate) fn touch(&self, p: Point2) -> Option<Touch> {
         let centre = nearest_on_boundary(&self.core, p);
         let (dx, dy) = (centre.x - p.x, centre.y - p.y);

@@ -22,10 +22,13 @@ const FILM: f64 = 0.02;
 /// an arc's chords.
 const LEFT_TOL: f64 = 0.1;
 
+/// The walks of the rings, and the notes of the corners they leave.
+pub(super) type Rings = (Vec<Vec<Point2>>, Vec<String>);
+
 /// The rings of `center` that stand in for the Offset rings of `p` where a
 /// minimum cutting radius is asked, with the notes of the corners they
 /// leave; `None` where none is.
-pub(super) fn instead(center: &Region, p: &PocketParams, outer_first: bool) -> Result<Option<(Vec<Vec<Point2>>, Vec<String>)>, GenError> {
+pub(super) fn instead(center: &Region, p: &PocketParams, outer_first: bool) -> Result<Option<Rings>, GenError> {
     let Some(rho) = p.links.tune.min_radius else { return Ok(None) };
     let step = crate::load::load_step(p.tool_diameter, p.optimal_load);
     let passes = rings(center, (step, p.climb), rho, 0.5 * p.tool_diameter, outer_first)?;

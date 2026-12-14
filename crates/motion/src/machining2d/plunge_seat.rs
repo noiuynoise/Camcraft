@@ -55,6 +55,7 @@ fn seat(b: &PathBuilder, e: Point2, z: f64, mat_top: f64, tool_r: f64) -> Option
 /// that is not centre-cutting by its [`seat`] and a cut onto `e`, where that
 /// cut is inside the certified area and crosses no pass of the level.
 /// Returns the cut, for the level's crossing law.
+#[allow(clippy::too_many_arguments, reason = "the level's path, its target, its planes, its motion and its plan: one call site, each a distinct thing")]
 pub(super) fn down(b: &mut PathBuilder, e: Point2, z: f64, plane: f64, mat_top: f64, m: &Motion, cert: Option<&Cert<'_>>, passes: &[Vec<Point2>]) -> Option<Vec<Point2>> {
     let via = cert
         .filter(|_| !m.links.approach.center_cutting)

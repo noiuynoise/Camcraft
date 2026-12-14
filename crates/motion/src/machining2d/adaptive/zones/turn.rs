@@ -12,7 +12,7 @@ use crate::geo2d::{Point2, Region};
 
 use super::clear::{SEG, Shop, Stretch};
 use super::path::{Ring, densify, dist, length, nearest_on};
-use super::{FloorRouter, LoadOracle, ZoneError, entry, refuse};
+use super::{FloorRouter, LoadOracle, ZoneError, entry};
 
 /// The blend's lengths tried (in tool radii), shortest first; the last
 /// try is a whole turn. The steeper the blend, the higher it loads the
