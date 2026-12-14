@@ -14,3 +14,18 @@ drill or a bore had opened was blocked: 8 to 10 mm of stock that is not there.
 **Dropped:** standing V2 down for Thread operations: it would hide a plunge beside the hole.
 
 **Cost to change later:** low. One function in each crate and one call.
+
+## #base-red-seat - A tool without centre teeth comes down beside the film, not into it
+
+**Decided:** between two passes of one level (`ladder_links::pass_link`), a tool that is not centre-cutting whose
+disc is not proved clear over the next pass's start goes down on the nearest earlier cut of that depth where the
+whole disc is proved clear, and feeds onto the start at the cutting depth (`plunge_seat`). Centre-cutting tools
+are untouched.
+
+**Why:** the wall pass of a pocket starts 0.014 mm outside the corner of the rows before it. The plunge law reads
+only the core of the disc (half the radius), so the tool went down with its rim in a film 0.014 mm wide and 4 mm
+deep. V2 reads the whole disc and blocked it. The film is real, so the path changes, not the law.
+
+**Dropped:** reading only the core in V2, or a wider side tolerance there: both loosen the law.
+
+**Cost to change later:** low. One module, one call.
