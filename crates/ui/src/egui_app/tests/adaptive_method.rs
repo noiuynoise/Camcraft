@@ -104,3 +104,25 @@ fn trochoidal_method_shows_its_passes_and_feeds_fields_and_spiral_and_offset_hid
     off.run();
     assert_eq!(off.query_all_by_label("Return feed").count(), 0, "Offset2D hides Return feed");
 }
+
+/// 2D Adaptive plan A9: the link feed shows under both methods, the
+/// microlift height under Spiral (the Trochoidal loops have their Return).
+#[test]
+fn the_link_feed_shows_for_both_methods_and_the_microlift_height_for_spiral() {
+    let feeds = super::super::op_tabs::SECTIONS.iter().position(|s| *s == "Feeds").unwrap_or(0);
+    let mut harness = passes_of(OpType::Adaptive2D);
+    assert_eq!(harness.query_all_by_label("Microlift height").count(), 1, "Spiral shows Microlift height");
+    for trochoidal in [false, true] {
+        if let OpParams::Adaptive2D { method, .. } = &mut harness.state_mut().state.op_ui.params {
+            *method = if trochoidal { AdaptiveMethod::Trochoidal } else { AdaptiveMethod::Spiral };
+        }
+        harness.state_mut().state.op_tab = feeds;
+        harness.run();
+        assert_eq!(harness.query_all_by_label("Link feed").count(), 1, "trochoidal {trochoidal}");
+    }
+    let mut off = passes_of(OpType::Offset2D);
+    assert_eq!(off.query_all_by_label("Microlift height").count(), 0, "Offset2D hides Microlift height");
+    off.state_mut().state.op_tab = feeds;
+    off.run();
+    assert_eq!(off.query_all_by_label("Link feed").count(), 0, "Offset2D hides Link feed");
+}

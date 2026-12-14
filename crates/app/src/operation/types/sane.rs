@@ -158,7 +158,7 @@ impl OpParams {
             OpParams::CenterPunch(p) => p.refusal(),
             OpParams::Pocket { corner_relief, .. }
             | OpParams::Offset2D { corner_relief, .. } => corner_relief.validate().err().map(|e| e.to_string()),
-            OpParams::Adaptive2D { method, troch, corner_relief, pass_start, .. } => troch.refusal().or_else(|| {
+            OpParams::Adaptive2D { method, troch, tune, corner_relief, pass_start, .. } => troch.refusal().or_else(|| tune.refusal()).or_else(|| {
                 if let Some(why) = crate::machining2d::trochoidal_pass_start_refusal(*method, *pass_start) {
                     Some(why)
                 } else if *method == crate::machining2d::AdaptiveMethod::Trochoidal && !corner_relief.is_off() {
@@ -402,6 +402,7 @@ impl OpParams {
                 optimal_load,
                 method,
                 troch,
+                tune,
                 corner_relief,
                 ..
             } => {
@@ -417,6 +418,7 @@ impl OpParams {
                     && pos(*helix_radius)
                     && crate::load::load_in_door(*optimal_load)
                     && troch.is_sane()
+                    && tune.refusal().is_none()
                     && corner_relief.validate().is_ok()
                     && !(*method == crate::machining2d::AdaptiveMethod::Trochoidal && !corner_relief.is_off())
             }
@@ -1595,6 +1597,10 @@ impl OpParams {
     /// resolved; the motion layer holds the same law as a backstop.
     #[must_use]
     pub fn microlift_refusal(&self, clearance: f64, top: f64) -> Option<String> {
+        // 2D Adaptive plan A9 (F33): the Spiral's own microlift height.
+        if let OpParams::Adaptive2D { method: crate::machining2d::AdaptiveMethod::Spiral, tune, .. } = self {
+            return tune.lift_refusal(clearance - top).map(|why| format!("2D Adaptive: {why}"));
+        }
         let (who, height) = match self {
             OpParams::TrochoidalSlot { ret: crate::machining2d::TrochoidReturn::Microlift { height }, .. } => {
                 ("the trochoidal slot's", *height)

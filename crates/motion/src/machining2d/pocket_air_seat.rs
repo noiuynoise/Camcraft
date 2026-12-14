@@ -102,6 +102,7 @@ fn zone_ask(p: &PocketParams, limit: f64, helix_r: f64, loops: Option<ZoneLoops>
         gap: AIR_ENTRY_GAP,
         climb: p.climb,
         loops,
+        tune: p.links.tune,
     }
 }
 

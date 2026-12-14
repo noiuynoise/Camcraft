@@ -351,6 +351,14 @@ pub enum ParamsDto {
         /// #1588: loop width (mm); absent uses all medial room.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         loop_width: Option<f64>,
+        /// The lift (mm) of a link over the cleared floor, Spiral method
+        /// only; absent is 0.3 mm, every earlier file - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        microlift_height: Option<f64>,
+        /// The feed (mm/min) of the links between passes: rise, route and
+        /// landing; absent is the cutting `feed` - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link_feed: Option<f64>,
         /// #1733 arc turns: absent (written only when ON) is the sharp
         /// walk every earlier file held - no version step.
         #[serde(default, skip_serializing_if = "is_false")]

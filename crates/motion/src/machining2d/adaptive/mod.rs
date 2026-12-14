@@ -162,6 +162,8 @@ pub(crate) struct AdaptiveSpec {
     pub helix_r: f64,
     /// Lead / link arc radius (mm): the smoothing radius.
     pub smooth: f64,
+    /// The operation's settings over every planner.
+    pub tune: crate::adaptive_tune::AdaptiveTune,
 }
 
 /// The plan: cutter-center walks (each starts where the previous one
@@ -300,7 +302,7 @@ fn plan_within(reach: &Region, center: &Region, s: &AdaptiveSpec, work: budget::
     let mut out = std::mem::take(&mut p.plan);
     match lifted {
         Some(l) => {
-            out.notes.push(lift::note(&l));
+            out.notes.push(lift::note(&l, s.tune.lift()));
             out.rest = l.ras.standing() as f64 * l.ras.h * l.ras.h;
             p.worst = l.worst;
             (out.passes, out.joins) = (l.passes, l.joins);

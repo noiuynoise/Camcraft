@@ -5,7 +5,7 @@
 //! where it bites: its revolutions are split at their air stretches
 //! (read on the planner's own stock, `raster`; `lift_split`), the biting
 //! pieces kept exactly as planned, and each piece is reached from the
-//! last by a lifted return - up off the floor by [`MICROLIFT`], straight
+//! last by a lifted return - up off the floor by `AdaptiveTune::lift`, straight
 //! across stock already cleared, down onto the piece's air lead - the
 //! return loop of trochoidal and adaptive milling taken above the floor
 //! instead of along the walls (Otkur & Lazoglu 2007, "Trochoidal
@@ -45,7 +45,8 @@ use super::{GenError, Planner, Worst};
 
 /// Return lift above the crossed floor (mm): clear of its grid crumbs
 /// and the cut's cusp, far under any stepdown.
-pub(crate) const MICROLIFT: f64 = 0.3;
+#[cfg(test)]
+pub(crate) const MICROLIFT: f64 = crate::adaptive_tune::DEFAULT_FLOOR_LIFT;
 
 /// The nearest ready pieces a straight return is tried to, in order.
 const TRIES: usize = 16;
@@ -84,6 +85,8 @@ pub(super) struct LiftSpec {
     /// The entry's helix (center, radius; 0 for a plunge): every level's
     /// descent sweeps its circle, so no return may cross it.
     pub orbit: (Point2, f64),
+    /// The least lift of a return over the floor (mm).
+    pub lift: f64,
 }
 
 /// The lifted plan: the pieces in cutting order, how each is reached - a
@@ -190,7 +193,7 @@ fn schedule(out: &mut Lifted, mut pieces: Vec<Piece>, center: &Region, s: &LiftS
                 let mut ready: Vec<usize> = (0..pieces.len()).filter(|&j| !done[j] && deps[j].iter().all(|&i| done[i])).collect();
                 ready.sort_by(|&a, &b| dist(at, pieces[a].pts[0]).total_cmp(&dist(at, pieces[b].pts[0])).then(a.cmp(&b)));
                 let Some(&first) = ready.first() else { break };
-                let law = LinkLaw { ras: &out.ras, center, links: &out.links, swept: &out.swept, r: s.r, rim: s.rim, step: s.step, bite: s.bite, orbit: s.orbit };
+                let law = LinkLaw { ras: &out.ras, center, links: &out.links, swept: &out.swept, r: s.r, rim: s.rim, step: s.step, bite: s.bite, orbit: s.orbit, lift: s.lift };
                 let mut pick = ready.iter().take(TRIES).find_map(|&j| law.find(at, &tail, &pieces[j], None).map(|r| (j, r)));
                 // Else the walk's own order: its next piece (always ready),
                 // ridden on to through the spiral's own air where it runs
@@ -291,7 +294,7 @@ impl Planner<'_> {
             return Ok(None);
         }
         let laps = (self.laps_from.saturating_sub(1), self.fin_from.saturating_sub(1));
-        let s = LiftSpec { r: self.s.r, rim: self.rim, step: self.step, bite: self.bite, bound: self.bound, laps, orbit: (self.s.seed, self.s.helix_r) };
+        let s = LiftSpec { r: self.s.r, rim: self.rim, step: self.step, bite: self.bite, bound: self.bound, laps, orbit: (self.s.seed, self.s.helix_r), lift: self.s.tune.lift() };
         let Some(l) = lift(&self.walk, ras0, self.center, &s)? else { return Ok(None) };
         if l.hops > HOP_CAP {
             // Over the hop budget: posted as lifted so the pocket's budget
@@ -362,9 +365,9 @@ pub(super) fn travel(ras0: &Raster, passes: &[Vec<Point2>], joins: &[Option<Retu
 }
 
 /// The plan's note: how many returns are lifted, over how much.
-pub(super) fn note(l: &Lifted) -> String {
+pub(super) fn note(l: &Lifted, lift: f64) -> String {
     format!(
-        "adaptive: {} microlift returns ({MICROLIFT:.1} mm or more over the cleared floor, {:.0} mm) replace {:.0} mm of wall riding in cut; {} over the retract plane, {} rides on at the floor, {} retract hops",
+        "adaptive: {} microlift returns ({lift:.1} mm or more over the cleared floor, {:.0} mm) replace {:.0} mm of wall riding in cut; {} over the retract plane, {} rides on at the floor, {} retract hops",
         l.joins.iter().filter(|j| j.is_some()).count(),
         l.lift,
         l.dropped,

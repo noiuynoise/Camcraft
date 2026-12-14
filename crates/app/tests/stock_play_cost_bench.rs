@@ -69,6 +69,7 @@ fn fig8_offset() -> (World, String) {
     let at = Location { pos: Point3::new(0.5 * (b.min.x + b.max.x), 0.5 * (b.min.y + b.max.y), 0.0), ..Default::default() };
     h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 100.0, dy: 140.0, dz: 22.0 }, at).expect("stock"));
     let adaptive = OpParams::Adaptive2D {
+        tune: Default::default(),
         stepover: 3.0,
         stock_to_leave: 0.0,
         clearance_z: Height::fixed(27.0),

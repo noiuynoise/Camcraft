@@ -272,6 +272,7 @@ pub(super) fn hsm_passes(center: &Region, p: &PocketParams, stock: Option<&Regio
         bore,
         helix_r,
         smooth: r * SMOOTH_PER_R,
+        tune: p.links.tune,
     };
     for (i, comp) in comps.iter().enumerate() {
         let reach = comp.offset(r)?;

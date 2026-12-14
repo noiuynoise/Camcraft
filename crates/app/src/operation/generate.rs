@@ -23,6 +23,9 @@ pub fn generate(
 mod run_job;
 pub use run_job::run_job;
 
+/// The Spiral's microlift height stored on a Trochoidal operation.
+const MICROLIFT_NOT_READ: &str = "microlift height is not read by the Trochoidal method - its Return sets the lift of its loops";
+
 /// #3035: the areas the Offset rings cut in place of the planned order -
 /// a warning, not only a note; advisory (the rings are verified). #3542:
 /// the cause comes from the notes, not from the op kind - a Pocket, an
@@ -1258,6 +1261,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             optimal_load,
             method,
             troch,
+            tune,
             blend_turns,
             blend_radius,
             rest,
@@ -1289,6 +1293,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 m_gen,
                 frame.as_ref(),
             )?;
+            // Plan A9: the operation's settings ride its planners' links. The
+            // Trochoidal method has its own Return; the Spiral's height is
+            // not read there, and that is said below.
+            let trochoidal_method = *method == machining2d::AdaptiveMethod::Trochoidal;
+            lk.tune = crate::links::AdaptiveTune { microlift: tune.microlift.filter(|_| !trochoidal_method), ..*tune };
             let mut pp = PocketParams {
                 links: lk,
                 tool_diameter: d,
@@ -1310,6 +1319,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 blend_radius: *blend_radius,
             };
             pp.validate()?;
+            if let Some(why) = lk.tune.refusal().or_else(|| lk.tune.lift_refusal(pp.clearance_z - pp.top_z)) {
+                return Err(GenError::Invalid(format!("2D Adaptive: {why}")));
+            }
             let (relieved_region, zones) = super::corner_relief::check_op_relief(
                 &region,
                 &super::corner_relief::JobReliefCtx {
@@ -1443,6 +1455,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 pp.links.approach.material_top = Some(m);
                 lk = pp.links;
                 (path, air) = adaptive(&pp)?;
+            }
+            // Plan A9 (F34): the links at the link feed, on the finished path.
+            lk.tune.feed_links(&mut path, *feed);
+            if trochoidal_method && tune.microlift.is_some() {
+                super::predrilled_entry::say(&mut path, vec![MICROLIFT_NOT_READ.to_owned()]);
             }
             // #1446 / #3355: the rest pass keeps its own order; a pass
             // start choice is named as not used, never dropped silently.

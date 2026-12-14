@@ -1,0 +1,143 @@
+//! The settings of 2D Adaptive that belong to no one planner (2D Adaptive
+//! plan A9: F33, F34): the lift of a floor link and the feed of the links
+//! that cut nothing. Each unset is the path every earlier file cut, byte
+//! for byte. Provenance: our own design; a lifted, faster return is the
+//! non-cutting loop of trochoidal milling (Otkur & Lazoglu 2007, Int. J.
+//! Mach. Tools Manuf. 47).
+
+use crate::cl::{MoveKind, MoveRole, Toolpath};
+
+/// The lift of a floor link where none is asked (mm): clear of the grid
+/// crumbs and the cusp of the cut, far under any stepdown.
+pub const DEFAULT_FLOOR_LIFT: f64 = 0.3;
+
+/// The least lift that can be asked (mm): the planner lets a lifted disc
+/// graze standing stock by this much sideways (`lift_link::GRAZE`), so a
+/// lower lift would ride on the cusps of the floor.
+pub const MIN_FLOOR_LIFT: f64 = 0.05;
+
+/// Two links that cross in plan take different heights: the highest of
+/// them runs at this many times the lift.
+pub const LIFT_RUNGS: f64 = 5.0;
+
+/// 2D Adaptive's settings over every strategy; see the module.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AdaptiveTune {
+    /// The lift of a floor link over the floor (mm); `None` is
+    /// [`DEFAULT_FLOOR_LIFT`]. Read by the Spiral method; the Trochoidal
+    /// loops have their own Return.
+    pub microlift: Option<f64>,
+    /// The feed of the links between walks (mm/min): their rise, their
+    /// route and their plain landing ramp. `None` is the cut feed.
+    pub link_feed: Option<f64>,
+}
+
+impl AdaptiveTune {
+    /// Nothing set: every earlier file.
+    pub const NONE: AdaptiveTune = AdaptiveTune { microlift: None, link_feed: None };
+
+    /// The lift of a floor link (mm).
+    #[must_use]
+    pub fn lift(&self) -> f64 {
+        self.microlift.unwrap_or(DEFAULT_FLOOR_LIFT)
+    }
+
+    /// Why a setting cannot be cut, whatever the tool; `None` where each
+    /// is unset or in its range.
+    #[must_use]
+    pub fn refusal(&self) -> Option<String> {
+        if let Some(v) = self.microlift.filter(|v| !(v.is_finite() && *v >= MIN_FLOOR_LIFT)) {
+            return Some(format!("microlift height must be a number of at least {MIN_FLOOR_LIFT} mm, not {v}"));
+        }
+        if let Some(v) = self.link_feed.filter(|v| !(v.is_finite() && *v > 0.0)) {
+            return Some(format!("link feed must be a number above 0, not {v}"));
+        }
+        None
+    }
+
+    /// Why the asked lift cannot be flown with `room` mm between the cut
+    /// top and the clearance plane: links that cross step up to
+    /// [`LIFT_RUNGS`] times it, all of them feeds.
+    #[must_use]
+    pub fn lift_refusal(&self, room: f64) -> Option<String> {
+        let h = self.microlift?;
+        (LIFT_RUNGS * h > room + 1e-9).then(|| {
+            format!(
+                "a {h:.3} mm microlift height lifts links that cross to {:.3} mm, above the clearance plane - at most {:.3} mm (a fifth of the clearance above the top) fits",
+                LIFT_RUNGS * h,
+                (room / LIFT_RUNGS).max(0.0)
+            )
+        })
+    }
+
+    /// Run the links of `path` at the link feed: every fed move whose role
+    /// is a floor or away link and that the planner left at the cut feed
+    /// `cut`. A link with a feed of its own (the Return feed of a
+    /// trochoidal loop) keeps it; cuts, leads and descents are never
+    /// touched, and nothing is where no link feed is set.
+    pub fn feed_links(&self, path: &mut Toolpath, cut: f64) {
+        let Some(feed) = self.link_feed else { return };
+        for s in path.roles.iter().filter(|s| matches!(s.role, MoveRole::FloorLink | MoveRole::AwayLink)) {
+            for m in path.moves.iter_mut().take(s.last.saturating_add(1)).skip(s.first) {
+                if m.kind != MoveKind::Rapid && m.feed.is_some_and(|f| f.to_bits() == cut.to_bits()) {
+                    m.feed = Some(feed);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cl::PathBuilder;
+    use crate::geometry::Point3;
+
+    #[test]
+    fn nothing_set_is_never_refused_and_reads_as_before() {
+        let t = AdaptiveTune::default();
+        assert_eq!(t, AdaptiveTune::NONE);
+        assert_eq!((t.refusal(), t.lift_refusal(0.0)), (None, None));
+        assert_eq!((t.lift(), LIFT_RUNGS * t.lift()), (0.3, 1.5));
+    }
+
+    #[test]
+    fn nonsense_is_refused_by_the_name_of_its_setting() {
+        for v in [f64::NAN, f64::INFINITY, 0.0, -1.0] {
+            let says = |t: AdaptiveTune, word: &str| assert!(t.refusal().is_some_and(|w| w.starts_with(word)), "{t:?}");
+            says(AdaptiveTune { microlift: Some(v), ..AdaptiveTune::NONE }, "microlift height");
+            says(AdaptiveTune { link_feed: Some(v), ..AdaptiveTune::NONE }, "link feed");
+        }
+        let t = AdaptiveTune { microlift: Some(1.0), link_feed: Some(3000.0) };
+        assert_eq!(t.refusal(), None);
+        assert_eq!(t.lift_refusal(5.0), None, "five rungs just fit");
+        assert!(t.lift_refusal(4.9).is_some_and(|w| w.contains("at most 0.980 mm")));
+    }
+
+    #[test]
+    fn only_links_at_the_cut_feed_take_the_link_feed() {
+        let at = |x: f64| Point3::new(x, 0.0, 0.0);
+        let mut b = PathBuilder::new(at(0.0));
+        let rows = [
+            (None, 500.0, 500.0),
+            (Some(MoveRole::Cut), 500.0, 500.0),
+            (Some(MoveRole::Lead), 500.0, 500.0),
+            (Some(MoveRole::FloorLink), 500.0, 3000.0),
+            (Some(MoveRole::AwayLink), 500.0, 3000.0),
+            (Some(MoveRole::FloorLink), 900.0, 900.0),
+            (Some(MoveRole::Descent { in_air: false }), 500.0, 500.0),
+        ];
+        for (k, &(role, feed, _)) in rows.iter().enumerate() {
+            b.set_role(role);
+            b.push(MoveKind::Feed, at(k as f64 + 1.0), Some(feed));
+        }
+        let before = b.finish();
+        let mut same = before.clone();
+        AdaptiveTune::NONE.feed_links(&mut same, 500.0);
+        assert_eq!(format!("{same:?}"), format!("{before:?}"), "no link feed, no change");
+        let mut path = before;
+        AdaptiveTune { link_feed: Some(3000.0), ..AdaptiveTune::NONE }.feed_links(&mut path, 500.0);
+        let got: Vec<_> = path.moves.iter().map(|m| m.feed).collect();
+        assert_eq!(got, rows.iter().map(|r| Some(r.2)).collect::<Vec<_>>());
+    }
+}

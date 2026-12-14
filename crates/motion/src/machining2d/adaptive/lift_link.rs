@@ -9,26 +9,29 @@
 use crate::geo2d::{Point2, Region};
 
 use super::front::dist;
-use super::lift::MICROLIFT;
 use super::lift_split::{Piece, seg_dist};
 use super::lift_swept::{EDGE, Swept};
 use super::raster::Raster;
 use super::route::{ZERO_LEG, clearance, route};
 use crate::machining2d::slots::chord_clears;
 
-/// The XY run of a return's ramp down (mm; `microlift`'s rise times its
-/// run per rise).
-pub(super) const RAMP_RUN: f64 = 3.0 * MICROLIFT;
+/// The XY run of a return's ramp down (mm) from the least lift
+/// `lift`: `microlift`'s run per rise times it.
+pub(super) fn ramp_run(lift: f64) -> f64 {
+    3.0 * lift
+}
 
 /// The down ramp's runs tried along the lead, as multiples of
-/// [`RAMP_RUN`] (the traverse then lands elsewhere and may miss a return
+/// [`ramp_run`] (the traverse then lands elsewhere and may miss a return
 /// the first would cross).
 const RAMP_RUNS: [f64; 5] = [1.0, 0.6, 1.5, 2.2, 3.0];
 
 /// The lifts a return's traverse is tried at (mm), in order: two
 /// traverses cross only on one plane (the verifier's law), so a return
 /// crossing another at the first lift crosses over it at the next.
-pub(super) const LIFTS: [f64; 5] = [MICROLIFT, 2.0 * MICROLIFT, 3.0 * MICROLIFT, 4.0 * MICROLIFT, 5.0 * MICROLIFT];
+pub(super) fn lifts(lift: f64) -> [f64; 5] {
+    [lift, 2.0 * lift, 3.0 * lift, 4.0 * lift, crate::adaptive_tune::LIFT_RUNGS * lift]
+}
 
 /// A return's swept disc may graze standing stock by this much (mm,
 /// the measuring law's in-cut width: half a percent of a D10) - above
@@ -45,7 +48,7 @@ const ORBIT_GAP: f64 = 0.05;
 /// traverse's own last run).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Return {
-    /// Height of the traverse over the floor (mm): [`LIFTS`].
+    /// Height of the traverse over the floor (mm): one of [`lifts`].
     pub lift: f64,
     /// Taken over the retract plane instead (`high`): up and across in
     /// rapid, down in rapid onto `down`'s first point at the lift (its
@@ -72,15 +75,17 @@ pub(super) struct LinkLaw<'a> {
     pub step: f64,
     pub bite: f64,
     pub orbit: (Point2, f64),
+    /// The least lift of a return (mm): the first of [`lifts`].
+    pub lift: f64,
 }
 
 /// A piece's down ramps, in the order they are tried: down the last
-/// [`RAMP_RUNS`] multiples of [`RAMP_RUN`] of its air lead (the spiral's
+/// [`RAMP_RUNS`] multiples of [`ramp_run`] of its air lead (the spiral's
 /// own path onto it; where the lead is that long), then down the chord.
-pub(super) fn ramps_of(p: &Piece) -> Vec<Vec<Point2>> {
+pub(super) fn ramps_of(p: &Piece, lift: f64) -> Vec<Vec<Point2>> {
     let mut out: Vec<Vec<Point2>> = Vec::new();
     for f in RAMP_RUNS {
-        let want = f * RAMP_RUN;
+        let want = f * ramp_run(lift);
         let mut acc = 0.0;
         let mut k = p.lead.len().saturating_sub(1);
         while k > 0 && acc < want {
@@ -101,13 +106,13 @@ pub(super) fn legs(a: Point2, ret: &Return) -> Vec<Leg> {
     p.windows(2).map(|w| (w[0].0, w[1].0, w[0].1, w[1].1)).collect()
 }
 
-/// The first [`RAMP_RUN`] of `tail` past its first point (all of it
+/// The first [`ramp_run`] of `tail` past its first point (all of it
 /// when shorter): the climb a return takes along a piece's air tail.
-fn climb_of(tail: &[Point2]) -> Vec<Point2> {
+fn climb_of(tail: &[Point2], lift: f64) -> Vec<Point2> {
     let mut out = Vec::new();
     let mut acc = 0.0;
     for w in tail.windows(2) {
-        if acc >= RAMP_RUN {
+        if acc >= ramp_run(lift) {
             break;
         }
         acc += dist(w[0], w[1]);
@@ -165,10 +170,10 @@ impl LinkLaw<'_> {
     /// down one of its ramps; straight across, or - `routed` - through
     /// the cleared area; at the lowest lift no earlier return crosses.
     pub(super) fn find(&self, a: Point2, tail: &[Point2], p: &Piece, routed: Option<&[f64]>) -> Option<Return> {
-        let climb = climb_of(tail);
+        let climb = climb_of(tail, self.lift);
         let climbs: Vec<Vec<Point2>> = if climb.is_empty() { vec![climb] } else { vec![climb, Vec::new()] };
         for up in &climbs {
-            for down in ramps_of(p) {
+            for down in ramps_of(p, self.lift) {
                 // A descent down the chord plunges onto the piece's first
                 // point whatever the traverse: where `legal_xy` refuses
                 // that plunge, no route is searched for (bug 3, #6102).
@@ -186,11 +191,11 @@ impl LinkLaw<'_> {
                     }
                     None => Vec::new(),
                 };
-                let mut ret = Return { lift: LIFTS[0], high: false, up: up.clone(), via, down };
+                let mut ret = Return { lift: self.lift, high: false, up: up.clone(), via, down };
                 if !self.legal_xy(a, &ret) {
                     continue;
                 }
-                for lift in LIFTS {
+                for lift in lifts(self.lift) {
                     ret.lift = lift;
                     if !crosses_any(&legs(a, &ret), self.links) {
                         return Some(ret);
@@ -204,7 +209,7 @@ impl LinkLaw<'_> {
 
 impl LinkLaw<'_> {
     /// The return over the retract plane onto `p`: down the shortest end
-    /// of its lead at least [`RAMP_RUN`] long whose first point's disc
+    /// of its lead at least [`ramp_run`] long whose first point's disc
     /// holds no stock (the rapid's column), the descent reading air and
     /// crossing no earlier return's legs. The column is proved twice:
     /// on the planner's cells and on the swept stock (`lift_swept`,
@@ -216,10 +221,10 @@ impl LinkLaw<'_> {
         let mut run = 0.0;
         for k in (0..n.saturating_sub(1)).rev() {
             run += dist(p.lead[k], p.lead[k + 1]);
-            if run < RAMP_RUN || !self.ras.stock_clear(p.lead[k], self.r) || !self.swept.covers(p.lead[k], self.r - EDGE) {
+            if run < ramp_run(self.lift) || !self.ras.stock_clear(p.lead[k], self.r) || !self.swept.covers(p.lead[k], self.r - EDGE) {
                 continue;
             }
-            let ret = Return { lift: LIFTS[0], high: true, up: Vec::new(), via: Vec::new(), down: p.lead[k..].to_vec() };
+            let ret = Return { lift: self.lift, high: true, up: Vec::new(), via: Vec::new(), down: p.lead[k..].to_vec() };
             let lg = legs(p.lead[k], &ret);
             let ok = lg.iter().all(|l| self.off_orbit(l.0, l.1))
                 && self.ras.peek(&ret.down, self.rim, self.step) <= self.bite
