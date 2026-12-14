@@ -224,7 +224,7 @@ fn t_round_trips_with_its_hole_and_is_cleared() {
     let Some(back) = region_of(&geo(&remove)) else { panic!("round trip") };
     assert!((remove.area() - 4100.0).abs() < 1e-6, "remove {}", remove.area());
     assert!((back.area() - 4100.0).abs() < 1e-6, "round trip {} ({} loops)", back.area(), back.loops().len());
-    let p = match plan(&area, &stock, &ask(None), LOAD, true, Caps { secs: 120.0, ..Caps::default() }) {
+    let p = match plan(&area, &stock, &ask(None), LOAD, true, Caps::default()) {
         Ok(p) => p,
         Err(e) => panic!("refused: {e}"),
     };

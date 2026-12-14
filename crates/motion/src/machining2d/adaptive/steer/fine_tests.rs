@@ -59,7 +59,7 @@ fn fine(p: &Plan) -> (f64, Point2) {
 fn planned(id: &str, rho: Option<f64>) -> (Plan, f64) {
     let Some((_, _, area, stock)) = shapes().into_iter().find(|s| s.0 == id) else { panic!("no {id}") };
     let t0 = std::time::Instant::now();
-    match plan(&area, &stock, &ask(rho), LOAD, true, Caps { secs: 120.0, ..Caps::default() }) {
+    match plan(&area, &stock, &ask(rho), LOAD, true, Caps::default()) {
         Ok(p) => (p, t0.elapsed().as_secs_f64()),
         Err(e) => panic!("{id}: refused: {e}"),
     }
@@ -98,7 +98,7 @@ fn every_steered_plan_replayed_fine_and_reread_holds() {
                     let ok = worst <= p.limit && (reread - p.worst()).abs() <= 1e-3;
                     let row = format!(
                         "{id} r{}: planner worst {:.4}, re-read {reread:.4}, fine {worst:.4} at ({:.3}, {:.3}), rest {:.3} %, {} passes, {secs:.1} s{}",
-                        rho.map_or(0.0, |r| r), p.worst(), at.x, at.y, p.rest_pct, p.walks.len(), if ok { "" } else { "  <-- FAILS" }
+                        rho.unwrap_or(0.0), p.worst(), at.x, at.y, p.rest_pct, p.walks.len(), if ok { "" } else { "  <-- FAILS" }
                     );
                     (row, ok)
                 })

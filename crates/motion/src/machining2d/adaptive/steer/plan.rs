@@ -4,8 +4,6 @@
 //! into the notes. The concept is the user's (2D Adaptive ledger, DM,
 //! 2026-12-14); the driver is ours.
 
-use std::time::Instant;
-
 use crate::geo2d::{Point2, Region};
 
 use super::super::zones::{Ask, Map};
@@ -43,19 +41,33 @@ const MOVE_LEN: f64 = 0.4;
 /// No loops are tried again within this many radii of where they failed.
 const LOOP_BAN_PER_R: f64 = 1.0;
 
-/// When a plan gives up.
+/// When a plan gives up. Work counts only, never the clock: the same input
+/// gives the same plan on any machine.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Caps {
     pub passes: usize,
-    pub secs: f64,
     /// Barren starts in a row.
     pub barren: usize,
+    /// Laps of the planning loop (each tries a start, a barren one too):
+    /// the budget that makes every plan end.
+    pub steps: usize,
 }
 
 impl Default for Caps {
     fn default() -> Caps {
-        Caps { passes: 600, secs: 600.0, barren: 40 }
+        Caps { passes: 600, barren: 40, steps: 20_000 }
     }
+}
+
+/// The cap that ended a plan early (`Plan::stop`), for the adapter to read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stop {
+    /// [`Caps::passes`] passes are planned.
+    Passes,
+    /// [`Caps::barren`] barren starts in a row.
+    Barren,
+    /// [`Caps::steps`] laps are spent.
+    Steps,
 }
 
 /// One pass as cut.
@@ -84,6 +96,8 @@ pub(super) struct Plan {
     /// The link onto each walk but the first: (walk index, link).
     pub links: Vec<(usize, Link)>,
     pub notes: Vec<String>,
+    /// The cap that ended the plan, if one did (it is also in the notes).
+    pub stop: Option<Stop>,
     pub limit: f64,
     pub bite: f64,
     /// Of the cells the tool can reach, the share left (%).
@@ -103,13 +117,22 @@ impl Plan {
     }
 }
 
+/// Test knob: `STEER_ASKED_ONLY` keeps every pass to the asked direction.
+#[cfg(test)]
+fn asked_only() -> bool {
+    std::env::var_os("STEER_ASKED_ONLY").is_some()
+}
+#[cfg(not(test))]
+const fn asked_only() -> bool {
+    false
+}
+
 /// The plan of `area` on `stock` for the tool, limit and minimum cutting
 /// radius of `ask`, steered to the overlap `load` (of D); where no start is
 /// reachable from air or cleared floor the tool goes in by a helix of
 /// `ask.helix_r` or, at 0, a plunge (`centre_cut`: the tool may plunge).
 /// `Err` names why there is none.
 pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_cut: bool, caps: Caps) -> Result<Plan, String> {
-    let t0 = Instant::now();
     let map = Map::new(area, stock, ask).map_err(|e| format!("map: {e}"))?;
     let r = ask.r;
     let turn = ask.tune.min_radius.unwrap_or(FREE_TURN);
@@ -149,10 +172,14 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
     let mut loops_crossed = 0usize;
     let mut moved_chords = 0usize;
     let mut heads = 0usize;
+    let mut laps = 0usize;
+    let mut stop: Option<Stop> = None;
     loop {
+        crate::cancel::check().map_err(|e| e.to_string())?;
         // Plain passes cannot clear here: loops down the lane, where one is.
         if short_row >= SHORT_ROW {
             short_row = 0;
+            crate::cancel::check().map_err(|e| e.to_string())?;
             let last = walks.last().and_then(|w: &Walk| w.pts.get(w.pts.len() / 2).copied());
             if let Some(m) = last.filter(|m| !loop_bans.iter().any(|b| (b.x - m.x).hypot(b.y - m.y) < LOOP_BAN_PER_R * r)) {
                 let lane = loops::lane(&fence, m, r, law.climb, |p| grid.at(p));
@@ -253,14 +280,18 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         }
         if walks.len() >= caps.passes {
             notes.push(format!("capped: {} passes, the most a plan may have", caps.passes));
+            stop = Some(Stop::Passes);
             break;
         }
-        if t0.elapsed().as_secs_f64() > caps.secs {
-            notes.push(format!("capped: the plan time of {:.0} s is spent", caps.secs));
+        laps += 1;
+        if laps > caps.steps {
+            notes.push(format!("capped: {} laps of the planning loop, the most a plan may take", caps.steps));
+            stop = Some(Stop::Steps);
             break;
         }
         if barren_row >= caps.barren {
             notes.push(format!("capped: {barren_row} starts in a row cleared under {MIN_CLEAR} mm2 each"));
+            stop = Some(Stop::Barren);
             break;
         }
         let want = Want { grid: &grid, fence: &fence, hard: &hard, r, climb: law.climb, tool, banned: &banned, ban: BAN };
@@ -269,11 +300,8 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         // against it that is (the next lap of a wedge begins where the last
         // one ended) is taken instead of a link over the plane.
         let mut against = false;
-        if !walks.is_empty() && found.is_none_or(|f| f.lifts) && std::env::var_os("STEER_ASKED_ONLY").is_none() {
+        if !walks.is_empty() && found.is_none_or(|f| f.lifts) && !asked_only() {
             let other = link::start(&Want { climb: !law.climb, ..want });
-            if std::env::var_os("STEER_TRACE").is_some() {
-                eprintln!("from ({:.2}, {:.2}): asked {:?}, against {:?}", tool.x, tool.y, found.map(|f| (f.start.pose.p, f.feature, f.lifts)), other.map(|f| (f.start.pose.p, f.feature, f.lifts)));
-            }
             if let Some(f) = other.filter(|f| !f.lifts) {
                 found = Some(f);
                 against = true;
@@ -353,15 +381,16 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         let parts: Vec<(usize, Vec<Point2>)> = parts
             .into_iter()
             .map(|(i, mut p)| {
-                if i > 0 && !entered {
-                    if let Some(x) = cross_point(&barrier, &raw.pts, i) {
-                        p.insert(0, x);
-                        // X a hair before a point reads as a turn tighter
-                        // than the radius there: the cut goes on from X to
-                        // the next point that holds it.
-                        while p.len() >= 3 && p.get(..3).is_some_and(|q| min_radius(q) < law.turn - RADIUS_TOL) {
-                            p.remove(1);
-                        }
+                if i > 0
+                    && !entered
+                    && let Some(x) = cross_point(&barrier, &raw.pts, i)
+                {
+                    p.insert(0, x);
+                    // X a hair before a point reads as a turn tighter
+                    // than the radius there: the cut goes on from X to
+                    // the next point that holds it.
+                    while p.len() >= 3 && p.get(..3).is_some_and(|q| min_radius(q) < law.turn - RADIUS_TOL) {
+                        p.remove(1);
                     }
                 }
                 (i, p)
@@ -439,13 +468,6 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
             }
         }
         let cleared = before.saturating_sub(grid.standing()) as f64 * cell * cell;
-        if std::env::var_os("STEER_TRACE").is_some() {
-            eprintln!(
-                "turn {turn}: pass {} try at ({:.2}, {:.2}) u ({:.2}, {:.2}): raw {} pts, end {:?}, back {}, walked {:?}, cleared {cleared:.2} mm2, {:.1} s",
-                walks.len(), s.pose.p.x, s.pose.p.y, s.pose.u.x, s.pose.u.y, raw.pts.len(), raw.end, raw.back,
-                got.iter().map(|(p, _, _)| p.len()).collect::<Vec<_>>(), t0.elapsed().as_secs_f64()
-            );
-        }
         if got.is_empty() || cleared < MIN_CLEAR {
             grid.undo(mark_in);
             if entered {
@@ -579,7 +601,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
             }
         }
     }
-    Ok(Plan { keep: map.keep, reach: map.reach, walks, links, notes, limit: law.limit, bite: law.bite, rest_pct, cell, left, closed_pct })
+    Ok(Plan { keep: map.keep, reach: map.reach, walks, links, notes, stop, limit: law.limit, bite: law.bite, rest_pct, cell, left, closed_pct })
 }
 
 /// `pts` split at each chord that crosses a kept walk or an earlier chord

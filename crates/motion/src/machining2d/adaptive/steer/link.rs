@@ -288,7 +288,7 @@ pub(super) fn start(w: &Want) -> Option<Found> {
         }
     };
     let slide = SLIDE_PER_R * r;
-    let better = |a: (bool, f64), b: (bool, f64)| a.0 < b.0 || (a.0 == b.0 && a.1 < b.1);
+    let better = |a: (bool, f64), b: (bool, f64)| (!a.0 & b.0) || (a.0 == b.0 && a.1 < b.1);
     let mut best: Option<((bool, f64), Start, Feature)> = None;
     let mut fronts = 0;
     for &(_, i) in &seeds {
@@ -323,11 +323,6 @@ pub(super) fn start(w: &Want) -> Option<Found> {
             }
             Stop::Lost | Stop::Long => Feature::Front,
         };
-        if std::env::var_os("STEER_FRONTS").is_some() {
-            eprintln!("front from ({:.1}, {:.1}) to ({:.1}, {:.1}): {len:.1} mm, {why:?} -> {feature:?}, banned at its beginning: {}",
-                pts.first().map_or(0.0, |p| p.x), pts.first().map_or(0.0, |p| p.y), pts.last().map_or(0.0, |p| p.x), pts.last().map_or(0.0, |p| p.y),
-                pts.first().is_some_and(|p| w.is_banned(*p)));
-        }
         // The first start along the front; where its link lifts, one up to
         // [`SLIDE_PER_R`] radii further on that is reached at the floor.
         let mut first: Option<((bool, f64), Start, usize)> = None;
@@ -352,10 +347,10 @@ pub(super) fn start(w: &Want) -> Option<Found> {
                 }
             }
         }
-        if let Some((c, s, _)) = first {
-            if best.as_ref().is_none_or(|b| better(c, b.0)) {
-                best = Some((c, s, feature));
-            }
+        if let Some((c, s, _)) = first
+            && best.as_ref().is_none_or(|b| better(c, b.0))
+        {
+            best = Some((c, s, feature));
         }
     }
     if let Some(((lifts, _), start, feature)) = best {

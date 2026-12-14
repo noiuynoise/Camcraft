@@ -39,7 +39,7 @@ fn crossings(walks: &[Vec<Point2>]) -> Vec<(usize, usize, usize, usize, Point2)>
             }
         }
     }
-    out.sort_by(|x, y| (x.0, x.1, x.2, x.3).cmp(&(y.0, y.1, y.2, y.3)));
+    out.sort_by_key(|x| (x.0, x.1, x.2, x.3));
     out.dedup_by(|x, y| (x.0, x.1, x.2, x.3) == (y.0, y.1, y.2, y.3));
     out
 }

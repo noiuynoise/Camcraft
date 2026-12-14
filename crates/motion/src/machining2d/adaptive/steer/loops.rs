@@ -117,7 +117,8 @@ pub(super) fn lane(fence: &Fence, p: Point2, r: f64, climb: bool, stock_at: impl
         }
         deg += FINE_DEG;
     }
-    if !(w < most) {
+    // NaN is refused too, as the negated `<` it replaces refused it.
+    if w.is_nan() || w >= most {
         return None;
     }
     let (f, b) = chord(at)?;
@@ -448,9 +449,6 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
     }
     if let Some(sp) = out.spans.last_mut() {
         *sp = (end, end);
-    }
-    if std::env::var_os("STEER_TRACE").is_some() {
-        eprintln!("loops: {} loops, ended: {why}", out.count);
     }
     Ok(out)
 }

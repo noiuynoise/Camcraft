@@ -24,7 +24,7 @@ fn smallest(pts: &[Point2]) -> f64 {
 #[test]
 fn no_pass_turns_under_the_minimum_radius() {
     const RHO: f64 = 2.0;
-    let caps = Caps { secs: 120.0, ..Caps::default() };
+    let caps = Caps::default();
     let mut bad = Vec::new();
     for (id, _, area, stock) in shapes() {
         let p = match plan(&area, &stock, &ask(Some(RHO)), LOAD, true, caps) {

@@ -6,7 +6,9 @@
 //! touches the cell, cleared only where one cut covers all of the cell's
 //! stock): the load is read on it, so a film thinner than a cell is never
 //! read as air. The part is not in it: the planner keeps off the part by
-//! exact geometry. An undo log takes cuts back without a copy of the grid.
+//! exact geometry. An undo log takes cuts back without a copy of the grid. Ours: a bit grid
+//! with an undo log is a textbook structure; the cell rules follow the
+//! user's concept (2D Adaptive ledger, DM, 2026-12-14).
 //! The concept (the stock on a grid sized by the cut tolerance) is the
 //! user's; the data structure and the safe layer (an outer rasterisation,
 //! as in conservative rasterisation, Hasselgren et al., GPU Gems 2, ch. 42)
@@ -24,7 +26,7 @@ const FINEST_PER_D: f64 = 1.0 / 1000.0;
 /// and the limit too much (`overlap_tests`); the planner's old stock has
 /// cells of D / 120.
 const COARSEST_PER_D: f64 = 1.0 / 500.0;
-/// Most cells held (two bits each: 128 MB); past it the cell grows.
+/// Most cells held (two bits each: 128 MB); past it the grid is refused.
 const MAX_CELLS: f64 = 512e6;
 /// On the stock's own edge the safe layer takes a cell's stock as cut when
 /// the cut comes this close (mm) to all of it: the steering keeps
@@ -84,16 +86,20 @@ impl Grid {
         Grid::new_upto(stock, cell, MAX_CELLS)
     }
 
-    /// [`Grid::new`] holding up to `most` cells before the cell grows.
+    /// [`Grid::new`] holding up to `most` cells; past it `Err` names the cells
+    /// the stock needs, the cell and the cap (the cell never grows by itself).
     pub fn new_upto(stock: &Region, cell: f64, most: f64) -> Result<Grid, String> {
         let Some((lo, hi)) = stock.bounds() else { return Err("there is no stock to steer in".into()) };
         let (w, t) = (hi.x - lo.x, hi.y - lo.y);
         if !(cell.is_finite() && cell > 0.0 && w.is_finite() && t.is_finite()) {
             return Err("the stock grid needs a finite stock and a cell above 0".into());
         }
-        let mut h = cell;
-        while (w / h + 2.0) * (t / h + 2.0) > most {
-            h *= 1.25;
+        let h = cell;
+        let needs = (w / h + 2.0) * (t / h + 2.0);
+        if needs > most {
+            return Err(format!(
+                "steered: the stock needs {needs:.3e} cells at cell {cell:.4} mm, over the cap of {most:.3e}; use a larger cut tolerance or split the region"
+            ));
         }
         let (nx, ny) = ((w / h).ceil() as usize + 2, (t / h).ceil() as usize + 2);
         let nw = nx.div_ceil(64);

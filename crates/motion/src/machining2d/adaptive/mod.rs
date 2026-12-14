@@ -75,8 +75,8 @@ mod route;
 mod slit;
 mod spiral;
 mod star;
-// The steered planner, a prototype (reached only from its tests and dump).
-#[cfg(test)]
+// The steered planner (not wired into the app yet; its adapter is built apart).
+#[allow(dead_code)] // nothing outside its tests calls `steer::plan` until the adapter lands
 mod steer;
 mod tidy;
 mod troch_plan;
