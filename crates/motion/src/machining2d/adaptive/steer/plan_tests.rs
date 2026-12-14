@@ -75,14 +75,19 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
             return c;
         }
     };
-    let (mut cut_len, mut air_len) = (0.0, 0.0);
+    let (mut cut_len, mut air_len, mut against_len) = (0.0, 0.0, 0.0);
     let walks: Vec<Value> = p
         .walks
         .iter()
         .map(|w| {
             let cut: Vec<bool> = w.loads.iter().map(|&l| l > p.bite).collect();
             for (s, &k) in w.pts.windows(2).zip(&cut) {
-                if k { cut_len += len(s[0], s[1]) } else { air_len += len(s[0], s[1]) }
+                if k {
+                    cut_len += len(s[0], s[1]);
+                    if w.against {
+                        against_len += len(s[0], s[1]);
+                    }
+                } else { air_len += len(s[0], s[1]) }
             }
             json!({"pts": w.pts.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>(), "kind": "steer", "cut": cut, "loads": w.loads,
                 "max_load": w.loads.iter().copied().fold(0.0, f64::max), "end": format!("{:?}", w.end)})
@@ -98,8 +103,9 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
     let kinds = |k: LinkKind| p.links.iter().filter(|(_, l)| l.kind == k).count();
     let mut notes = p.notes.clone();
     notes.push(format!(
-        "table: {} passes, {short} under 20 mm; links {} floor, {} over, {} helix, {} plunge; rest {:.3} %; worst load {:.4} (limit {:.4}); cut {cut_len:.0} mm, air {air_len:.0} mm, link {link_len:.0} mm; plan {secs:.1} s",
-        p.walks.len(), kinds(LinkKind::Floor), kinds(LinkKind::Over), kinds(LinkKind::Helix), kinds(LinkKind::Plunge), p.rest_pct, p.worst(), p.limit
+        "table: {} passes, {short} under 20 mm; links {} floor, {} over, {} helix, {} plunge; against the asked direction {:.1} % of cut; rest {:.3} %; worst load {:.4} (limit {:.4}); cut {cut_len:.0} mm, air {air_len:.0} mm, link {link_len:.0} mm; plan {secs:.1} s",
+        p.walks.len(), kinds(LinkKind::Floor), kinds(LinkKind::Over), kinds(LinkKind::Helix), kinds(LinkKind::Plunge),
+        100.0 * against_len / cut_len.max(1e-9), p.rest_pct, p.worst(), p.limit
     ));
     c["notes"] = json!(notes);
     c["left"] = json!(p.left.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>());
@@ -112,7 +118,9 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
 /// as `{"cases": [case], "tool_r": 5}` to `$STEER_DUMP_DIR/link-r0/<id>.json`
 /// and `link-r2/`. `STEER_ONLY` (ids, comma separated) and `STEER_SECS` (the
 /// plan time cap) narrow it; `STEER_POCKET` adds the closed pocket;
-/// `STEER_HELIX` (mm) sets the helix radius.
+/// `STEER_HELIX` (mm) sets the helix radius; `STEER_TAG` replaces `link` in
+/// the folder names; `STEER_ASKED_ONLY` keeps every pass to the asked
+/// milling direction.
 #[test]
 #[ignore = "writes the steered plans as the viewer's JSON"]
 fn dump_steered_plans() {
@@ -120,14 +128,15 @@ fn dump_steered_plans() {
     let only = std::env::var("STEER_ONLY").unwrap_or_default();
     let secs = std::env::var("STEER_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(Caps::default().secs);
     let caps = Caps { secs, ..Caps::default() };
+    let tag = std::env::var("STEER_TAG").unwrap_or_else(|_| "link".into());
     let helix: Option<f64> = std::env::var("STEER_HELIX").ok().and_then(|v| v.parse().ok());
     let mut jobs = Vec::new();
     for (id, name, area, stock) in shapes() {
         if !only.is_empty() && !only.split(',').any(|o| o == id) {
             continue;
         }
-        for (sub, rho) in [("link-r0", None), ("link-r2", Some(2.0))] {
-            jobs.push((id.clone(), name.clone(), area.clone(), stock.clone(), sub, rho));
+        for (sub, rho) in [("r0", None), ("r2", Some(2.0))] {
+            jobs.push((id.clone(), name.clone(), area.clone(), stock.clone(), format!("{tag}-{sub}"), rho));
         }
     }
     let rows: Vec<String> = std::thread::scope(|s| {
@@ -174,6 +183,25 @@ fn a_link_lifts_over_standing_stock_only() {
     assert_eq!(link(&grid, &hard, 5.0, a, b).kind, LinkKind::Over);
     let l = link(&grid, &hard, 5.0, Point2::new(-20.0, 15.0), Point2::new(20.0, 15.0));
     assert_eq!((l.kind, l.legs.len()), (LinkKind::Floor, 1));
+}
+
+/// The C of stock round T's diamond: a climb lap ends at one wall and the
+/// next climb lap begins at the other, behind the part. A lap against the
+/// asked direction from where the last one ended is reached at the floor,
+/// so the laps turn back there instead of going over the plane each time,
+/// and no lap cuts over the limit.
+#[test]
+fn laps_of_a_c_turn_back_at_the_floor() {
+    let Some((_, _, area, stock)) = shapes().into_iter().find(|s| s.0 == "T") else { panic!("no T") };
+    let p = match plan(&area, &stock, &ask(None), LOAD, true, Caps { secs: 120.0, ..Caps::default() }) {
+        Ok(p) => p,
+        Err(e) => panic!("refused: {e}"),
+    };
+    let over = p.links.iter().filter(|(_, l)| l.kind == LinkKind::Over).count();
+    assert!(over <= 3, "{over} of {} links over the plane: {:?}", p.links.len(), p.notes);
+    assert!(p.walks.iter().any(|w| w.against), "no lap against the asked direction");
+    assert!(p.worst() <= p.limit, "worst {} over {}", p.worst(), p.limit);
+    assert!(p.rest_pct < 0.1, "rest {} %: {:?}", p.rest_pct, p.notes);
 }
 
 /// A closed pocket: the stock covers the whole area and more, so no legal

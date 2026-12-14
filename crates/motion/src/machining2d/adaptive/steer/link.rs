@@ -206,10 +206,22 @@ impl Want<'_> {
         link(self.grid, self.hard, self.r, self.tool, p).kind == LinkKind::Over
     }
 
-    fn cost(&self, p: Point2, front: f64) -> f64 {
+    /// What a start at `p` on a front `front` mm long costs: whether its
+    /// link lifts, then the distance less the front's length.
+    fn cost(&self, p: Point2, front: f64) -> (bool, f64) {
         let d = (p.x - self.tool.x).hypot(p.y - self.tool.y);
-        d - front.min(FRONT_CAP) + if self.lifts(p) { OVER_COST } else { 0.0 }
+        let lifts = self.lifts(p);
+        (lifts, d - front.min(FRONT_CAP) + if lifts { OVER_COST } else { 0.0 })
     }
+}
+
+/// A start as found: where, at what, and whether the link from the tool to
+/// it goes over the clearance plane.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Found {
+    pub start: Start,
+    pub feature: Feature,
+    pub lifts: bool,
 }
 
 /// Where the next pass starts, and at what. The fronts of the standing
@@ -217,9 +229,10 @@ impl Want<'_> {
 /// wall (a sliver), at a kink (a corner), or, where a front closes round
 /// the stock, at its sharpest corner. The start is at a front's beginning,
 /// so a pass runs along the stock, not across it; between fronts the one
-/// that is near, long and reached at the floor wins. `None` where no square
-/// beside the standing stock gives a start.
-pub(super) fn start(w: &Want) -> Option<(Start, Feature)> {
+/// that is reached at the floor wins over one behind stock or the part,
+/// however near; then the near and long one. `None` where no square beside
+/// the standing stock gives a start.
+pub(super) fn start(w: &Want) -> Option<Found> {
     let (grid, r) = (w.grid, w.r);
     let k = ((SQUARE / grid.h).round() as usize).max(1);
     let side = k as f64 * grid.h;
@@ -260,7 +273,8 @@ pub(super) fn start(w: &Want) -> Option<(Start, Feature)> {
             }
         }
     };
-    let mut best: Option<(f64, Start, Feature)> = None;
+    let better = |a: (bool, f64), b: (bool, f64)| a.0 < b.0 || (a.0 == b.0 && a.1 < b.1);
+    let mut best: Option<((bool, f64), Start, Feature)> = None;
     let mut fronts = 0;
     for &(_, i) in &seeds {
         if fronts >= MAX_FRONTS {
@@ -307,15 +321,15 @@ pub(super) fn start(w: &Want) -> Option<(Start, Feature)> {
             }
             if let Some(s) = w.fine(p) {
                 let c = w.cost(s.pose.p, len);
-                if best.as_ref().is_none_or(|b| c < b.0) {
+                if best.as_ref().is_none_or(|b| better(c, b.0)) {
                     best = Some((c, s, feature));
                 }
                 break;
             }
         }
     }
-    if let Some((_, s, f)) = best {
-        return Some((s, f));
+    if let Some(((lifts, _), start, feature)) = best {
+        return Some(Found { start, feature, lifts });
     }
     // No front gave one: the nearest square about a radius off the stock.
     let (lo, hi) = ((r + GAP_MIN) / side - 1.5, (r + GAP_MAX) / side + 1.5);
@@ -328,7 +342,7 @@ pub(super) fn start(w: &Want) -> Option<(Start, Feature)> {
         .map(|p| (dist(p), p))
         .collect();
     cand.sort_by(|a, b| a.0.total_cmp(&b.0));
-    cand.iter().take(TRIES).find_map(|&(_, p)| w.fine(p)).map(|s| (s, Feature::Near))
+    cand.iter().take(TRIES).find_map(|&(_, p)| w.fine(p)).map(|s| Found { start: s, feature: Feature::Near, lifts: w.lifts(s.pose.p) })
 }
 
 /// How the tool goes down where no legal centre stands clear of the stock
