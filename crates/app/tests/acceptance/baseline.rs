@@ -106,7 +106,7 @@ fn baseline() {
                     None => run(f),
                 };
                 let j = judged(f, made);
-                print!("{}ACC|{}|{road}|time||{:.1} s\n", rows(f, road, &j), f.id, t.elapsed().as_secs_f64());
+                println!("{}ACC|{}|{road}|time||{:.1} s", rows(f, road, &j), f.id, t.elapsed().as_secs_f64());
                 mine.push((i, j));
             }
             mine

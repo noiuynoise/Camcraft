@@ -65,7 +65,8 @@ pub fn uses(path: &Toolpath) -> Vec<Use> {
 pub struct Bite {
     pub at: usize,
     pub p: P2,
-    /// How far it stands over the tool's tip, and reaches in from the rim.
+    /// How far it stands over the move's lowest tip, and reaches in from
+    /// the rim.
     pub over: f64,
     pub into: f64,
 }
@@ -158,6 +159,7 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
     let mut stretch: Option<Over> = None;
     for (i, (m, u)) in path.moves.iter().zip(&uses).enumerate() {
         let mut bite: Option<Bite> = None;
+        let floor = m.from.z.min(m.to.z);
         for ([ax, ay, az], [bx, by, bz]) in pieces(m) {
             let (a, b, low) = ((ax, ay), (bx, by), az.min(bz));
             if low > f.top {
@@ -180,10 +182,11 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
                     log.over.extend(stretch.take());
                 }
             } else if let Some(m) = log.stock.met(a, b, r, low + FALL) {
+                let over = m.over + low + FALL - floor;
                 if m.into <= SKIM {
                     log.skim = if *u == Use::Descent { log.skim } else { log.skim.max(m.into) };
-                } else if bite.is_none_or(|w| if *u == Use::Descent { m.over > w.over } else { (m.into, m.over) > (w.into, w.over) }) {
-                    bite = Some(Bite { at: i, p: m.p, over: m.over, into: m.into });
+                } else if bite.is_none_or(|w| if *u == Use::Descent { over > w.over } else { (m.into, over) > (w.into, w.over) }) {
+                    bite = Some(Bite { at: i, p: m.p, over, into: m.into });
                 }
             }
             if *u != Use::Rapid {

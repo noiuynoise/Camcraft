@@ -80,7 +80,7 @@ fn nc_moves(program: &str, at: &[Option<[f64; 3]>]) -> Vec<NcMove> {
         for w in code.split_whitespace() {
             let (letter, rest) = w.split_at(w.chars().next().map_or(0, char::len_utf8));
             match (letter, rest.parse::<f64>()) {
-                ("G", Ok(g)) if g == 0.0 => rapid = true,
+                ("G", Ok(0.0)) => rapid = true,
                 ("G", Ok(g)) if [1.0, 2.0, 3.0].contains(&g) => rapid = false,
                 ("F", Ok(v)) => feed = v,
                 _ => {}

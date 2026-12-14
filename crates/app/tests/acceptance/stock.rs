@@ -207,7 +207,8 @@ fn lower_envelope(f: &[f64]) -> Vec<f64> {
     for q in 1..n {
         let mut s = meet(q, v[v.len() - 1]);
         while v.len() > 1 && s <= z[z.len() - 1] {
-            (v.pop(), z.pop());
+            v.pop();
+            z.pop();
             s = meet(q, v[v.len() - 1]);
         }
         v.push(q);
