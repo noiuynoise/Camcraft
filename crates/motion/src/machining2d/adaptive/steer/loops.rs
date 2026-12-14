@@ -33,8 +33,10 @@ const MAX_LOOPS: usize = 2000;
 /// The stroke back through air may read this (of D) at most: it is a
 /// stroke on the wrong side of the stock, so it must cut nothing.
 const BACK_LOAD: f64 = 0.005;
-/// Kept off the legal edge (mm), past the steering's own inset.
-const EDGE: f64 = 0.002;
+/// Kept off the edge of the legal centres (mm): the loops are read on the
+/// exact edge (every point is checked on it again as it is cut), so they
+/// clear the stock up to the wall as the plain passes do.
+const EDGE: f64 = 0.0005;
 
 /// A lane through a point: its axis `a` (unit, toward the standing stock),
 /// the way across `d` (unit; the stock on the right of a stroke along `d`
@@ -183,7 +185,7 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
     let law = st.law;
     let (r, turn) = (law.r, law.turn);
     let most = LANE_PER_R * r;
-    let fence = st.fence;
+    let fence = st.hard;
     // The loop's circle at `c`: its middle across the lane and radius.
     let circle = |c: f64| -> Option<(f64, f64)> {
         let (b, h) = lane.across(fence, c, most)?;

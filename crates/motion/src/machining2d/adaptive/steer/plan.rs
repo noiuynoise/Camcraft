@@ -36,7 +36,7 @@ const SHORT_ROW: usize = 3;
 /// stock in the area to the tool is named first in the notes.
 const CLOSED_NOTE: f64 = 1.0;
 /// No loops are tried again within this many radii of where they failed.
-const LOOP_BAN_PER_R: f64 = 2.0;
+const LOOP_BAN_PER_R: f64 = 1.0;
 
 /// When a plan gives up.
 #[derive(Clone, Copy, Debug)]
@@ -173,6 +173,8 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
                     Err(e) => {
                         grid.undo(mark);
                         loop_bans.push(m);
+                        // Tried again after the next short pass, further on.
+                        short_row = SHORT_ROW - 1;
                         if loop_fails.len() < 3 {
                             loop_fails.push(format!("at ({:.1}, {:.1}): {e}", m.x, m.y));
                         }
