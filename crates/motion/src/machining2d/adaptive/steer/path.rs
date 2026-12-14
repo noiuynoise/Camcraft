@@ -10,6 +10,7 @@
 
 use crate::geo2d::Point2;
 
+use super::barrier::{Barrier, Own};
 use super::fence::Fence;
 use super::grid::Grid;
 use super::overlap::Cutter;
@@ -78,6 +79,10 @@ pub(super) const INSET: f64 = 0.003;
 /// what the smoothing moves.
 const SPARE: f64 = 0.0025;
 
+/// Steps in a row that bite fresh stock before the pass is barred from
+/// crossing a kept walk or itself: a graze of a sliver left by the last
+/// track is not yet the cut (its head is split off by the plan).
+const ON_RUN: usize = 5;
 /// Turns tried between the sharpest away and the sharpest in.
 const TRIES: usize = 16;
 /// The turn is found to this share of the sharpest.
@@ -114,6 +119,9 @@ pub(super) struct Steer<'a> {
     /// The legal centres.
     pub hard: &'a Fence,
     pub law: Law,
+    /// The walks kept so far: no step crosses one (law (a)), nor an earlier
+    /// chord of its own pass.
+    pub barrier: Option<&'a Barrier>,
 }
 
 /// The middle of a chord: where [`Steer::walk`] reads it besides its end.
@@ -172,20 +180,28 @@ impl Steer<'_> {
         l
     }
 
+    /// Would chord `i` of the pass, `a` to `q`, cross a kept walk or an
+    /// earlier chord of the pass? Read only once the pass cuts ([`ON_RUN`]):
+    /// a start stands behind the last track and crosses it on its way in, a
+    /// head the plan splits off (`plan`).
+    fn blocked(&self, own: &Own, i: usize, a: Point2, q: Point2) -> bool {
+        own.on && (self.barrier.is_some_and(|b| b.crosses(a, q)) || own.crosses(i, a, q))
+    }
+
     /// The next pose, with a way on: the most toward the stock that holds
     /// the target; else (the stock comes toward the cutter) the least turn
     /// away that holds the limit.
     ///
     /// Looked for from the turn `t0` of the last step on, so the cutter
     /// holds on to the front it is cutting.
-    fn choose(&self, a: Pose, t0: f64) -> Result<(Pose, f64, f64), End> {
+    fn choose(&self, a: Pose, t0: f64, own: &Own, i: usize) -> Result<(Pose, f64, f64), End> {
         let step = self.law.step;
         let cap = self.law.limit - SPARE;
         let good = |t: f64| {
             let q = self.next(a, t, step);
             let most = if t < 0.0 { cap } else { self.law.target };
             let l = self.load(a, q, most);
-            (l <= most && self.fence.depth(mid(a.p, q.p)).is_some() && self.open(q)).then_some((q, l, t))
+            (l <= most && self.fence.depth(mid(a.p, q.p)).is_some() && self.open(q) && !self.blocked(own, i, a.p, q.p)).then_some((q, l, t))
         };
         let (mut best, mut bad) = (good(t0), None);
         let toward = if best.is_some() { 1.0 } else { -1.0 };
@@ -225,7 +241,7 @@ impl Steer<'_> {
         // sharpest turn away is the way on the last step was chosen with.
         let q = self.next(a, -1.0, step);
         let l = self.load(a, q, cap);
-        if self.hard.depth(q.p).is_none() || self.hard.depth(mid(a.p, q.p)).is_none() {
+        if self.hard.depth(q.p).is_none() || self.hard.depth(mid(a.p, q.p)).is_none() || self.blocked(own, i, a.p, q.p) {
             Err(End::Wall)
         } else if l > cap {
             Err(End::Full)
@@ -234,46 +250,50 @@ impl Steer<'_> {
         }
     }
 
-    fn push(&mut self, w: &mut Vec<At>, (pose, load, t): (Pose, f64, f64)) {
+    fn push(&mut self, w: &mut Vec<At>, own: &mut Own, (pose, load, t): (Pose, f64, f64)) {
         let mark = self.grid.mark();
         let mut fresh = false;
         if let Some(a) = w.last() {
+            own.push(w.len().saturating_sub(1), a.pose.p, pose.p);
             let n = self.grid.cut(a.pose.p, pose.p, self.law.r) as f64;
             let len = (pose.p.x - a.pose.p.x).hypot(pose.p.y - a.pose.p.y);
             fresh = n * self.grid.h * self.grid.h >= FRESH * self.law.bite * 2.0 * self.law.r * len;
         }
+        own.run = if fresh && load > self.law.bite { own.run + 1 } else { 0 };
+        own.on |= own.run >= ON_RUN;
         w.push(At { pose, t, load, mark, fresh });
     }
 
-    fn pop_to(&mut self, w: &mut Vec<At>, n: usize) {
+    fn pop_to(&mut self, w: &mut Vec<At>, own: &mut Own, n: usize) {
         if let Some(a) = w.get(n) {
             self.grid.undo(a.mark);
         }
         w.truncate(n.max(1));
+        own.truncate(w.len().saturating_sub(1));
     }
 
     /// The overlap cannot be held at the end of `w`: take the cutter back
     /// and turn it away from the stock earlier, the latest place that gets
     /// it past. `false` (and `w` as it was) where none does.
-    fn turn_earlier(&mut self, w: &mut Vec<At>, floor: usize) -> bool {
+    fn turn_earlier(&mut self, w: &mut Vec<At>, own: &mut Own, floor: usize) -> bool {
         let full = w.len();
         let tail: Vec<(Pose, f64, f64)> = w.iter().map(|a| (a.pose, a.load, a.t)).collect();
         for k in BACK {
             if full <= k + floor {
                 break;
             }
-            self.pop_to(w, full - k);
+            self.pop_to(w, own, full - k);
             let mut good = 0;
             // Past the place it stuck at, with a third of the width spare.
             for _ in 0..2 * k + 8 {
                 let Some(a) = w.last() else { break };
                 let q = self.next(a.pose, -1.0, self.law.step);
                 let l = self.load(a.pose, q, f64::INFINITY);
-                if l > self.law.limit - SPARE || self.hard.depth(q.p).is_none() || self.hard.depth(mid(a.pose.p, q.p)).is_none() {
+                if l > self.law.limit - SPARE || self.hard.depth(q.p).is_none() || self.hard.depth(mid(a.pose.p, q.p)).is_none() || self.blocked(own, w.len().saturating_sub(1), a.pose.p, q.p) {
                     good = 0;
                     break;
                 }
-                self.push(w, (q, l, -1.0));
+                self.push(w, own, (q, l, -1.0));
                 good += 1;
                 if good > k && l < 0.67 * self.law.target {
                     break;
@@ -282,9 +302,9 @@ impl Steer<'_> {
             if good > k {
                 return true;
             }
-            self.pop_to(w, full - k);
+            self.pop_to(w, own, full - k);
             for &s in &tail[full - k..] {
-                self.push(w, s);
+                self.push(w, own, s);
             }
         }
         false
@@ -296,6 +316,7 @@ impl Steer<'_> {
         let law = self.law;
         let mark = self.grid.mark();
         let mut w: Vec<At> = vec![At { pose: s.pose, t: 0.0, load: 0.0, mark, fresh: false }];
+        let mut own = Own::default();
         let mut end = End::Cap;
         // Straight on to the place the pass was asked to start cutting at.
         let n = (s.straight / law.step).ceil().max(0.0) as usize;
@@ -303,19 +324,19 @@ impl Steer<'_> {
             let Some(a) = w.last() else { break };
             let q = self.next(a.pose, 0.0, s.straight / n as f64);
             let l = self.load(a.pose, q, law.target);
-            if l > law.target || !self.open(q) {
+            if l > law.target || !self.open(q) || self.blocked(&own, w.len().saturating_sub(1), a.pose.p, q.p) {
                 break;
             }
-            self.push(&mut w, (q, l, 0.0));
+            self.push(&mut w, &mut own, (q, l, 0.0));
         }
         let (mut back, mut floor) = (0, 0);
         let most_idle = (IDLE_PER_R * law.r).max(1.5 * std::f64::consts::PI * law.turn);
         let mut idle = 0.0;
         while w.len() < MAX_STEPS {
             let Some(a) = w.last() else { break };
-            match self.choose(a.pose, a.t) {
+            match self.choose(a.pose, a.t, &own, w.len().saturating_sub(1)) {
                 Ok((q, l, t)) => {
-                    self.push(&mut w, (q, l, t));
+                    self.push(&mut w, &mut own, (q, l, t));
                     let fresh = w.last().is_some_and(|a| a.fresh);
                     idle = if l > law.bite && fresh { 0.0 } else { idle + law.step };
                     if idle > most_idle {
@@ -324,7 +345,7 @@ impl Steer<'_> {
                     }
                 }
                 Err(why) => {
-                    if why == End::Full && back < MAX_BACK && self.turn_earlier(&mut w, floor) {
+                    if why == End::Full && back < MAX_BACK && self.turn_earlier(&mut w, &mut own, floor) {
                         back += 1;
                         // Never back over the same place twice.
                         floor = w.len().saturating_sub(4);

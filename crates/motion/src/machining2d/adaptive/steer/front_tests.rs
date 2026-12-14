@@ -41,7 +41,7 @@ fn run(deg: f64, len: f64, n: usize, turn: f64) -> (Run, Region, Region) {
     let fence = legal.offset_round(-INSET, 2.5e-4).map_err(|e| e.to_string()).and_then(|l| Fence::new(&l)).unwrap_or_else(|e| panic!("{e}"));
     let mut grid = Grid::new(&reach, cell_for(0.02, 2.0 * R)).unwrap_or_else(|e| panic!("{e}"));
     let cutter = Cutter::new(R, grid.h);
-    let mut st = Steer { grid: &mut grid, cutter: &cutter, fence: &fence, hard: &hard, law: law(turn) };
+    let mut st = Steer { grid: &mut grid, cutter: &cutter, fence: &fence, hard: &hard, law: law(turn), barrier: None };
     let (mut passes, mut left) = (Vec::new(), Vec::new());
     let t0 = std::time::Instant::now();
     for k in 1..=n {

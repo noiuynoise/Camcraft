@@ -55,11 +55,39 @@ fn kind(p: &Plan, w: usize) -> String {
     }
 }
 
-/// The crossing pairs of a plan, less a loop walk's own pairs (its way-backs
-/// against its cutting halves: split out and lifted elsewhere).
-pub(super) fn bad_pairs(p: &Plan) -> Vec<(usize, usize)> {
+/// The crossing pairs of a plan, split into (the pairs that break law (a),
+/// the excepted ones): a loop walk crossing itself is excepted (its
+/// way-backs against its cutting halves, split out and lifted elsewhere).
+fn pairs(p: &Plan) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
     let walks: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
-    crossing_pairs(&walks).into_iter().filter(|&(a, b)| !(a == b && p.walks[a].loops > 0)).collect()
+    crossing_pairs(&walks).into_iter().partition(|&(a, b)| !(a == b && p.walks.get(a).is_some_and(|w| w.loops > 0)))
+}
+
+/// The pin: the walks of every steered plan of ACC-2, S, T and Q, at no
+/// minimum radius and at 2 mm, never cross each other or themselves; the
+/// one exception, named, is a loop walk crossing itself.
+#[test]
+fn steered_walks_never_cross() {
+    let cases: Vec<_> = [None, Some(2.0)].into_iter().flat_map(|rho| shapes().into_iter().map(move |(id, _, area, stock)| (id, rho, area, stock))).collect();
+    let results: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = cases
+            .iter()
+            .map(|(id, rho, area, stock)| {
+                sc.spawn(move || match plan(area, stock, &ask(*rho), LOAD, true, Caps::default()) {
+                    Err(e) => format!("{id} {rho:?}: refused: {e}"),
+                    Ok(p) => {
+                        let (bad, excepted) = pairs(&p);
+                        let named: Vec<String> = excepted.iter().map(|&(a, _)| format!("loop walk {a} ({} loops) crossing itself", p.walks[a].loops)).collect();
+                        println!("{id} {rho:?}: {} walks, excepted: {named:?}", p.walks.len());
+                        if bad.is_empty() { String::new() } else { format!("{id} {rho:?}: walks cross: {bad:?}") }
+                    }
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap_or_else(|_| "a plan panicked".into())).collect()
+    });
+    let bad: Vec<&String> = results.iter().filter(|s| !s.is_empty()).collect();
+    assert!(bad.is_empty(), "{bad:?}");
 }
 
 /// The diagnostic: each crossing pair with where it sits on each walk.
@@ -82,6 +110,9 @@ fn list_crossings() {
             };
             let walks: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
             let all = crossings(&walks);
+            if std::env::var_os("CROSS_NOTES").is_some() {
+                println!("{:#?}", p.notes);
+            }
             println!("== {id} r{:?}: {} walks, {} crossings, {:.1} s, pairs {:?}", rho, p.walks.len(), all.len(), t.elapsed().as_secs_f64(), crossing_pairs(&walks));
             let mut last = (usize::MAX, usize::MAX);
             let mut n = 0;

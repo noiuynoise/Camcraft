@@ -5,6 +5,7 @@
 //! the next start (`link`). The concept is the user's (2D Adaptive ledger,
 //! DM, 2026-12-14); the details are our own design. Not wired into the app.
 
+mod barrier;
 mod fence;
 mod front;
 mod grid;
