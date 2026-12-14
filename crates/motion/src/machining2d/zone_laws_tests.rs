@@ -183,7 +183,8 @@ fn trace_films() {
         for f in acc().into_iter().chain(parts()).chain(sheet_fixtures()).filter(|f| if only.is_empty() { !["Et", "Pt", "Q5t"].contains(&f.id.as_str()) } else { only.split(',').any(|o| o == f.id) }) {
             sc.spawn(move || {
                 let t0 = std::time::Instant::now();
-                let (path, region, air) = match posted(&f, PassStart::Auto) { Ok(x) => x, Err(e) => { println!("FILM {}: REFUSED {e}", f.id); return; } };
+                let start = if std::env::var("OUTSIDE").is_ok() { PassStart::Outside } else { PassStart::Auto };
+                let (path, region, air) = match posted(&f, start) { Ok(x) => x, Err(e) => { println!("FILM {}: REFUSED {e}", f.id); return; } };
                 let t1 = t0.elapsed().as_secs_f64();
                 if !air {
                     let w = judged(&path, &region, &f.stock);

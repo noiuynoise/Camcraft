@@ -121,6 +121,8 @@ commits.
   decision 8 apply, when its routed floor links have missed 256 times
   (`ROUTE_MISSES_MAX`), or have missed at least 64 times and 12 times for
   every link that landed, plus one (`ROUTE_MISSES_PER_LINK`).
+  Superseded: the spent budget ends the search, not the plan
+  (`p3-v1-feed-link-in-stock.md`).
 - Measured on every zone-plan fixture (motion `machining2d`, and the app's
   air-verify, part-out-of-stock, zero-margin-island and DXF suites): the
   most misses is 160, on the neighbour past the stock (19 landed, the plan

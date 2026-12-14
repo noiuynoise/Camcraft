@@ -219,14 +219,37 @@ fn a_run_no_link_reaches_leaves_its_material_for_the_passes_after_it() {
 }
 
 /// A router that lands no link at all, and no return over the plane, spends
-/// its budget: the plan is refused in its words, never left to search on.
+/// its budget and is not left to search on: the plan ends, says what it left
+/// standing, and leaves more than the pocket's rest gate takes.
 #[test]
-fn a_plan_whose_links_all_miss_is_refused_by_the_route_budget() {
+fn a_plan_whose_links_all_miss_ends_and_leaves_more_than_the_rest_gate_takes() {
     let Some((_, area, stock)) = fixtures().into_iter().find(|f| f.0.starts_with('A')) else { panic!("no A") };
     match super::air_zones::air_zones_with(&area, &stock, &ask(), 0..usize::MAX) {
-        Err(e) => assert!(e.contains("found no route through the cleared floor") && e.contains("(0 landed)"), "{e}"),
-        Ok(z) => panic!("planned with no link: {:?}", z.notes),
+        Ok(z) => {
+            assert!(z.notes.iter().any(|n| n.contains("runs no link reaches are left standing")), "{:?}", z.notes);
+            assert!(z.rest > HSM_REST_MAX, "rest {:.4}", z.rest);
+        }
+        Err(e) => panic!("refused for its misses, not for what it leaves: {e}"),
     }
+}
+
+/// The diamond that touches the stock edge (T) spends its search for routes
+/// on the way: it is cut whole all the same, a pass no lifted link reaches
+/// returned to over the retract plane. The one run skipped starts in stock
+/// beside the tip, its lead on a posted walk: the passes after it cut it.
+#[test]
+fn the_diamond_on_the_stock_edge_is_cut_whole_past_its_route_budget() {
+    let Some(f) = super::air_zones_fixtures::sheet_fixtures().into_iter().find(|f| f.id == "T") else { panic!("no T") };
+    let a = ask_at(f.load);
+    let z = match air_zones(&f.area, &f.stock, &a) {
+        Ok(z) => z,
+        Err(e) => panic!("T: {e}"),
+    };
+    safe("T", &f.stock, &z, &a);
+    assert!(z.worst.0 <= a.limit && z.hops() == 0, "load {:.3}, hops {}", z.worst.0, z.hops());
+    let skipped: Vec<_> = z.notes.iter().filter(|n| n.contains("left standing")).collect();
+    assert!(skipped.iter().all(|n| n.starts_with("1 runs")), "{skipped:?}");
+    assert!(z.rest < 0.001, "rest {:.4}", z.rest);
 }
 
 /// At the default load the 12 wide neck stalls: a pass into its concave

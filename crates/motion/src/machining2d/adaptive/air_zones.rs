@@ -27,10 +27,12 @@ const ROUTE_MARGIN_CELLS: f64 = 2.0;
 /// under Outside) ran for hours. The fixtures' most is 160 (the neighbour
 /// past the stock: 19 links landed, the plan made).
 /// On the plot sheet (bug 3) the most in a plan made is 75 (M).
+/// Once spent, no route is searched for: a pass no straight link reaches is
+/// returned to over the retract plane, and the plan goes on.
 pub(super) const ROUTE_MISSES_MAX: usize = 256;
 
 /// From [`ROUTE_MISSES_EARLY`] misses on, a plan whose misses reach this
-/// many for each link that landed (plus one) is refused early: its links
+/// many for each link that landed (plus one) searches no more: its links
 /// do not reach the floor. The fixtures' most is 8.0 a link; the band
 /// under Outside reads 10 to 16 from its 32nd miss on. On the plot
 /// sheet (bug 3) the most in a plan made is 9.4 a link (H).
@@ -112,6 +114,8 @@ pub(super) struct Links<'a> {
     misses: std::cell::Cell<usize>,
     /// The links that landed ([`ROUTE_MISSES_PER_LINK`]).
     landed: usize,
+    /// The returns over the retract plane taken with the search spent.
+    unsearched: usize,
     /// The link calls refused, by their count (a test's knob: a run no
     /// link reaches).
     #[cfg(test)]
@@ -121,6 +125,13 @@ pub(super) struct Links<'a> {
 }
 
 impl Links<'_> {
+    /// Is the search for routes spent ([`ROUTE_MISSES_MAX`],
+    /// [`ROUTE_MISSES_PER_LINK`])?
+    fn spent(&self) -> bool {
+        let n = self.misses.get();
+        n >= ROUTE_MISSES_MAX || (n >= ROUTE_MISSES_EARLY && n >= ROUTE_MISSES_PER_LINK.saturating_mul(self.landed.saturating_add(1)))
+    }
+
     fn law<'b>(&'b self, s: &'b Stock) -> LinkLaw<'b> {
         LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, stock: Some(self.stock), r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit, lift: self.lift }
     }
@@ -160,7 +171,7 @@ impl FloorRouter<Stock> for Links<'_> {
         // walls (the cells are read off a stock with the walls widened),
         // so they are legal centres exactly; its legs are proved on the
         // stock itself.
-        let spent = self.spent().is_some();
+        let spent = self.spent();
         let find = |tail: &[Point2], p: &Piece| {
             law.find(from, tail, p, None).or_else(|| {
                 // Past the budget only straight links are tried.
@@ -201,15 +212,8 @@ impl FloorRouter<Stock> for Links<'_> {
         let p = landing(lead, pass);
         let ret = self.law(s).over(&p, self.stock)?;
         self.legs.push(legs(*ret.down.first()?, &ret));
+        self.unsearched += usize::from(self.spent());
         Some(ret)
-    }
-
-    fn spent(&self) -> Option<String> {
-        let (n, landed) = (self.misses.get(), self.landed);
-        let rate = n >= ROUTE_MISSES_EARLY && n >= ROUTE_MISSES_PER_LINK.saturating_mul(landed.saturating_add(1));
-        (n >= ROUTE_MISSES_MAX || rate).then(|| {
-            format!("its floor links found no route through the cleared floor {n} times ({landed} landed) - over the most a level's plan may search in vain, so the zone plan from the air is not made")
-        })
     }
 
     fn entered(&mut self, spot: Point2, helix_r: f64) {
@@ -310,12 +314,15 @@ pub(super) fn air_zones_with(area: &Region, stock: &Region, ask: &Ask, #[cfg(tes
     let merge = ask.tune.min_radius.map_or(0.0, |rho| (0.25 * rho).min(0.5 * step));
     let mut st = Stock { ras, r, rim, step, merge };
     let band = map.keep.offset(ask.leave + ROUTE_MARGIN_CELLS * ras0.h).map_err(|e| e.to_string())?;
-    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), stock, solid: solid_cells(&ras0), bite, orbit: (Point2::default(), 0.0), lift: ask.tune.lift(), kept: Kept::default(), misses: std::cell::Cell::new(0), landed: 0, #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
+    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), stock, solid: solid_cells(&ras0), bite, orbit: (Point2::default(), 0.0), lift: ask.tune.lift(), kept: Kept::default(), misses: std::cell::Cell::new(0), landed: 0, unsearched: 0, #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
     let plan = zones::plan(&map, ask, &mut st, &mut links).map_err(|e| e.to_string())?;
     let mut notes = plan.notes;
     let highs = plan.joins.iter().flatten().filter(|j| j.high).count();
     if highs > 0 {
         notes.push(format!("{highs} returns go over the retract plane, where no lifted one runs clear of the stock"));
+    }
+    if links.unsearched > 0 {
+        notes.push(format!("{} of them with no route searched for: {} searches through the cleared floor had found none", links.unsearched, links.misses.get()));
     }
     let travel = travel(&ras0, &plan.walks, &plan.joins, (r, rim, step, bite));
     // The gates' own reading: the walks on a fresh stock.

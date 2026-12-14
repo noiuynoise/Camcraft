@@ -37,10 +37,6 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         for Walk { pts, on, lead, tail, .. } in t.walks {
             links += self.post_cutting(pts, on, &lead, &tail, true)?;
         }
-        // A spent router costs the plan only where a run went uncut for it.
-        if self.unlinked > 0 && let Some(why) = self.router.spent() {
-            return refuse(format!("{label}: {why}"));
-        }
         // A walk ending on a whole ring: the next ring may run on from it.
         self.prev = last.and_then(|i| sts.get_mut(i)).and_then(|st| st.ring.take());
         Ok(links)

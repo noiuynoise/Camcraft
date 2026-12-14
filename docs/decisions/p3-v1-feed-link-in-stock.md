@@ -57,6 +57,12 @@ air lead, and the rest of the lead is cut at the floor, a Cut in role, feed and
 load limit; last, the return goes over the retract plane (`lift_over`), its
 column and its ramp proved by the same figure.
 
+The route budget (`ROUTE_MISSES_*`, decision 8a of `6102-open-edge-air-entry`)
+no longer refuses a plan. It bounds the search: once spent, only straight links
+are tried, then the retract plane, and a note counts those returns. What a plan
+leaves is judged by the rest gate. Why: a missed route cost a pass when the
+budget was written; it costs a retract now, and T, K and Pt were refused for it.
+
 The closed plan (`lift`) and the ring plan from the air (`air_links`) prove their
 links on the same stock by the same figure: the material each of them starts on.
 
