@@ -7,9 +7,8 @@
 
 use super::fixture::{Fixture, Loop, MachiningSide};
 use super::geom::{P2, edges, pt_seg};
-use camcraft_app::commands::{AddTool, CreateSetup, History, ImportModel, SetStock};
+use camcraft_app::commands::{AddTool, CreateSetup, History, ImportModel, SetStock, SetStockSourceOnly};
 use camcraft_app::geometry::{Point3, feature::{LoopKind, chain_points, chains}};
-use camcraft_app::machining2d::AdaptiveMethod;
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::model;
 use camcraft_app::operation::{AreaControls, FeatureSel, GeoSel, Height, LoopSide, OpParams, SrcRef};
@@ -21,11 +20,13 @@ use flecs_ecs::prelude::World;
 
 pub const PART: &str = "part";
 pub const OP: &str = "ACC";
+const ROUGH: &str = "rough";
 
 /// Why a fixture cannot be an operation yet. Each one is a feature of the
 /// plan that a later phase builds; `lower` then maps it.
 pub const NO_CONTOUR: &str = "a selected stock contour is not supported yet (P5, DA)";
 pub const NO_LEAD_OUT: &str = "an arc lead-out is not supported yet (P2, A7)";
+pub const NO_RISE: &str = "a vertical arc before and after a lead is not supported yet (P2, DD6)";
 
 /// The three things that make an operation.
 #[derive(Clone, Debug)]
@@ -47,8 +48,17 @@ pub fn world_of(f: &Fixture) -> (World, History) {
     let ((x0, y0), (x1, y1)) = f.stock;
     let z0 = if f.part.base.is_some() { 0.0 } else { f.bottom };
     let shape = StockShape::Box { dx: x1 - x0, dy: y1 - y0, dz: f.top - z0 };
-    let at = Location { pos: Point3::new(0.5 * (x0 + x1), 0.5 * (y0 + y1), z0), ..Default::default() };
+    let mut at = Location { pos: Point3::new(0.5 * (x0 + x1), 0.5 * (y0 + y1), z0), ..Default::default() };
+    let mut shape = shape;
+    if let Some(rough) = f.rough_mesh() {
+        h.execute(&world, ImportModel::from_mesh(ROUGH, rough));
+        (shape, at) = (StockShape::FromModel { source: ROUGH.into() }, Location::default());
+    }
     h.execute(&world, SetStock::new(&world, shape, at).expect("stock"));
+    if f.rough.is_some() {
+        // The rough body is stock, not a part to keep.
+        h.execute(&world, SetStockSourceOnly::new(&world, true).expect("stock only"));
+    }
     (world, h)
 }
 
@@ -101,19 +111,19 @@ pub fn params(f: &Fixture) -> OpParams {
         tune: camcraft_app::links::AdaptiveTune { min_radius: f.asks.min_radius, link_feed: f.asks.link_feed, ..Default::default() },
         rest: None,
         stepover: 4.0,
-        stock_to_leave: 0.0,
+        stock_to_leave: f.leave,
         clearance_z: Height::fixed(f.top + 15.0),
         retract_z: None,
-        top_z: Height::fixed(f.top),
+        top_z: Height::fixed(f.op_top()),
         bottom_z: Height::fixed(f.bottom),
         stepdown: f.stepdown,
         feed: f.feed,
         plunge_feed: f.plunge_feed,
-        climb: true,
+        climb: f.climb,
         entry: Entry3D::Helix,
         helix_radius: f.helix_radius,
         optimal_load: f.load,
-        method: AdaptiveMethod::Spiral,
+        method: f.method,
         troch: Default::default(),
         tilt: None,
         blend_turns: false,
@@ -134,6 +144,9 @@ pub fn lower(world: &World, f: &Fixture) -> Result<Lowered, &'static str> {
     }
     if f.asks.lead_out.is_some() {
         return Err(NO_LEAD_OUT);
+    }
+    if f.asks.rise_in.or(f.asks.rise_out).is_some() {
+        return Err(NO_RISE);
     }
     let (mut items, mut params) = (Vec::new(), params(f));
     let OpParams::Adaptive2D { loops, .. } = &mut params else { unreachable!("a 2D Adaptive") };

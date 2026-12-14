@@ -145,3 +145,58 @@ pub fn stepped(base: &[P2], upper: &[P2], shelf: &[P2], z0: f64, zs: f64, z1: f6
     cap(&mut f, upper, z1, true);
     Mesh::from_facets(f)
 }
+
+/// `o` and `i`, both round the origin, with a corner each at every angle
+/// where either has one: the ring between them is then plain quads.
+fn rays(o: &[P2], i: &[P2]) -> (Vec<P2>, Vec<P2>) {
+    let turn = std::f64::consts::TAU;
+    let mut at: Vec<f64> = o.iter().chain(i).map(|p| p.1.atan2(p.0).rem_euclid(turn)).collect();
+    at.sort_by(f64::total_cmp);
+    at.dedup_by(|a, b| *a - *b < 1e-7);
+    let on = |l: &[P2], a: f64| {
+        let d = (a.cos(), a.sin());
+        if let Some(&p) = l.iter().find(|p| (p.1.atan2(p.0).rem_euclid(turn) - a).abs() < 1e-7) {
+            return p;
+        }
+        let far = edges(l)
+            .filter_map(|(p, q)| {
+                let e = (q.0 - p.0, q.1 - p.1);
+                let den = d.0 * e.1 - d.1 * e.0;
+                let (s, t) = ((p.0 * e.1 - p.1 * e.0) / den, (p.0 * d.1 - p.1 * d.0) / den);
+                (den.abs() > 1e-12 && s > 0.0 && (-1e-9..=1.0 + 1e-9).contains(&t)).then_some(s)
+            })
+            .fold(0.0, f64::max);
+        (far * d.0, far * d.1)
+    };
+    (at.iter().map(|&a| on(o, a)).collect(), at.iter().map(|&a| on(i, a)).collect())
+}
+
+/// The flat face of `l`, which sees the origin from every corner.
+fn fan(f: &mut Vec<Triangle>, l: &[P2], z: f64, up: bool) {
+    for (a, b) in edges(l) {
+        let (a, b) = if up { (a, b) } else { (b, a) };
+        f.push(Triangle::new(at((0.0, 0.0), z), at(a, z), at(b, z)));
+    }
+}
+
+/// The plate `o` from `z0` to `zs` with the boss `i` on it to `z1`.
+pub fn pedestal(o: &[P2], i: &[P2], z0: f64, zs: f64, z1: f64) -> Mesh {
+    let ((o, i), mut f) = (rays(o, i), Vec::new());
+    walls(&mut f, &o, z0, zs, true);
+    walls(&mut f, &i, zs, z1, true);
+    fan(&mut f, &o, z0, false);
+    ring_cap(&mut f, &o, &i, zs, true);
+    fan(&mut f, &i, z1, true);
+    Mesh::from_facets(f)
+}
+
+/// The block `o` from `z0` to `z1` with the pocket `i` in it down to `zs`.
+pub fn pocketed(o: &[P2], i: &[P2], z0: f64, zs: f64, z1: f64) -> Mesh {
+    let ((o, i), mut f) = (rays(o, i), Vec::new());
+    walls(&mut f, &o, z0, z1, true);
+    walls(&mut f, &i, zs, z1, false);
+    fan(&mut f, &o, z0, false);
+    ring_cap(&mut f, &o, &i, z1, true);
+    fan(&mut f, &i, zs, true);
+    Mesh::from_facets(f)
+}

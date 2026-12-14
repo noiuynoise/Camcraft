@@ -53,7 +53,7 @@ impl Stock {
         let n = |a: f64, b: f64| ((b - a + 2.0 * m) / CELL).ceil() as usize;
         let mut s = Stock { x0: lo.0 - m, y0: lo.1 - m, nx: n(lo.0, hi.0), ny: n(lo.1, hi.1), top: Vec::new(), wall: Vec::new() };
         s.wall = (0..s.nx * s.ny).map(|i| f.in_wall(s.center(i))).collect();
-        s.top = (0..s.nx * s.ny).map(|i| if !s.wall[i] && inside(&outline, s.center(i)) { f.top } else { f64::NEG_INFINITY }).collect();
+        s.top = (0..s.nx * s.ny).map(|i| if !s.wall[i] && inside(&outline, s.center(i)) { f.top_at(s.center(i)) } else { f64::NEG_INFINITY }).collect();
         s
     }
 
@@ -158,14 +158,15 @@ impl Stock {
     }
 
     /// The cells a disc of radius `r` covers from a legal centre: one at
-    /// `r` or more from the part and, with `bend`, on a path that never
+    /// `r` (and the stock to leave) or more from the part and, with `bend`, on a path that never
     /// turns tighter than that radius (the legal set opened by it).
     pub fn reach(&self, f: &Fixture, r: f64, bend: Option<f64>) -> Vec<bool> {
         let walls = f.walls();
+        let off = r + f.leave;
         let legal: Vec<bool> = (0..self.cells())
             .map(|i| {
                 let p = self.center(i);
-                !self.wall[i] && walls.iter().flat_map(|l| edges(l)).all(|(a, b)| pt_seg(p, a, b) >= r)
+                !self.wall[i] && walls.iter().flat_map(|l| edges(l)).all(|(a, b)| pt_seg(p, a, b) >= off)
             })
             .collect();
         let legal = match bend {
@@ -176,7 +177,8 @@ impl Stock {
             }
             None => legal,
         };
-        self.within(&legal, r)
+        // Half a cell for the nearest legal centre being one of the grid.
+        self.within(&legal, r + 0.5 * CELL)
     }
 
     /// The cells whose centre is within `r` of a cell centre of `set`.

@@ -20,8 +20,9 @@ use serde_json::{Value, json};
 const CUT: f64 = 1200.0;
 const FAST: f64 = 3000.0;
 
-pub fn whole(method: AdaptiveMethod) -> Probe {
-    Probe { area: Area::WholePart, start: PassStart::Auto, method }
+/// The whole part picked; the method is the fixture's own.
+pub fn whole() -> Probe {
+    Probe { area: Area::WholePart, start: PassStart::Auto }
 }
 
 fn tuned(l: Lowered, tune: AdaptiveTune) -> Lowered {
@@ -33,7 +34,7 @@ fn tuned(l: Lowered, tune: AdaptiveTune) -> Lowered {
 }
 
 fn made(f: &Fixture, method: AdaptiveMethod, tune: AdaptiveTune) -> Made {
-    match run_by(f, |w, f| whole(method).lower(w, f).map(|l| tuned(l, tune))) {
+    match run_by(&Fixture { method, ..f.clone() }, |w, f| whole().lower(w, f).map(|l| tuned(l, tune))) {
         Outcome::Made(m) => *m,
         other => panic!("{other:?}"),
     }
@@ -78,7 +79,7 @@ fn the_links_run_at_the_link_feed_and_nothing_else_moves() {
     }
     // The checker, which shares no code with the planner, agrees.
     let f = acc2().asking(Asks { link_feed: Some(FAST), ..Asks::default() });
-    let j = judged(&f, run_by(&f, |w, f| whole(AdaptiveMethod::Spiral).lower(w, f)));
+    let j = judged(&f, run_by(&f, |w, f| whole().lower(w, f)));
     for want in [Check::Strategy, Check::Feeds] {
         let got = j.verdicts.iter().find(|(c, _)| *c == want).map(|(_, v)| v);
         assert!(matches!(got, Some(Verdict::Pass(_))), "{want:?}: {got:?}");
@@ -119,7 +120,7 @@ fn the_trochoidal_method_says_that_it_does_not_read_the_height() {
 fn a_setting_that_means_nothing_is_refused_at_the_door_by_name() {
     let f = acc2();
     let (world, mut h) = world_of(&f);
-    let l = whole(AdaptiveMethod::Spiral).lower(&world, &f).expect("a road");
+    let l = whole().lower(&world, &f).expect("a road");
     let edit = |tune| {
         let t = tuned(Lowered { src: l.src.clone(), params: l.params.clone(), area: l.area.clone() }, tune);
         CreateOperation::new(&world, OP, tool_name(&f), t.src, t.params).map(|_| ()).map_err(|e| e.to_string())
@@ -148,7 +149,7 @@ fn a_setting_that_means_nothing_is_refused_at_the_door_by_name() {
 fn the_file_holds_the_settings_only_when_set_and_the_stamp_reads_them() {
     let f = acc2();
     let (world, _h) = world_of(&f);
-    let with = |tune| tuned(whole(AdaptiveMethod::Spiral).lower(&world, &f).expect("a road"), tune);
+    let with = |tune| tuned(whole().lower(&world, &f).expect("a road"), tune);
     let keys = ["microlift_height", "link_feed", "min_cutting_radius"];
     let plain = with(AdaptiveTune::NONE);
     let json = project::params_to_json(&plain.params);

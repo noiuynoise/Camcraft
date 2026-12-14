@@ -16,7 +16,7 @@ fn turning(f: Fixture, rho: f64) -> Fixture {
 }
 
 fn asked(f: &Fixture, method: AdaptiveMethod) -> Outcome {
-    run_by(f, |w, f| whole(method).lower(w, f))
+    run_by(&Fixture { method, ..f.clone() }, |w, f| whole().lower(w, f))
 }
 
 /// The road holds the minimum, clears what a cutter of that radius
@@ -68,7 +68,7 @@ fn a_radius_no_outside_corner_allows_is_refused_by_name() {
 #[test]
 fn an_arc_the_operation_makes_itself_obeys_the_minimum() {
     let refused = |f: &Fixture, change: &dyn Fn(&mut OpParams)| {
-        let got = run_by(f, |w, f| whole(Spiral).lower(w, f).map(|mut l| {
+        let got = run_by(f, |w, f| whole().lower(w, f).map(|mut l| {
             change(&mut l.params);
             l
         }));

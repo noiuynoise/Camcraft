@@ -5,7 +5,7 @@
 
 use super::fixture::Fixture;
 use super::lower::{Lowered, flat_face, params, pick};
-use camcraft_app::machining2d::{AdaptiveMethod, PassStart};
+use camcraft_app::machining2d::PassStart;
 use camcraft_app::operation::{AreaControls, BoundaryMode, BoundaryShape, Containment, ExtraBoundary, OpParams, SrcRef};
 use flecs_ecs::prelude::World;
 
@@ -28,7 +28,6 @@ pub enum Area {
 pub struct Probe {
     pub area: Area,
     pub start: PassStart,
-    pub method: AdaptiveMethod,
 }
 
 impl Probe {
@@ -45,8 +44,8 @@ impl Probe {
             Area::ShelfFace => (SrcRef::Selection(pick(flat_face(world, f.bottom))), AreaControls::default()),
         };
         let mut p = params(f);
-        if let OpParams::Adaptive2D { pass_start, method, .. } = &mut p {
-            (*pass_start, *method) = (self.start, self.method);
+        if let OpParams::Adaptive2D { pass_start, .. } = &mut p {
+            *pass_start = self.start;
         }
         Ok(Lowered { src, params: p, area })
     }

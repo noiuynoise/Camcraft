@@ -1,5 +1,5 @@
 //! 2D Adaptive acceptance (plan amendment A10): the net the whole rework is
-//! judged by. Each fixture ACC-1 to ACC-5 is a synthetic part, its stock and
+//! judged by. Each fixture ACC-1 to ACC-6 is a synthetic part, its stock and
 //! what a user picks and asks; `lower` makes it a real operation, the real
 //! Generate command and post gate run, and one checker that shares no code
 //! with the planner judges the posted path, check by check.
@@ -9,6 +9,7 @@
 //!   It fails where `lower` has no field for an ask, where the product
 //!   refuses, where a check finds a fault, and on the Offset rings fallback
 //!   whatever the theme. No pin is loosened to pass.
+//! - `whole_pins` asks everything at once and holds every check.
 //! - A probe is today's nearest road to the same cut. `baseline` prints every
 //!   road and check as `ACC|` rows and pins which checks fail: when a row
 //!   moves, the change that moved it says why.
@@ -31,58 +32,67 @@ use acceptance::check::Check::{self, *};
 use acceptance::fixture::{Asks, acc1, acc2, acc3, acc3b2, acc3b3, acc4, acc5};
 use acceptance::report::holds;
 
-const CLEARS: &[Check] = &[PartClear, AreaLeft, Strategy];
-const LOAD: &[Check] = &[Load];
-const AIR: &[Check] = &[DescentInAir];
-const LINKS: &[Check] = &[LinkClear];
-const LEADS: &[Check] = &[LeadIn, LeadOut, LinkClear, PartClear];
-const RADIUS: &[Check] = &[MinRadius, AreaLeft];
-const FEEDS: &[Check] = &[Feeds];
-const POSTS: &[Check] = &[Post];
+// Each theme holds the part, the stock, the load, the way down and the post
+// too: a path that keeps its leads by leaving stock keeps nothing.
+const CLEARS: &[Check] = &[PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+const LOAD: &[Check] = CLEARS;
+const AIR: &[Check] = CLEARS;
+const POSTS: &[Check] = CLEARS;
+const LINKS: &[Check] = &[LinkClear, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+const LEADS: &[Check] = &[LeadIn, LeadOut, LinkClear, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+const RADIUS: &[Check] = &[MinRadius, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+const FEEDS: &[Check] = &[Feeds, LinkClear, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
 
-/// A quarter circle of 3 mm on and off each walk.
-const ARCS: Asks = Asks { lead_in: Some(3.0), lead_out: Some(3.0), min_radius: None, link_feed: None };
-const TURN: Asks = Asks { lead_in: None, lead_out: None, min_radius: Some(2.0), link_feed: None };
-const FAST: Asks = Asks { lead_in: None, lead_out: None, min_radius: None, link_feed: Some(3000.0) };
+const NONE: Asks = Asks { lead_in: None, lead_out: None, rise_in: None, rise_out: None, min_radius: None, link_feed: None };
+/// A quarter circle of 3 mm on and off each walk, and an upright one of 1 mm
+/// (10% of D) before and after it.
+const ARCS: Asks = Asks { lead_in: Some(3.0), lead_out: Some(3.0), rise_in: Some(1.0), rise_out: Some(1.0), ..NONE };
+const TURN: Asks = Asks { min_radius: Some(2.0), ..NONE };
+/// The normal leads for a least turn R: 0.9 R flat and 0.5 R upright (DG),
+/// which no wall can stop.
+const BOTH: Asks = Asks { min_radius: Some(2.0), lead_in: Some(1.8), lead_out: Some(1.8), ..ARCS };
+const FAST: Asks = Asks { link_feed: Some(3000.0), ..NONE };
+/// The user's real setup: the arcs, the least turn and the link feed at once.
+const ALL: Asks = Asks { link_feed: FAST.link_feed, ..BOTH };
 
 #[test]
-#[ignore = "ACC: P4b (inside and outside in one operation)"]
+#[ignore = "ACC: P4b (inside and outside in one operation), then P3 (A11: a film under a link holds the post)"]
 fn acc1_clears() {
     holds(&acc1(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: P4b (inside and outside in one operation)"]
+#[ignore = "ACC: P4b (inside and outside in one operation), then P3 (A11: a film under a link holds the post)"]
 fn acc1_holds_the_load() {
     holds(&acc1(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: P4b (inside and outside in one operation)"]
+#[ignore = "ACC: P4b (inside and outside in one operation), then P3 (A11: a film under a link holds the post)"]
 fn acc1_enters_in_air() {
     holds(&acc1(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: P4b (inside and outside in one operation)"]
+#[ignore = "ACC: P4b (inside and outside in one operation), then P3 (A11: a film under a link holds the post)"]
 fn acc1_links_run_clear() {
     holds(&acc1(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: P4b (inside and outside in one operation), then P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: P4b (inside and outside in one operation), then P2 (A6, A7, DB, DD: arc leads), then P3 (A11: a film under a link holds the post)"]
 fn acc1_leads_are_arcs() {
-    holds(&acc1().asking(ARCS), LEADS);
+    holds(&acc1().asking(BOTH), LEADS);
 }
 
 #[test]
-#[ignore = "ACC: P4b (inside and outside in one operation)"]
+#[ignore = "ACC: P4b (inside and outside in one operation), then P2 (arc leads), then P3 (A11: a film under a link holds the post)"]
 fn acc1_keeps_the_min_radius() {
-    holds(&acc1().asking(TURN), RADIUS);
+    holds(&acc1().asking(BOTH), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: P4b (inside and outside in one operation)"]
+#[ignore = "ACC: P4b (inside and outside in one operation), then P3 (A11: a film under a link holds the post)"]
 fn acc1_links_at_the_link_feed() {
     holds(&acc1().asking(FAST), FEEDS);
 }
@@ -94,38 +104,38 @@ fn acc1_posts() {
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post)"]
 fn acc2_clears() {
     holds(&acc2(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post)"]
 fn acc2_holds_the_load() {
     holds(&acc2(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post)"]
 fn acc2_enters_in_air() {
     holds(&acc2(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post)"]
 fn acc2_links_run_clear() {
     holds(&acc2(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: P2 (A6, A7, DB, DD: arc leads), then P3 (A11: a film under a link holds the post)"]
 fn acc2_leads_are_arcs() {
-    holds(&acc2().asking(ARCS), LEADS);
+    holds(&acc2().asking(BOTH), LEADS);
 }
 
 #[test]
 fn acc2_keeps_the_min_radius() {
-    holds(&acc2().asking(TURN), RADIUS);
+    holds(&acc2().asking(BOTH), RADIUS);
 }
 
 #[test]
@@ -134,49 +144,49 @@ fn acc2_links_at_the_link_feed() {
 }
 
 #[test]
-#[ignore = "ACC: P3 (A11: a film under a link holds the post), and 4 Crossing findings"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post)"]
 fn acc2_posts() {
     holds(&acc2(), POSTS);
 }
 
 #[test]
-#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3_clears() {
     holds(&acc3(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3_holds_the_load() {
     holds(&acc3(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3_enters_in_air() {
     holds(&acc3(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3_links_run_clear() {
     holds(&acc3(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then P2 (A6, A7, DB, DD: arc leads), then P3 (A11: a film under a link holds the post)"]
 fn acc3_leads_are_arcs() {
     holds(&acc3().asking(ARCS), LEADS);
 }
 
 #[test]
-#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3_keeps_the_min_radius() {
     holds(&acc3().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D)"]
+#[ignore = "ACC: P5 (DA, selected stock contour) and A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3_links_at_the_link_feed() {
     holds(&acc3().asking(FAST), FEEDS);
 }
@@ -188,31 +198,31 @@ fn acc3_posts() {
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3b_2mm_clears() {
     holds(&acc3b2(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3b_2mm_holds_the_load() {
     holds(&acc3b2(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3b_2mm_enters_in_air() {
     holds(&acc3b2(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3b_2mm_links_run_clear() {
     holds(&acc3b2(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: A4 (band under D), then P2 (A6, A7, DB, DD: arc leads), then P3 (A11: a film under a link holds the post)"]
 fn acc3b_2mm_leads_are_arcs() {
     holds(&acc3b2().asking(ARCS), LEADS);
 }
@@ -234,31 +244,31 @@ fn acc3b_2mm_posts() {
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3b_3mm_clears() {
     holds(&acc3b3(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3b_3mm_holds_the_load() {
     holds(&acc3b3(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3b_3mm_enters_in_air() {
     holds(&acc3b3(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: A4 (band under D), then P3 (A11: a film under a link holds the post)"]
 fn acc3b_3mm_links_run_clear() {
     holds(&acc3b3(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: A4 (band under D), then P2 (A6, A7, DB, DD: arc leads), then P3 (A11: a film under a link holds the post)"]
 fn acc3b_3mm_leads_are_arcs() {
     holds(&acc3b3().asking(ARCS), LEADS);
 }
@@ -280,38 +290,38 @@ fn acc3b_3mm_posts() {
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post)"]
 fn acc4_clears() {
     holds(&acc4(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post)"]
 fn acc4_holds_the_load() {
     holds(&acc4(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post)"]
 fn acc4_enters_in_air() {
     holds(&acc4(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
+#[ignore = "ACC: P3 (A11: a film under a link holds the post)"]
 fn acc4_links_run_clear() {
     holds(&acc4(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: P2 (A6, A7, DB, DD: arc leads), then P3 (A11: a film under a link holds the post)"]
 fn acc4_leads_are_arcs() {
-    holds(&acc4().asking(ARCS), LEADS);
+    holds(&acc4().asking(BOTH), LEADS);
 }
 
 #[test]
 fn acc4_keeps_the_min_radius() {
-    holds(&acc4().asking(TURN), RADIUS);
+    holds(&acc4().asking(BOTH), RADIUS);
 }
 
 #[test]
@@ -326,43 +336,43 @@ fn acc4_posts() {
 }
 
 #[test]
-#[ignore = "ACC: P4b (over the move budget: levels leave the 2D budget)"]
+#[ignore = "ACC: P4b (over the move budget: levels leave the 2D budget), then P3 (A11: a film under a link holds the post)"]
 fn acc5_clears() {
     holds(&acc5(), CLEARS);
 }
 
 #[test]
-#[ignore = "ACC: P4b (the rings fallback cuts slots)"]
+#[ignore = "ACC: P4b (the rings fallback cuts slots), then P3 (A11: a film under a link holds the post)"]
 fn acc5_holds_the_load() {
     holds(&acc5(), LOAD);
 }
 
 #[test]
-#[ignore = "ACC: P4b (the rings fallback goes down in stock)"]
+#[ignore = "ACC: P4b (the rings fallback goes down in stock), then P3 (A11: a film under a link holds the post)"]
 fn acc5_enters_in_air() {
     holds(&acc5(), AIR);
 }
 
 #[test]
-#[ignore = "ACC: P4b (the rings fallback has no links to judge)"]
+#[ignore = "ACC: P4b (the rings fallback has no links to judge), then P3 (A11: a film under a link holds the post)"]
 fn acc5_links_run_clear() {
     holds(&acc5(), LINKS);
 }
 
 #[test]
-#[ignore = "ACC: P4b, then P2 (A6, A7, DB: arc lead-in and lead-out)"]
+#[ignore = "ACC: P4b, then P2 (A6, A7, DB, DD: arc leads), then P3 (A11: a film under a link holds the post)"]
 fn acc5_leads_are_arcs() {
     holds(&acc5().asking(ARCS), LEADS);
 }
 
 #[test]
-#[ignore = "ACC: P4b"]
+#[ignore = "ACC: P4b, then P3 (A11: a film under a link holds the post)"]
 fn acc5_keeps_the_min_radius() {
     holds(&acc5().asking(TURN), RADIUS);
 }
 
 #[test]
-#[ignore = "ACC: P4b"]
+#[ignore = "ACC: P4b, then P3 (A11: a film under a link holds the post)"]
 fn acc5_links_at_the_link_feed() {
     holds(&acc5().asking(FAST), FEEDS);
 }
