@@ -19,8 +19,11 @@
   part of it only. The notes name each place, and the operation carries one
   advisory warning, `LeadStraight`, with the two counts. No arc is made
   smaller and no operation is refused for it.
-- A pass end that runs into the wall at an angle is moved back by up to 2 mm
-  where its lead-out then fits, only when no more stock is left standing.
+- A straight lead adds no move: the pass starts or ends where the plan had
+  it, with the planner's own checked landing or lift. Its vertical arc stands
+  only where its run-in is clear of the walls and of all stock.
+- Each radius is 10 % of the tool diameter by default. A vertical radius of 0
+  is no vertical arc.
 - A closed pocket enters in its material on the helix or ramp, so its first
   pass has no arc lead-in, and that is no miss.
 
@@ -38,14 +41,16 @@ warning.
 **Changed for files that ask it.** `arc_xy` was readable on 2D Adaptive
 before (over MCP): it shrank the arc or left it out, on the first pass of a
 level only. It now means the lead-in of each pass. This holds also for a 2D
-Pocket on the Adaptive strategy, which runs the same plan. A file that does
-not set it is the same to the byte.
+Pocket on the Adaptive strategy, which runs the same plan. Its unset radius
+is now 10 % of the tool diameter, not the whole diameter. A file that does
+not set `arc_xy` is the same to the byte.
 
 **No project version step.** The new fields are written only when they are
 not the default. A CamCraft before this one drops them and cuts straight
 leads, which is a safe path.
 
-**Dropped.** A smaller arc where the asked one does not fit; a refusal of the
+**Dropped.** A search for another side or another start of a lead; a smaller
+arc where the asked one does not fit; a refusal of the
 operation; a refusal of a lead radius under the minimum cutting radius; a
 true G18/G19 arc for the vertical part (it is posted as short lines within
 tolerance; the arc stays a value up to one function, `lead_rise`).

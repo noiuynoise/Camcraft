@@ -15,7 +15,7 @@ use super::lift_split::seg_dist;
 use super::lift_swept::EDGE;
 use crate::load::DEFAULT_OPTIMAL_LOAD;
 
-fn fresh(z: &AirZones, stock: &Region, r: f64) -> Raster {
+pub(super) fn fresh(z: &AirZones, stock: &Region, r: f64) -> Raster {
     let m = &z.map;
     let (Some((lo, hi)), Some((rlo, rhi))) = (m.legal.bounds(), m.reach.bounds()) else { panic!("bounds") };
     let pad = (rlo.x - lo.x).max(rlo.y - lo.y).max(hi.x - rhi.x).max(hi.y - rhi.y).max(0.0) + 2.0 * r;
@@ -50,11 +50,25 @@ fn acc() -> Vec<(String, Region, Region, f64, bool)> {
     out
 }
 
+/// The ACC-like areas and the plot sheet's fixtures that plan in time: id,
+/// area, stock, load, Trochoidal.
+pub(super) fn fixtures() -> Vec<(String, Region, Region, f64, bool)> {
+    let mut jobs = acc();
+    jobs.extend(sheet_fixtures().into_iter().filter(|f| !["J", "K", "O", "R", "Rt", "Jt"].contains(&f.id.as_str())).map(|f| (f.id.clone(), f.area.clone(), f.stock.clone(), f.load, f.troch())));
+    jobs
+}
+
+/// The zone plan `z` as the leads read it.
+pub(super) fn plan_of<'a>(z: &'a AirZones, stock: &'a Region, a: &Ask, ras: &'a Raster, trim: bool) -> Plan<'a> {
+    let d = 2.0 * a.r;
+    let rim = crate::quality::rim_for(d, ras.h);
+    Plan { walks: &z.walks, joins: &z.joins, legal: &z.map.legal, ras, climb: a.climb, r: a.r, rim, step: a.r / 10.0, bound: deg_at_rim(a.limit, d, rim), bite: deg_at_rim(BITE_LOAD, d, rim), over_cut: true, trim, stock: Some(stock), orbit: None, column: None }
+}
+
 #[test]
 #[ignore = "scratch: how many lead arcs fit"]
 fn measure() {
-    let mut jobs: Vec<(String, Region, Region, f64, bool)> = acc();
-    jobs.extend(sheet_fixtures().into_iter().filter(|f| !["J", "K", "O", "R", "Rt", "Jt"].contains(&f.id.as_str())).map(|f| (f.id.clone(), f.area.clone(), f.stock.clone(), f.load, f.troch())));
+    let jobs = fixtures();
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|s| {
         for _ in 0..16 {
@@ -70,18 +84,21 @@ fn measure() {
                     };
                     let mut said = String::new();
                     let ras = fresh(&z, stock, a.r);
-                    let d = 2.0 * a.r;
-                    let rim = crate::quality::rim_for(d, ras.h);
+                    let rim = crate::quality::rim_for(2.0 * a.r, ras.h);
                     for (rho, deg, rise, trim) in [(1.0, 90.0, 1.0, false), (1.0, 90.0, 1.0, true), (1.8, 90.0, 1.0, false), (1.8, 90.0, 1.0, true), (3.0, 90.0, 1.0, false), (3.0, 90.0, 1.0, true), (1.0, 45.0, 1.0, false)] {
                         let s = LeadSpec { arc: Some(LeadArc { radius: rho, sweep: f64::to_radians(deg) }), rise };
-                        let p = Plan { walks: &z.walks, joins: &z.joins, legal: &z.map.legal, ras: &ras, climb: a.climb, r: a.r, rim, step: a.r / 10.0, bound: deg_at_rim(a.limit, d, rim), bite: deg_at_rim(BITE_LOAD, d, rim), over_cut: true, trim, orbit: None, column: None };
+                        let p = plan_of(&z, stock, &a, &ras, trim);
                         let l = led(&p, &LeadAsk { on: Some(s), off: Some(s) });
+                        let (cut_off, left) = trimmed(&z.walks, &l, stock, a.r);
+                        let mut bare = ras.clone();
+                        let planned = z.walks.iter().map(|w| bare.walk(w, a.r, rim, a.r / 10.0).0).fold(0.0, f64::max);
+                        let load = format!("worst {:.2} of {:.2} planned {:.2}|standing {} of {}|cut back {cut_off}, left {left:.5}", l.worst.0, p.bound, planned, l.standing, bare.standing());
                         let mut why: BTreeMap<String, usize> = BTreeMap::new();
                         l.missed.iter().for_each(|m| *why.entry(format!("{}{:?}", if m.onto { "on:" } else { "off:" }, m.why)).or_insert(0) += 1);
                         let n = |on: bool| l.ends.iter().filter(|e| if on { e.on.arc.is_some() } else { e.off.arc.is_some() }).count();
                         let at: Vec<String> = l.missed.iter().filter(|m| m.why != Miss::Cross).take(4).map(|m| format!("{}{:?}({:.1},{:.1})", m.walk, m.why, m.at.x, m.at.y)).collect();
                         let read = if !trim && deg == 90.0 { format!("{:.5?}", exact(&l, stock, a.r)) } else { String::new() };
-                        said += &format!("FIT|{id}|{} walks|r{rho} s{deg} rz{rise} trim {trim}|on {}/{}|off {}/{}|{why:?}|{at:?}|{read}\n", z.walks.len(), n(true), z.walks.len(), n(false), z.walks.len());
+                        said += &format!("FIT|{id}|{} walks|r{rho} s{deg} rz{rise} trim {trim}|on {}/{}|off {}/{}|{why:?}|{at:?}|{load}|{read}\n", z.walks.len(), n(true), z.walks.len(), n(false), z.walks.len());
                     }
                     print!("{said}");
                 }
@@ -90,6 +107,38 @@ fn measure() {
     });
 }
 
+/// The walk ends cut back for a lead, and the most stock (mm2) that only
+/// one of the pieces cut off would have cut: the final plan's walks and
+/// leads against the plan's own walks.
+fn trimmed(planned: &[Vec<Point2>], l: &Led, stock: &Region, r: f64) -> (usize, f64) {
+    let all: Vec<&[Point2]> = l.walks.iter().map(Vec::as_slice).chain(l.ends.iter().flat_map(|e| [&e.on.arc, &e.off.arc]).flatten().map(|a| &a.fan[..])).collect();
+    let (mut n, mut most) = (0, 0.0f64);
+    for (w, v) in planned.iter().zip(&l.walks) {
+        for onto in [true, false] {
+            let at = |w: &[Point2]| if onto { w.first().copied() } else { w.last().copied() };
+            let (Some(a), Some(b)) = (at(w), at(v)) else { continue };
+            if super::front::dist(a, b) < 1e-9 {
+                continue;
+            }
+            n += 1;
+            let mut off: Vec<Point2> = Vec::new();
+            let mut seg = w.clone();
+            if !onto {
+                seg.reverse();
+            }
+            for s in seg.windows(2) {
+                off.push(s[0]);
+                if seg_dist(b, s[0], s[1]) < 1e-6 {
+                    off.push(b);
+                    break;
+                }
+            }
+            let Some(left) = super::leads_trim::left_of(&off, all.iter().copied(), Some(stock), r) else { panic!("left") };
+            most = most.max(left.area());
+        }
+    }
+    (n, most)
+}
 
 /// The stadium of radius `r` about `a`-`b`, its arcs inscribed (so it is
 /// never more than the true sweep; half a micron under it).

@@ -3,25 +3,17 @@
 //! pass, its free end and its vertical arc clear of all stock. Ours; the
 //! geometry is `zones::arc_at`'s and `lead_rise`'s.
 
-use std::cell::OnceCell;
-
 use crate::geo2d::Point2;
 use crate::machining2d::lead_rise::Rise;
 
 use super::air_uncross::Kept;
 use super::front::dist;
 use super::leads::{End, LeadSpec, Miss, Plan};
+use super::leads_trim::{TRIM, TRIM_STEP, covered, shorter};
 use super::lift_link::{Leg, LinkLaw};
 use super::lift_swept::Swept;
 use super::raster::Raster;
 use super::zones::{Lead, arc_at};
-
-/// How far (mm) along a walk its lead may join it past its start (before
-/// its end), and the step between: only where the stretch left out leaves
-/// no more stock standing. A walk that runs out on a wall ends at a slant
-/// to it, and an arc off that very end would dip into the wall.
-const SLIDE: f64 = 2.0;
-const SLIDE_STEP: f64 = 0.1;
 
 fn unit(a: Point2, b: Point2) -> Option<Point2> {
     let l = dist(a, b);
@@ -34,31 +26,6 @@ fn free_dir(lead: &Lead, onto: bool) -> Point2 {
     let (x, y) = (f.x - lead.center.x, f.y - lead.center.y);
     let l = x.hypot(y).max(f64::MIN_POSITIVE);
     if lead.ccw { Point2::new(-y / l, x / l) } else { Point2::new(y / l, -x / l) }
-}
-
-/// `walk` less its first (`onto`) or last `cut` mm; `None` where it is too
-/// short for that.
-fn shorter(walk: &[Point2], onto: bool, cut: f64) -> Option<Vec<Point2>> {
-    let mut w = walk.to_vec();
-    if onto {
-        w.reverse();
-    }
-    let mut left = cut;
-    while let [.., a, b] = w[..] {
-        let l = dist(a, b);
-        if l > left + 1e-3 {
-            let t = left / l;
-            w.pop();
-            w.push(Point2::new(b.x + (a.x - b.x) * t, b.y + (a.y - b.y) * t));
-            if onto {
-                w.reverse();
-            }
-            return Some(w);
-        }
-        left = (left - l).max(0.0);
-        w.pop();
-    }
-    None
 }
 
 /// A lead that stands: the end it makes, and the walk as it then runs.
@@ -114,7 +81,7 @@ impl Shop<'_> {
     /// The arc of `s` at the end `end` of a walk that runs along `dir`
     /// there, curled to the side the tool has cleared; with the vertical
     /// arc where that one stands too.
-    fn arc(&self, (end, dir): (Point2, Point2), s: &LeadSpec, onto: bool, h: f64) -> Result<End, Miss> {
+    fn arc(&self, (end, dir): (Point2, Point2), s: &LeadSpec, onto: bool, h: f64, ras: &Raster) -> Result<End, Miss> {
         let p = self.p;
         let arc = arc_at(end, dir, s.arc.ok_or(Miss::Shape)?, onto, p.climb).ok_or(Miss::Shape)?;
         if !arc.legal(p.legal).unwrap_or(false) {
@@ -124,16 +91,16 @@ impl Shop<'_> {
             return Err(Miss::Cross);
         }
         // Read without its own cut first: never under the true reading.
-        if self.ras.peek(&arc.fan, p.rim, p.step) > p.bound && self.ras.clone().walk(&arc.fan, p.r, p.rim, p.step).0 > p.bound {
+        if ras.peek(&arc.fan, p.rim, p.step) > p.bound && ras.clone().walk(&arc.fan, p.r, p.rim, p.step).0 > p.bound {
             return Err(Miss::Load);
         }
         // A lead-out leaves the floor over what it cut itself.
         let after = (!onto).then(|| {
-            let mut ras = self.ras.clone();
-            ras.walk(&arc.fan, p.r, p.rim, p.step);
-            ras
+            let mut cut = ras.clone();
+            cut.walk(&arc.fan, p.r, p.rim, p.step);
+            cut
         });
-        let ras = after.as_ref().unwrap_or(&self.ras);
+        let ras = after.as_ref().unwrap_or(ras);
         let free = arc.free(onto);
         let air = p.column.filter(|_| self.own.0 == 0 && onto);
         if !ras.stock_clear(free, p.r) || !air.is_none_or(|clear| clear(free, free)) {
@@ -144,44 +111,38 @@ impl Shop<'_> {
     }
 
     /// The arc of `s` at the start (`onto`) or the end of `walk`, with the
-    /// walk as it then runs. `whole`: the stock before the walk.
-    pub(super) fn place(&self, walk: &[Point2], s: &LeadSpec, onto: bool, h: f64, whole: &Raster) -> Result<Stands, Miss> {
+    /// walk as it then runs. `whole`: the stock before the walk; `done`:
+    /// the walks before it.
+    ///
+    /// A walk that runs out on a wall ends at a slant to it, and an arc off
+    /// that very end dips into the wall. Such a walk is cut back to the
+    /// first place where the arc stands in the legal centres, if the rest
+    /// of the plan cuts all that the piece cut off would have.
+    pub(super) fn place(&self, walk: &[Point2], s: &LeadSpec, onto: bool, h: f64, whole: &Raster, done: &[Vec<Point2>]) -> Result<Stands, Miss> {
+        let p = self.p;
         let end = end_of(walk, onto).ok_or(Miss::Shape)?;
-        let whole_rise = |e: &End| e.rise.is_some() || s.rise <= 0.0;
-        let (mut flat, mut why): (Option<Stands>, Miss) = match self.arc(end, s, onto, h) {
-            Ok(e) if whole_rise(&e) || !self.p.trim => return Ok((e, walk.to_vec())),
-            Ok(e) => (Some((e, walk.to_vec())), Miss::Shape),
-            Err(m) if !self.p.trim => return Err(m),
-            Err(m) => (None, m),
-        };
-        // The stock the walk leaves whole: no shorter one may leave more.
-        let most = OnceCell::new();
-        let after = |pts: &[&[Point2]]| {
-            let mut ras = whole.clone();
-            pts.iter().for_each(|w| {
-                ras.walk(w, self.p.r, self.p.rim, self.p.step);
-            });
-            ras.standing()
-        };
-        for k in 1..=(SLIDE / SLIDE_STEP) as usize {
-            let Some(w) = shorter(walk, onto, k as f64 * SLIDE_STEP) else { break };
-            let Some(end) = end_of(&w, onto) else { continue };
-            match self.arc(end, s, onto, h) {
-                Ok(e) if whole_rise(&e) || flat.is_none() => {
-                    let fan = e.arc.as_ref().map_or(&[][..], |a| &a.fan);
-                    let pts: [&[Point2]; 2] = if onto { [fan, &w] } else { [&w, fan] };
-                    if after(&pts) <= *most.get_or_init(|| after(&[walk])) {
-                        if whole_rise(&e) {
-                            return Ok((e, w));
-                        }
-                        flat = Some((e, w));
-                    }
-                }
-                Ok(_) => {}
-                Err(m) => why = why.max(m),
-            }
+        match self.arc(end, s, onto, h, &self.ras) {
+            Ok(e) => return Ok((e, walk.to_vec())),
+            Err(Miss::Wall) if p.trim => {}
+            Err(m) => return Err(m),
         }
-        flat.ok_or(why)
+        let spec = s.arc.ok_or(Miss::Shape)?;
+        let fits = |w: &[Point2]| end_of(w, onto).and_then(|(at, dir)| arc_at(at, dir, spec, onto, p.climb)).is_some_and(|a| a.legal(p.legal).unwrap_or(false));
+        let Some((w, off)) = (1..=(TRIM / TRIM_STEP).round() as usize).map_while(|k| shorter(walk, onto, k as f64 * TRIM_STEP)).find(|(w, _)| fits(w)) else {
+            return Err(Miss::Wall);
+        };
+        let end = end_of(&w, onto).ok_or(Miss::Shape)?;
+        // A lead-out reads the stock the shorter walk leaves.
+        let cut = (!onto).then(|| {
+            let mut ras = whole.clone();
+            ras.walk(&w, p.r, p.rim, p.step);
+            ras
+        });
+        let e = self.arc(end, s, onto, h, cut.as_ref().unwrap_or(&self.ras))?;
+        let fan = e.arc.as_ref().map_or_else(Vec::new, |a| a.fan.clone());
+        let later = p.walks.get(self.own.0 + 1..).unwrap_or_default();
+        let rest = done.iter().chain(later).map(Vec::as_slice).chain([&w[..], &fan[..]]);
+        if covered(&off, rest, p.stock, p.r) { Ok((e, w)) } else { Err(Miss::Wall) }
     }
 }
 

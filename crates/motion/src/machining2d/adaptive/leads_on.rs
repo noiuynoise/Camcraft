@@ -41,24 +41,28 @@ pub(crate) fn lead_plan(
         ras.open_air(&Region::new(vec![Loop::new(pts)?])?.difference(s)?);
     }
     let rim = crate::quality::rim_for(d, ras.h);
-    Ok(led(
-        &Plan {
-            walks,
-            joins,
-            legal: center,
-            ras: &ras,
-            climb,
-            r,
-            rim,
-            step: r / 10.0,
-            bound: deg_at_rim(load, d, rim),
-            bite: deg_at_rim(BITE_LOAD, d, rim),
-            // A larger arc is no lead to the verifier's crossing law.
-            over_cut: [a.on, a.off].iter().flatten().filter_map(|s| s.arc).all(|l| l.radius <= crate::verify::LEAD_OVER_CUT_PER_D * d),
-            trim: false,
-            orbit,
-            column: Some(column),
-        },
-        a,
-    ))
+    let plan = Plan {
+        walks,
+        joins,
+        legal: center,
+        ras: &ras,
+        climb,
+        r,
+        rim,
+        step: r / 10.0,
+        bound: deg_at_rim(load, d, rim),
+        bite: deg_at_rim(BITE_LOAD, d, rim),
+        // A larger arc is no lead to the verifier's crossing law.
+        over_cut: [a.on, a.off].iter().flatten().filter_map(|s| s.arc).all(|l| l.radius <= crate::verify::LEAD_OVER_CUT_PER_D * d),
+        trim: true,
+        stock,
+        orbit,
+        column: Some(column),
+    };
+    let with = led(&plan, a);
+    // No walk is cut back where another one then reads more than the plan
+    // without leads does, past the load.
+    let mut bare = ras.clone();
+    let planned = walks.iter().map(|w| bare.walk(w, r, rim, plan.step).0).fold(plan.bound, f64::max);
+    Ok(if with.worst.0 > planned { led(&Plan { trim: false, ..plan }, a) } else { with })
 }

@@ -56,6 +56,7 @@ mod kernel;
 mod leads;
 mod leads_fit;
 mod leads_on;
+mod leads_trim;
 mod lift;
 mod lift_coarse;
 mod lift_lead;
@@ -368,6 +369,8 @@ impl Planner<'_> {
 mod tests;
 #[cfg(test)]
 mod leads_tests;
+#[cfg(test)]
+mod leads_dump;
 #[cfg(test)]
 mod lift_tests;
 #[cfg(test)]

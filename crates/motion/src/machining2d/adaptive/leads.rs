@@ -111,8 +111,10 @@ pub(super) struct Plan<'a> {
     /// May a lead cross the path of an earlier pass of its level? The tool
     /// stands there on floor that pass cut (decision DE).
     pub over_cut: bool,
-    /// Scratch: may a lead join a walk cut shorter?
+    /// May a walk be cut back where its lead then fits?
     pub trim: bool,
+    /// The outline of the stock (`None`: material everywhere).
+    pub stock: Option<&'a Region>,
     /// The descent's circle where it goes down in material: that walk owes
     /// no lead-in. `None`: it goes down in the air.
     pub orbit: Option<(Point2, f64)>,
@@ -180,7 +182,7 @@ pub(super) fn led(p: &Plan<'_>, a: &LeadAsk) -> Led {
             let bare = without_approach(planned, &shop.ras, p.r);
             shop.own = (k, own(&bare));
             let h = if k == 0 { s.rise } else { LIFTS[0] };
-            match shop.place(&bare, &s, true, h, &shop.ras) {
+            match shop.place(&bare, &s, true, h, &shop.ras, &out.walks) {
                 Ok((e, w)) => (Ok(e), w),
                 Err(why) => {
                     // A straight lead, its landing still on the vertical arc.
@@ -225,7 +227,7 @@ pub(super) fn led(p: &Plan<'_>, a: &LeadAsk) -> Led {
             // Off to a return's lift, or all the way up.
             let h = if p.joins.get(k + 1).is_some_and(Option::is_some) { LIFTS[0] } else { s.rise };
             let end = walk.last().copied().unwrap_or(at);
-            match shop.place(&walk, &s, false, h, &before) {
+            match shop.place(&walk, &s, false, h, &before, &out.walks) {
                 Ok((e, w)) => {
                     // Cut as it is posted: a shorter walk leaves its end.
                     shop.ras = before.clone();
