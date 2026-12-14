@@ -145,7 +145,7 @@ pub(super) fn region_of(v: &Value) -> Option<Region> {
             if pts.len() > 1 && pts.first() == pts.last() {
                 pts.pop();
             }
-            loops.push(Region::new(vec![Loop::new(pts).ok()?]).ok()?);
+            loops.push(Region::from_slices(vec![Loop::new(pts).ok()?]).ok()?);
         }
         let mut it = loops.into_iter();
         let mut p = it.next()?;

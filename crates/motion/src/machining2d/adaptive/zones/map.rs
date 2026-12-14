@@ -80,7 +80,9 @@ pub fn pieces(reg: &Region) -> Result<Vec<Region>, ZoneError> {
     // stock edge), where a point test cannot tell. It is taken out by a
     // boolean: `Region::new` would read such a hole as a second shell.
     for h in holes {
-        let fill = Region::new(vec![Loop::new(h.points().iter().rev().copied().collect())?])?;
+        // A hole of a normalized region may touch itself: its even-odd
+        // pieces are its fill.
+        let fill = Region::from_slices(vec![Loop::new(h.points().iter().rev().copied().collect())?])?;
         let mut best: Option<(usize, f64)> = None;
         for (i, s) in shells.iter().enumerate() {
             let a = s.area();
