@@ -6,7 +6,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::check::Check;
+use super::check::Check::{self, *};
 use super::fixture::{Asks, Fixture, acc5, all};
 use super::geom::{area, inside};
 use super::lower::{self, NO_CONTOUR, NO_LEAD_OUT, NO_LINK_FEED, NO_LOOP_SIDE, NO_MIN_RADIUS, world_of};
@@ -100,12 +100,13 @@ fn baseline() {
         let work = || {
             let mut mine = Vec::new();
             while let Some((i, (f, road, probe))) = Some(next.fetch_add(1, Ordering::Relaxed)).and_then(|i| jobs.get(i).map(|j| (i, j))) {
+                let t = std::time::Instant::now();
                 let made = match probe {
                     Some(p) => run_by(f, |w, f| p.lower(w, f)),
                     None => run(f),
                 };
                 let j = judged(f, made);
-                print!("{}", rows(f, road, &j));
+                print!("{}ACC|{}|{road}|time||{:.1} s\n", rows(f, road, &j), f.id, t.elapsed().as_secs_f64());
                 mine.push((i, j));
             }
             mine
@@ -117,6 +118,7 @@ fn baseline() {
         let (_, j) = done.iter().find(|(i, _)| jobs[*i].0.id == id && jobs[*i].1 == road).expect("a road of the table");
         matches!(j.outcome, Outcome::Made(_)).then(|| failing(j))
     };
+    assert_eq!(done.len(), TODAY.len(), "each road of the table has its row below");
     let mut moved = Vec::new();
     for (id, road, want) in TODAY {
         let got = state(id, road);
@@ -128,4 +130,67 @@ fn baseline() {
 }
 
 /// The checks that fail today, by road; `None`: the product refuses it.
-const TODAY: &[(&str, &str, Option<&[Check]>)] = &[];
+#[rustfmt::skip]
+const TODAY: &[(&str, &str, Option<&[Check]>)] = &[
+    ("ACC-1", "Outside/Auto/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-1", "Outside/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-1", "PlusStock/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-1", "StockLessPart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-1", "WholePart/Auto/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-1", "WholePart/Auto/Spiral, lead-in asked", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-1", "WholePart/Auto/Trochoidal", Some(&[AreaLeft, Load, DescentInAir, LinkClear, LeadIn, LeadOut, Post])),
+    ("ACC-1", "pin", None),
+    ("ACC-2", "Outside/Auto/Spiral", Some(&[Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-2", "Outside/Outside/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-2", "PlusStock/Outside/Spiral", None),
+    ("ACC-2", "StockLessPart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-2", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-2", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-2", "WholePart/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
+    ("ACC-2", "pin", None),
+    ("ACC-3", "pin", None),
+    ("ACC-3b/2", "Outside/Auto/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-3b/2", "Outside/Outside/Spiral", Some(&[Strategy, DescentInAir, LeadOut])),
+    ("ACC-3b/2", "PlusStock/Outside/Spiral", None),
+    ("ACC-3b/2", "StockLessPart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-3b/2", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-3b/2", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-3b/2", "WholePart/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
+    ("ACC-3b/2", "pin", None),
+    ("ACC-3b/3", "Outside/Auto/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-3b/3", "Outside/Outside/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-3b/3", "PlusStock/Outside/Spiral", None),
+    ("ACC-3b/3", "StockLessPart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-3b/3", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-3b/3", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-3b/3", "WholePart/Auto/Trochoidal", Some(&[Load, LinkClear, LeadIn, LeadOut, Post])),
+    ("ACC-3b/3", "pin", None),
+    ("ACC-4", "Outside/Auto/Spiral", Some(&[Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-4", "Outside/Outside/Spiral", Some(&[Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-4", "PlusStock/Outside/Spiral", None),
+    ("ACC-4", "StockLessPart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-4", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-4", "WholePart/Auto/Spiral, lead-in asked", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-4", "WholePart/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
+    ("ACC-4", "pin", None),
+    ("ACC-5", "ShelfFace/Auto/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-5", "ShelfFace/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
+    ("ACC-5", "ShelfFace/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-5", "ShelfFace/Outside/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
+    ("ACC-5", "WholePart/Auto/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-5", "WholePart/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-5", "pin", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-5", "pin, lead-in asked", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-5/5 levels", "ShelfFace/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-5/5 levels", "ShelfFace/Auto/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
+    ("ACC-5/5 levels", "ShelfFace/Outside/Spiral", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-5/5 levels", "ShelfFace/Outside/Trochoidal", Some(&[Load, LeadIn, LeadOut, Post])),
+    ("ACC-5/5 levels", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-5/5 levels", "WholePart/Outside/Spiral", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-5/stock +2", "ShelfFace/Auto/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadOut])),
+    ("ACC-5/stock +2", "ShelfFace/Auto/Trochoidal", Some(&[AreaLeft, Load, DescentInAir, LinkClear, LeadIn, LeadOut, Post])),
+    ("ACC-5/stock +2", "ShelfFace/Outside/Spiral", Some(&[AreaLeft, Strategy, Load, DescentInAir, LeadIn, LeadOut])),
+    ("ACC-5/stock +2", "ShelfFace/Outside/Trochoidal", Some(&[AreaLeft, Load, DescentInAir, LinkClear, LeadIn, LeadOut, Post])),
+    ("ACC-5/stock +2", "WholePart/Auto/Spiral", Some(&[LeadIn, LeadOut, Post])),
+    ("ACC-5/stock +2", "WholePart/Outside/Spiral", Some(&[LeadIn, LeadOut, Post])),
+];

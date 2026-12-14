@@ -20,8 +20,11 @@ const SKIM: f64 = FILM;
 /// the next pass cannot see. No stock this thin is "left".
 pub const FILM: f64 = 0.05;
 
-/// The longest piece a move is read in (mm).
+/// The longest piece a move is read in (mm), and the most one that also
+/// goes along may fall: a piece cuts at its higher end, and stock under
+/// this height over a tip is the reading's own stair, not a bite.
 const STEP: f64 = 0.25;
+const FALL: f64 = 0.005;
 
 /// What a move is for, read off its role; an untagged feed by its shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,8 +99,9 @@ pub struct CutLog {
 fn pieces(m: &Move) -> Vec<([f64; 3], [f64; 3])> {
     let mut out = Vec::new();
     for (a, b) in m.segments3(0.002) {
-        let len = (b.x - a.x).hypot(b.y - a.y).max((b.z - a.z).abs());
-        let n = (len / STEP).ceil().max(1.0);
+        let (along, fall) = ((b.x - a.x).hypot(b.y - a.y), (b.z - a.z).abs());
+        let stairs = if along > 1e-9 { fall / FALL } else { 0.0 };
+        let n = (along.max(fall) / STEP).max(stairs).ceil().max(1.0);
         let on = |k: f64| [a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n, a.z + (b.z - a.z) * k / n];
         out.extend((0..n as usize).map(|k| (on(k as f64), on(k as f64 + 1.0))));
     }
@@ -174,7 +178,7 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
                 } else {
                     log.over.extend(stretch.take());
                 }
-            } else if let Some(m) = log.stock.met(a, b, r, low) {
+            } else if let Some(m) = log.stock.met(a, b, r, low + FALL) {
                 if m.into <= SKIM {
                     log.skim = if *u == Use::Descent { log.skim } else { log.skim.max(m.into) };
                 } else if bite.is_none_or(|w| m.into > w.into) {
@@ -182,8 +186,10 @@ pub fn run(f: &Fixture, path: &Toolpath, limit: f64) -> CutLog {
                 }
             }
             if *u != Use::Rapid {
-                log.stock.cut(a, b, r, az.max(bz));
-                if az.max(bz) <= f.bottom + 1e-6 {
+                // Straight down, the disc at the lower end is exact.
+                let depth = if a == b { low } else { az.max(bz) };
+                log.stock.cut(a, b, r, depth);
+                if depth <= f.bottom + 1e-6 {
                     let mut runs = Vec::new();
                     log.stock.swept(a, b, r + FILM, |c| runs.push(c));
                     runs.into_iter().for_each(|c| log.floored[c].fill(true));

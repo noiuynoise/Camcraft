@@ -8,9 +8,9 @@
 //!   with the phase or amendment that mends it; that phase deletes the line.
 //!   It fails where `lower` has no field for an ask, where the product
 //!   refuses, and where a check finds a fault. No pin is loosened to pass.
-//! - A probe is today's nearest road to the same cut, pinned as it stands:
-//!   when one changes, the baseline moved, and the change says why.
-//! - `baseline` prints every fixture, road and check as `ACC|` rows.
+//! - A probe is today's nearest road to the same cut. `baseline` prints every
+//!   road and check as `ACC|` rows and pins which checks fail: when a row
+//!   moves, the change that moved it says why.
 //! - The checker's own tests put a defect into a good hand-built path for
 //!   each check (`acceptance::check_tests`).
 //!
@@ -87,7 +87,7 @@ fn acc1_links_at_the_link_feed() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation, then P3 (A11: a film under a link holds the post)"]
 fn acc1_posts() {
     holds(&acc1(), POSTS);
 }
@@ -135,7 +135,7 @@ fn acc2_links_at_the_link_feed() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop, then P3 (A11: a film under a link holds the post)"]
 fn acc2_posts() {
     holds(&acc2(), POSTS);
 }
@@ -183,7 +183,7 @@ fn acc3_links_at_the_link_feed() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D, then P3 (A11: a film under a link holds the post)"]
 fn acc3_posts() {
     holds(&acc3(), POSTS);
 }
@@ -231,7 +231,7 @@ fn acc3b_2mm_links_at_the_link_feed() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D, then P3 (A11: a film under a link holds the post)"]
 fn acc3b_2mm_posts() {
     holds(&acc3b2(), POSTS);
 }
@@ -279,7 +279,7 @@ fn acc3b_3mm_links_at_the_link_feed() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D, then P3 (A11: a film under a link holds the post)"]
 fn acc3b_3mm_posts() {
     holds(&acc3b3(), POSTS);
 }
@@ -327,7 +327,7 @@ fn acc4_links_at_the_link_feed() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop, then P3 (A11: a film under a link holds the post)"]
 fn acc4_posts() {
     holds(&acc4(), POSTS);
 }
