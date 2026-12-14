@@ -133,3 +133,5 @@ Build box: the build server, env ~/git/Camcraft2/.build/env (own Rust 1.100.1, C
   - U-helix-r: default helix radius 3 mm when a minimum radius is set.
 - Lead ruling: the loop way-back may finish the cut's film over its first 1 mm, never over the load limit (Q: 3.4 mm total, max 0.018 D).
 - Lead ruling: sub-cell slivers. A conservative second grid layer is used: any stock touching a cell counts, and a cell is cleared only when fully covered. Load reading errs high only.
+- Lead ruling (seam map, 2026-12-14): for method Steered the load gate is the user's overlap measure (steer/overlap.rs, safe layer), not the old raster reading. The raster's rim sits 0.125 mm outside the cutter and reads steer plans at 0.17-0.22 where the exact check (shapely, steer-lobe-check) finds at most 0.1526. The old methods keep their gate.
+- Lead ruling: Steered is opt-in (AdaptiveMethod::Steered); the old planner stays the default and old files give byte-identical output.
