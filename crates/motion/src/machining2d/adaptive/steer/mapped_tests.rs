@@ -32,6 +32,27 @@ pub(super) enum Via {
     FloorHigh,
     /// An over link: high, ramped down `3 l` onto the start.
     Over,
+    /// A floor link whose descending run crosses an earlier link's on
+    /// every free rung ([`Rule::Tail`]): high.
+    TailHigh,
+}
+
+/// How a floor link's rung is chosen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Rule {
+    /// Seam map §7 as first read: the first rung whose straight run crosses
+    /// no earlier low run on that rung, else high.
+    Chord,
+    /// [`Rule::Chord`], and also the link's descending run (the last
+    /// `rung * RUN_PER_RISE` of it, `microlift::profile`) crosses no
+    /// earlier link's descending run on any rung: two ramps to the floor
+    /// share a depth band, so law (a) pairs them whatever their rungs.
+    /// Else high: a high profile the emitter rejects falls back to a
+    /// lift and a plunge, where a low one refuses the op.
+    Tail,
+    /// Positive control for V1: [`Rule::Tail`] with every over link
+    /// mapped as a floor link, so links run low through standing stock.
+    OverLow,
 }
 
 /// The steered plan as the ladder's `Planned`, its descent seated as
@@ -40,7 +61,7 @@ pub(super) enum Via {
 /// the microlift's base lift. Refused by name: an empty plan, a helix or
 /// plunge link (walk 0 in a closed pocket, or a later restart), a walk with
 /// no link or two.
-pub(super) fn mapped(p: &Plan, open: &Region, lift: f64) -> Result<(Planned, Vec<Via>), String> {
+pub(super) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<(Planned, Vec<Via>), String> {
     let walks: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
     let n = walks.len();
     let Some(&seed) = walks.first().and_then(|w| w.first()) else { return Err("the plan has no walk".into()) };
@@ -59,6 +80,14 @@ pub(super) fn mapped(p: &Plan, open: &Region, lift: f64) -> Result<(Planned, Vec
     let rungs = lifts(lift);
     // The low traverses so far: (a, b, rung).
     let mut low: Vec<(Point2, Point2, usize)> = Vec::new();
+    // The descending runs so far (XY), every link's.
+    let mut ramps: Vec<(Point2, Point2)> = Vec::new();
+    let rpr = crate::machining2d::microlift::RUN_PER_RISE;
+    let tail = |a: Point2, b: Point2, h: f64| {
+        let len = dist(a, b);
+        let f = if len > 1e-12 { ((h * rpr) / len).min(1.0) } else { 1.0 };
+        (Point2::new(b.x - (b.x - a.x) * f, b.y - (b.y - a.y) * f), b)
+    };
     let mut joins = vec![None];
     let mut vias = vec![Via::Air];
     for i in 1..n {
@@ -71,12 +100,18 @@ pub(super) fn mapped(p: &Plan, open: &Region, lift: f64) -> Result<(Planned, Vec
         if dist(la, a) > 1e-6 || dist(lb, b) > 1e-6 {
             return Err(format!("the link onto walk {i} runs ({:.3},{:.3})->({:.3},{:.3}), not from the last walk's end to the start", la.x, la.y, lb.x, lb.y));
         }
-        let floor_rung = (l.kind == LinkKind::Floor)
-            .then(|| (0..rungs.len()).find(|&k| !low.iter().any(|&(c, d, j)| j == k && seg_cross(a, b, c, d))))
-            .flatten();
-        let (ret, via) = match (l.kind, floor_rung) {
+        let kind = if rule == Rule::OverLow && l.kind == LinkKind::Over { LinkKind::Floor } else { l.kind };
+        let chord_free = |k: usize| !low.iter().any(|&(c, d, j)| j == k && seg_cross(a, b, c, d));
+        let tail_free = |k: usize| {
+            let (c, d) = tail(a, b, rungs[k]);
+            rule == Rule::Chord || !ramps.iter().any(|&(e, f)| seg_cross(c, d, e, f))
+        };
+        let floor_rung = (kind == LinkKind::Floor).then(|| (0..rungs.len()).find(|&k| chord_free(k) && tail_free(k))).flatten();
+        let by_tail = kind == LinkKind::Floor && floor_rung.is_none() && (0..rungs.len()).any(chord_free);
+        let (ret, via) = match (kind, floor_rung) {
             (LinkKind::Floor, Some(k)) => {
                 low.push((a, b, k));
+                ramps.push(tail(a, b, rungs[k]));
                 (Return { lift: rungs[k], high: false, up: vec![], via: vec![], down: vec![b] }, Via::Floor(k))
             }
             (kind, _) => {
@@ -88,7 +123,13 @@ pub(super) fn mapped(p: &Plan, open: &Region, lift: f64) -> Result<(Planned, Vec
                     return Err(format!("walk {i} has no heading"));
                 }
                 let d0 = Point2::new(b.x - 3.0 * lift * (c.x - b.x) / len, b.y - 3.0 * lift * (c.y - b.y) / len);
-                (Return { lift, high: true, up: vec![], via: vec![], down: vec![d0, b] }, if kind == LinkKind::Over { Via::Over } else { Via::FloorHigh })
+                ramps.push((d0, b));
+                let via = match (kind, by_tail) {
+                    (LinkKind::Over, _) => Via::Over,
+                    (_, true) => Via::TailHigh,
+                    _ => Via::FloorHigh,
+                };
+                (Return { lift, high: true, up: vec![], via: vec![], down: vec![d0, b] }, via)
             }
         };
         joins.push(Some(ret));
@@ -232,6 +273,7 @@ fn cause(p: &Plan, vias: &[Via], src: &[(usize, bool, usize)], path: &Toolpath, 
             Some(Via::Floor(k)) => format!("floor link onto {w} (rung {k})"),
             Some(Via::FloorHigh) => format!("floor link onto {w} (every rung crossed: high)"),
             Some(Via::Over) => format!("over link onto {w}"),
+            Some(Via::TailHigh) => format!("floor link onto {w} (ramp crossed: high)"),
             _ => format!("item {w}"),
         }
     };
@@ -251,11 +293,11 @@ fn descent_head(path: &Toolpath, seed: Point2) -> Vec<String> {
 
 /// One posted case: its counts and causes, as lines.
 #[allow(clippy::too_many_arguments)]
-fn one_case(id: &str, rho: Option<f64>, levels_asked: usize, area: &Region, stock: &Region, open: &Region, p: &Plan, entry: Entry3D, centre_cut: bool) -> String {
+fn one_case(id: &str, rho: Option<f64>, levels_asked: usize, area: &Region, stock: &Region, open: &Region, p: &Plan, entry: Entry3D, centre_cut: bool, rule: Rule) -> String {
     let stepdown = TOP / levels_asked as f64;
     let pp = params(entry, stepdown, rho, centre_cut);
     let tag = format!("{id} r{} L{levels_asked}", rho.map_or(0.0, |r| r));
-    let (planned, vias) = match mapped(p, open, pp.links.tune.lift()) {
+    let (planned, vias) = match mapped(p, open, pp.links.tune.lift(), rule) {
         Ok(x) => x,
         Err(e) => return format!("CASE {tag}: NOT MAPPED: {e}"),
     };
@@ -263,6 +305,7 @@ fn one_case(id: &str, rho: Option<f64>, levels_asked: usize, area: &Region, stoc
     let seat_gate = in_air(stock, seed, R);
     let rungs: Vec<usize> = (0..5).map(|k| vias.iter().filter(|v| **v == Via::Floor(k)).count()).collect();
     let (high, over) = (vias.iter().filter(|v| **v == Via::FloorHigh).count(), vias.iter().filter(|v| **v == Via::Over).count());
+    let tail_high = vias.iter().filter(|v| **v == Via::TailHigh).count();
     let raw = super::super::guard::crossing_pairs(&planned.0);
     let raw_line = format!(
         "\n   2D steer walks cross (guard::crossing_pairs, walk pairs): {} {:?}; first at {:?}",
@@ -288,7 +331,7 @@ fn one_case(id: &str, rho: Option<f64>, levels_asked: usize, area: &Region, stoc
     let warns = judged(&path, &region, stock, centre_cut);
     let secs = t0.elapsed().as_secs_f64();
     let mut out = format!(
-        "CASE {tag}:{head} levels {levels}, walks {nwalks} (loop walks at {:?}, against {}), whole plan: links floor by rung {rungs:?}, floor high {high}, over {over}; seat {:.2},{:.2} passes the in_air gate: {seat_gate}; moves {}; post+verify {secs:.1} s",
+        "CASE {tag}:{head} levels {levels}, walks {nwalks} (loop walks at {:?}, against {}), whole plan: links floor by rung {rungs:?}, floor high {high}, floor high by its ramp {tail_high}, over {over}; seat {:.2},{:.2} passes the in_air gate: {seat_gate}; moves {}; post+verify {secs:.1} s",
         p.walks.iter().enumerate().filter(|(_, w)| w.loops > 0).map(|(i, _)| i).collect::<Vec<_>>(),
         p.walks.iter().filter(|w| w.against).count(),
         seed.x,
@@ -298,7 +341,9 @@ fn one_case(id: &str, rho: Option<f64>, levels_asked: usize, area: &Region, stoc
     let refusal = path.notes.iter().any(|n| n.contains(crate::approach::MICROLIFT_REFUSAL));
     let fallback = (0..path.moves.len()).filter(|&i| path.moves[i].kind == MoveKind::Plunge && path.role_of(i) == Some(MoveRole::Descent { in_air: false })).count();
     out += &raw_line;
-    out += &format!("\n   microlift refusal note: {refusal}; Plunge tagged Descent{{in_air:false}}: {fallback}");
+    let judged_links = (0..path.moves.len()).filter(|&i| path.moves[i].kind != MoveKind::Rapid && matches!(path.role_of(i), Some(MoveRole::FloorLink | MoveRole::AwayLink | MoveRole::Lead))).count();
+    let air_desc = (0..path.moves.len()).filter(|&i| path.moves[i].kind != MoveKind::Rapid && path.role_of(i) == Some(MoveRole::Descent { in_air: true })).count();
+    out += &format!("\n   microlift refusal note: {refusal}; Plunge tagged Descent{{in_air:false}}: {fallback}; moves V1 judges {judged_links}, V3 judges {air_desc}");
     out += &format!("\n   descent: {}", descent_head(&path, seed).join(" | "));
     let src = sources(&path, nwalks, levels);
     if let Err(e) = &src {
@@ -428,13 +473,20 @@ fn entry_of(s: &str) -> Entry3D {
 /// Seam-map step 1: the counts of the 16 cases (ACC-2, S, T, Q; minimum
 /// radius none and 2 mm; one level and three) on the mapped path.
 /// `MAPPED_ONLY` narrows the shapes; `MAPPED_ENTRY` (plunge, the default, or
-/// helix) the entry; `MAPPED_CC=0` a tool that is not centre-cutting.
+/// helix) the entry; `MAPPED_CC=0` a tool that is not centre-cutting;
+/// `MAPPED_RULE` the rung rule (`tail`, the default; `chord`; `overlow`, the
+/// V1 control).
 #[test]
 #[ignore = "seam-map step 1 counts: release, minutes"]
 fn mapped_counts() {
     let only = std::env::var("MAPPED_ONLY").unwrap_or_default();
     let entry = entry_of(&std::env::var("MAPPED_ENTRY").unwrap_or_default());
     let cc = std::env::var("MAPPED_CC").map_or(true, |v| v != "0");
+    let rule = match std::env::var("MAPPED_RULE").unwrap_or_default().as_str() {
+        "chord" => Rule::Chord,
+        "overlow" => Rule::OverLow,
+        _ => Rule::Tail,
+    };
     let ps = plans(&only);
     let lines: Vec<String> = std::thread::scope(|s| {
         let hs: Vec<_> = ps
@@ -442,23 +494,26 @@ fn mapped_counts() {
             .flat_map(|(id, rho, area, stock, open, res)| [1usize, 3].map(move |lv| (id, *rho, area, stock, open, res, lv)))
             .map(|(id, rho, area, stock, open, res, lv)| {
                 s.spawn(move || match res {
-                    Ok(p) => one_case(id, rho, lv, area, stock, open, p, entry, cc),
+                    Ok(p) => one_case(id, rho, lv, area, stock, open, p, entry, cc, rule),
                     Err(e) => format!("CASE {id} r{} L{lv}: PLAN REFUSED: {e}", rho.map_or(0.0, |r| r)),
                 })
             })
             .collect();
         hs.into_iter().map(|h| h.join().unwrap_or_else(|_| "CASE ?: a case panicked".into())).collect()
     });
-    println!("entry {entry:?}, centre cutting {cc}");
+    println!("entry {entry:?}, centre cutting {cc}, rung rule {rule:?}");
     for l in &lines {
         println!("{l}");
     }
     assert!(!lines.iter().any(|l| l.contains("panicked")));
 }
 
-/// Pins how the ladder emits the air seat of helix radius 0: the first
-/// moves up to the first cut of S (no radius, one level) under each entry
-/// and centre-cutting setting.
+/// Pins how the ladder emits the air seat of helix radius 0, on S (no
+/// radius, one level): under Helix (either tool) and Plunge (a centre-cutting
+/// tool) every feed before the first cut is a vertical descent at the seed
+/// stated in air (V3 judges it); under Plunge with a tool that is not
+/// centre-cutting the descent stands in as a ramp along the first cut,
+/// stated not in air (V3 never judges it).
 #[test]
 #[ignore = "seam-map step 1 pin: release"]
 fn mapped_air_seat_descent() {
@@ -467,7 +522,7 @@ fn mapped_air_seat_descent() {
     for entry in [Entry3D::Helix, Entry3D::Plunge] {
         for cc in [true, false] {
             let pp = params(entry, TOP, None, cc);
-            let Ok((planned, _)) = mapped(p, open, pp.links.tune.lift()) else { panic!("not mapped") };
+            let Ok((planned, _)) = mapped(p, open, pp.links.tune.lift(), Rule::Tail) else { panic!("not mapped") };
             let seed = planned.3.as_ref().map_or(Point2::new(0.0, 0.0), |s| s.seed);
             match posted(area, stock, open, planned, &pp) {
                 Ok((path, region)) => {
@@ -476,8 +531,21 @@ fn mapped_air_seat_descent() {
                     let v2 = w.iter().filter(|w| matches!(w, Warning::CenterCutPlunge { .. })).count();
                     let notes: Vec<&String> = path.notes.iter().filter(|n| n.contains("entry") || n.contains("helix") || n.contains("plunge")).collect();
                     println!("SEAT {entry:?} cc {cc}: V3 {v3} V2 {v2}\n   {}\n   notes {notes:?}", descent_head(&path, seed).join("\n   "));
+                    let first_cut = (0..path.moves.len()).find(|&i| path.role_of(i) == Some(MoveRole::Cut)).unwrap_or(path.moves.len());
+                    let head: Vec<usize> = (0..first_cut).filter(|&i| path.moves[i].kind != MoveKind::Rapid).collect();
+                    assert!(!head.is_empty(), "{entry:?} cc {cc}: no descent");
+                    let in_air = entry == Entry3D::Helix || cc;
+                    for &i in &head {
+                        let m = &path.moves[i];
+                        assert_eq!(path.role_of(i), Some(MoveRole::Descent { in_air }), "{entry:?} cc {cc}: move {i}");
+                        if in_air {
+                            let off = dist(Point2::new(m.from.x, m.from.y), seed).max(dist(Point2::new(m.to.x, m.to.y), seed));
+                            assert!(off <= 1e-5 && m.to.z < m.from.z, "{entry:?} cc {cc}: move {i} is not a descent at the seed ({off} mm off)");
+                        }
+                    }
+                    assert_eq!(v3, 0, "{entry:?} cc {cc}");
                 }
-                Err(e) => println!("SEAT {entry:?} cc {cc}: POST REFUSED: {e}"),
+                Err(e) => panic!("SEAT {entry:?} cc {cc}: POST REFUSED: {e}"),
             }
         }
     }
