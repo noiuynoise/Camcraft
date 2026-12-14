@@ -19,7 +19,8 @@ type Mv = (Move, Option<MoveRole>);
 fn edited(p: &Toolpath, edit: &dyn Fn(Vec<Mv>) -> Vec<Mv>) -> Toolpath {
     let mut out = p.clone();
     let mut at = p.moves[0].from;
-    (out.moves.clear(), out.roles.clear());
+    out.moves.clear();
+    out.roles.clear();
     for (m, role) in edit(p.moves.iter().enumerate().map(|(i, m)| (*m, p.role_of(i))).collect()) {
         let m = Move { from: at, ..m };
         if (m.to.x - at.x).hypot(m.to.y - at.y).hypot(m.to.z - at.z) < 1e-9 {
