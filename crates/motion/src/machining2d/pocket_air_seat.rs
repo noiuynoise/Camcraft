@@ -31,7 +31,7 @@ pub const AIR_SEEDED: &str = "adaptive: Pass starts at Outside - the zone plan e
 
 /// The narrowest cut a spiral zone holds, in tool diameters: narrower is
 /// a neck (and the width a bridge between zones needs).
-const MIN_CUT_PER_D: f64 = 1.5;
+pub(crate) const MIN_CUT_PER_D: f64 = 1.5;
 
 /// The room about the descent the air side is asked for, as a share of
 /// the tool radius (the gate only: is the area open to the air at all).
@@ -89,7 +89,7 @@ pub(super) fn air_seeded(region: &Region, p: &PocketParams, side: &StartSide, fi
 
 /// The zone plan's ask for `p`: no cut over `limit` (ae/D), a descent of
 /// helix radius `helix_r`, trochoidal `loops` (the Trochoidal method).
-fn zone_ask(p: &PocketParams, limit: f64, helix_r: f64, loops: Option<ZoneLoops>) -> ZoneAsk {
+pub(crate) fn zone_ask(p: &PocketParams, limit: f64, helix_r: f64, loops: Option<ZoneLoops>) -> ZoneAsk {
     let (r, d) = (p.tool_diameter * 0.5, p.tool_diameter);
     ZoneAsk {
         r,

@@ -47,7 +47,7 @@ pub(super) struct Start {
 
 /// Why a pass ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub(super) enum End {
+pub(in crate::machining2d) enum End {
     /// Nothing bites any more.
     #[default]
     OutOfCut,

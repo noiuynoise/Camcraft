@@ -40,7 +40,7 @@ const LOOP_BAN_PER_R: f64 = 1.0;
 
 /// When a plan gives up.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Caps {
+pub(in crate::machining2d) struct Caps {
     pub passes: usize,
     pub secs: f64,
     /// Barren starts in a row.
@@ -55,7 +55,7 @@ impl Default for Caps {
 
 /// One pass as cut.
 #[derive(Clone, Debug)]
-pub(super) struct Walk {
+pub(in crate::machining2d) struct Walk {
     pub pts: Vec<Point2>,
     /// The most overlap (of D) along each segment.
     pub loads: Vec<f64>,
@@ -72,7 +72,7 @@ pub(super) struct Walk {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Plan {
+pub(in crate::machining2d) struct Plan {
     pub keep: Region,
     pub reach: Region,
     pub walks: Vec<Walk>,
@@ -103,7 +103,7 @@ impl Plan {
 /// reachable from air or cleared floor the tool goes in by a helix of
 /// `ask.helix_r` or, at 0, a plunge (`centre_cut`: the tool may plunge).
 /// `Err` names why there is none.
-pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_cut: bool, caps: Caps) -> Result<Plan, String> {
+pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_cut: bool, caps: Caps) -> Result<Plan, String> {
     let t0 = Instant::now();
     let map = Map::new(area, stock, ask).map_err(|e| format!("map: {e}"))?;
     let r = ask.r;

@@ -77,7 +77,7 @@ mod spiral;
 mod star;
 // The steered planner, a prototype (reached only from its tests and dump).
 #[cfg(test)]
-mod steer;
+pub(in crate::machining2d) mod steer;
 mod tidy;
 mod troch_plan;
 mod trochoid;

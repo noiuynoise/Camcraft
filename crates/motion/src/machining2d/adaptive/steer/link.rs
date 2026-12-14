@@ -47,7 +47,7 @@ const RING_PITCH: f64 = 0.1;
 
 /// One straight leg: from (x, y, z) to (x, y, z).
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Leg {
+pub(in crate::machining2d) struct Leg {
     pub a: Point2,
     pub za: f64,
     pub b: Point2,
@@ -62,7 +62,7 @@ impl Leg {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum LinkKind {
+pub(in crate::machining2d) enum LinkKind {
     /// Straight at the floor.
     Floor,
     /// Up to clearance, over, down.
@@ -74,7 +74,7 @@ pub(super) enum LinkKind {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct Link {
+pub(in crate::machining2d) struct Link {
     pub kind: LinkKind,
     pub legs: Vec<Leg>,
     /// What kept an over link off the floor: the straight leaves the

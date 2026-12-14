@@ -8,11 +8,11 @@
 mod fence;
 mod front;
 mod grid;
-mod link;
+pub(in crate::machining2d) mod link;
 mod loops;
 mod overlap;
-mod path;
-mod plan;
+pub(in crate::machining2d) mod path;
+pub(in crate::machining2d) mod plan;
 
 #[cfg(test)]
 mod fine_tests;
