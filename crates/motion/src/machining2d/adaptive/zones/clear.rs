@@ -20,7 +20,7 @@ use super::{Ask, FloorRouter, LoadOracle, Map, ZoneError, refuse};
 
 /// The fillet stages, in tool radii: big first (the corners held back),
 /// none last.
-const FILLETS: [f64; 5] = [1.5, 1.0, 0.5, 0.15, 0.0];
+pub(super) const FILLETS: [f64; 5] = [1.5, 1.0, 0.5, 0.15, 0.0];
 /// A depth over the load is tried again this much smaller ...
 const SHRINK: f64 = 0.7;
 /// ... down to this share of the tool radius (at a low load a pass into
@@ -29,7 +29,7 @@ const SHRINK: f64 = 0.7;
 const MIN_DEPTH_PER_R: f64 = 0.01;
 /// A pass's ends stand this far (mm) past the tool radius off the
 /// standing material: its rim reads none there.
-const NEAR: f64 = 0.3;
+pub(super) const NEAR: f64 = 0.3;
 /// A pass cuts the zone where its disc reaches within this (mm) of it.
 const BITE: f64 = 0.02;
 /// Air on a ring shorter than this many radii is ridden at the floor.
@@ -151,7 +151,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
 
     /// The stretches of the pass `depth` off the standing material with
     /// fillet `fil`, that cut the zone material `m`.
-    fn stretches(&self, (near, bite): (&Region, &Region), depth: f64, fil: f64) -> Result<Vec<Stretch>, ZoneError> {
+    pub(super) fn stretches(&self, (near, bite): (&Region, &Region), depth: f64, fil: f64) -> Result<Vec<Stretch>, ZoneError> {
         let r = self.ask.r;
         let free = match self.ask.tune.min_radius {
             Some(rho) => self.free_round(r - depth, fil, rho)?,
@@ -213,7 +213,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     }
 
     /// Walk the stretches on a clone of the stock, nearest first.
-    fn trial(&self, sts: &[Stretch]) -> Result<Trial, ZoneError> {
+    pub(super) fn trial(&self, sts: &[Stretch]) -> Result<Trial, ZoneError> {
         let mut fork = self.stock.clone();
         let mut t = Trial { walks: Vec::new(), worst: (0.0, Point2::default()), entry: None };
         let mut here = self.at();

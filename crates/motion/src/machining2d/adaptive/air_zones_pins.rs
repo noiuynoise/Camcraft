@@ -12,6 +12,8 @@ use crate::machining2d::pocket_hsm::HSM_REST_MAX;
 
 #[path = "air_zones_band_pins.rs"]
 mod bands;
+#[path = "air_zones_corner_pins.rs"]
+mod corners;
 
 /// Why the zone plan of fixture `id` is not good, or `None`: it must plan
 /// (not be refused), hold the load and the rest gate, cut something in

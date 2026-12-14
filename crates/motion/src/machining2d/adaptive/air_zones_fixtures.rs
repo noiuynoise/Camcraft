@@ -150,6 +150,7 @@ pub(super) fn walk_kinds(z: &AirZones) -> Vec<&'static str> {
             WalkKind::Spiral => "spiral",
             WalkKind::Lane => "troch",
             WalkKind::Neck => "neck",
+            WalkKind::Corner => "corner",
         })
         .collect()
 }

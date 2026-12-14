@@ -14,6 +14,7 @@
 use crate::geo2d::{GeoError, Point2};
 
 mod clear;
+mod corner;
 mod entry;
 mod map;
 mod medial;
@@ -144,12 +145,14 @@ pub trait FloorRouter<O> {
 }
 
 /// What a walk of a plan is: a spiral zone's pass, a trochoidal zone's
-/// lane loops, or a clearing pass of a trochoidal zone (a neck's).
+/// lane loops, a clearing pass of a trochoidal zone (a neck's), or a light
+/// pass into an inside corner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WalkKind {
     Spiral,
     Lane,
     Neck,
+    Corner,
 }
 
 /// The plan of one level.

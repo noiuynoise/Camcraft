@@ -97,6 +97,8 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
         kinds.resize(shop.walks.len(), if troch { WalkKind::Neck } else { WalkKind::Spiral });
     }
     let Some(spot) = shop.spot else { return refuse("cut no pass") };
+    shop.corner_passes()?;
+    kinds.resize(shop.walks.len(), WalkKind::Corner);
     if shop.unlinked > 0 {
         shop.notes.push(format!("{} runs no floor link reaches are left standing", shop.unlinked));
     }
