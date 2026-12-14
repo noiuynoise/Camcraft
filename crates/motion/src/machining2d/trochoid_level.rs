@@ -22,7 +22,10 @@ pub(super) fn emit_level(b: &mut PathBuilder, lay: &Layout, p: &TrochoidParams, 
     bore(b, lay, p, z, from, open)?;
     let n = lay.pieces.len();
     for (i, pc) in lay.pieces.iter().enumerate() {
-        tagged(b, MoveRole::Lead, |b| {
+        // The way along the wall is a cut: it takes the cusp two loops leave
+        // there, and the engagement gauge (`quality::measure`) reads it with
+        // the arcs. So it is no `Lead`, which claims air or cleared floor.
+        tagged(b, MoveRole::Cut, |b| {
             b.push(MoveKind::Feed, p3(pc.start, z), Some(p.feed))
         });
         for el in &pc.cut {

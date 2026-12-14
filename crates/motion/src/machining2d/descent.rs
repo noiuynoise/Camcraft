@@ -380,7 +380,7 @@ pub(super) fn push(b: &mut PathBuilder, d: &Descent, l: &Lvl, z: f64, tz: f64, m
             });
             match use_link_arc {
                 Some((arc_c, arc_ccw)) => {
-                    super::move_role::tagged(b, crate::cl::MoveRole::Lead, |b| super::circular::circular_flat::push_helix_link(b, start, e, arc_c, arc_ccw, z, a.lead_feed(m.feed)))
+                    super::move_role::tagged(b, crate::cl::MoveRole::Cut, |b| super::circular::circular_flat::push_helix_link(b, start, e, arc_c, arc_ccw, z, a.lead_feed(m.feed)))
                 }
                 None => link(dive_link(b, l, start, e, z, m)),
             }

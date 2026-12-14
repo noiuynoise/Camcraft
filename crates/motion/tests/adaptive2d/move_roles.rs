@@ -10,7 +10,8 @@
 use crate::fixtures::{face, params};
 use camcraft_motion::cl::{MoveKind, MoveRole, Toolpath};
 use camcraft_motion::links::{Link, Links};
-use camcraft_motion::machining2d::{adaptive_trochoidal, pocket, PocketParams, PocketStrategy};
+use camcraft_motion::machining2d::{DEFAULT_MAX_ENGAGEMENT, PocketParams, PocketStrategy, adaptive_trochoidal, pocket};
+use camcraft_motion::quality::{QualitySpec, measure, stock_for};
 
 fn count(t: &Toolpath, pred: impl Fn(MoveRole) -> bool) -> usize {
     (0..t.moves.len()).filter(|&i| t.role_of(i).is_some_and(&pred)).count()
@@ -47,6 +48,30 @@ fn spiral_states_roles_on_links_and_descents() {
 fn trochoidal_states_roles_on_links_and_descents() {
     let Ok(t) = adaptive_trochoidal(&face(), &two_levels()) else { panic!("trochoidal refused") };
     pinned("trochoidal", &t);
+}
+
+/// The way along the wall from one loop to the next takes the cusp between
+/// them: a cut, whose load the method's engagement limit holds like the arcs'
+/// (the first one, out of the bore, too). A `Lead` would claim air there.
+#[test]
+fn a_trochoidal_wall_feed_is_a_cut_inside_the_engagement_limit() {
+    let p = two_levels();
+    let Ok(t) = adaptive_trochoidal(&face(), &p) else { panic!("trochoidal refused") };
+    assert_eq!(count(&t, |r| r == MoveRole::Lead), 0, "no move claims to lead through air");
+    let spec = QualitySpec::new(p.tool_diameter);
+    let mut stock = stock_for(&face(), p.top_z, p.bottom_z, p.tool_diameter, &spec).expect("stock");
+    let q = measure(&t, &mut stock, &spec).expect("measured");
+    // A wall feed: the straight cut right after a descent or an arc of the
+    // bore, right before a loop's arc.
+    let wall: Vec<usize> = (1..t.moves.len() - 1)
+        .filter(|&i| t.role_of(i) == Some(MoveRole::Cut) && t.moves[i].arc.is_none() && t.moves[i + 1].arc.is_some())
+        .collect();
+    assert!(wall.len() > 10, "{} wall feeds", wall.len());
+    let first = wall.iter().copied().filter(|&i| t.moves[i - 1].arc.is_some()).count();
+    assert!(first > 0, "the feed out of the bore is among them");
+    let worst = wall.iter().map(|&i| q.move_max[i]).fold(0.0, f64::max);
+    assert!(worst > 0.0, "they do meet stock");
+    assert!(worst <= DEFAULT_MAX_ENGAGEMENT, "{worst:.1} deg on a wall feed");
 }
 
 fn floor_links(t: &Toolpath) -> usize {

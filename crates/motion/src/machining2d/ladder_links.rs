@@ -298,8 +298,9 @@ pub(super) fn pass_link(b: &mut PathBuilder, lv: &LevelWalk, m: &Motion, cert: O
         }
         super::entry_warn::no_room_dive(b, m, m.entry, e, z, mat_top);
     }
-    super::move_role::rapid(b, Point3::new(e.x, e.y, plane));
-    feed_down(b, e, z, mat_top, m, m.plunge_feed);
+    // A tool that is not centre-cutting goes down beside a film its rim
+    // would meet at `e`, never into it.
+    st.level.extend(super::plunge_seat::down(b, e, z, plane, mat_top, m, cert, passes));
 }
 
 /// #3316: does the chord `a -> s` at `z` run through material this path
