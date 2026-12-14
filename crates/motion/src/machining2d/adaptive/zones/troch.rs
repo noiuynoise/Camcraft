@@ -36,6 +36,10 @@ const SIDE_PAST: f64 = 0.5;
 /// A run-in is tried in steps of this (mm), at most this many.
 const RUN_STEP: f64 = 1.0;
 const MAX_RUN: usize = 2000;
+/// A channel's walls fall back where the centres are this much (mm) wider
+/// each side than along it, read every this many mm.
+const MOUTH: f64 = 0.01;
+const MOUTH_STEP: f64 = 0.05;
 /// The band's shares a loop is tried at, widest first: where the line
 /// turns, a loop of the whole band may swing over a wall.
 const NARROWER: [f64; 5] = [1.0, 0.99, 0.97, 0.92, 0.8];
@@ -145,11 +149,29 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             line.reverse();
             let out = self.run_on(&line, b, true)?;
             line.reverse();
+            if out.is_none() {
+                line = self.to_mouth(line, room);
+            }
             line.insert(0, start);
             line.extend(out);
             self.lane(Line::new(line), b, label)?;
         }
         Ok(self.walks.len() > walks)
+    }
+
+    /// `line` up to where the walls its channel (`room` mm each side of
+    /// it) has fall back at its far end, at most a tool radius short of it.
+    /// A loop past them runs on along standing stock, which its rim cuts
+    /// behind the half of the tool that is in its front: the passes of the
+    /// zone there cut that better.
+    fn to_mouth(&self, line: Vec<Point2>, room: f64) -> Vec<Point2> {
+        let l = Line::new(line);
+        let len = l.len();
+        let most = self.ask.r.min(0.5 * len);
+        let n = (most / MOUTH_STEP).ceil().clamp(1.0, 4096.0) as usize;
+        let back = (0..=n).map(|k| most * k as f64 / n as f64).find(|s| clearance(&self.inner, l.at(len - s)) <= room + MOUTH).unwrap_or(0.0);
+        let m = ((len - back) / SAMPLE).ceil().clamp(1.0, 16384.0) as usize;
+        (0..=m).map(|k| l.at((len - back) * k as f64 / m as f64)).collect()
     }
 
     /// Does a lane of band half-width `b` along `line` have the air along
