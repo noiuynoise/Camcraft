@@ -343,3 +343,72 @@ fn a_ceiling_under_the_steel_refuses_and_over_it_caps_the_rise() {
     let t = plan_links(stay_down(), &steel, |q| gate(q, steel.boxes)).expect("capped");
     assert!(t.moves.iter().map(|m| m.to.z).fold(f64::MIN, f64::max) == 32.0, "{:?}", t.moves);
 }
+
+/// A 40 mm square part in an 88 mm stock, cleared by a 2D Adaptive.
+fn adaptive_round_a_part() -> (World, History) {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, ImportModel::from_mesh("part", cube(p(-20.0, -20.0, 0.0), p(20.0, 20.0, 10.0))));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 88.0, dy: 88.0, dz: 10.0 }, Location::default()).expect("stock"));
+    let tool = catalog().into_iter().find(|(n, _)| *n == "EM-1000-4FL").map(|(_, t)| t).expect("catalog");
+    h.execute(&world, AddTool::new(&world, "EM-1000-4FL", tool).expect("tool"));
+    let params = OpParams::Adaptive2D {
+        rest: None,
+        stepover: 4.0,
+        stock_to_leave: 0.0,
+        clearance_z: Height::fixed(25.0),
+        retract_z: None,
+        top_z: Height::fixed(10.0),
+        bottom_z: Height::fixed(0.0),
+        stepdown: 5.0,
+        feed: 1200.0,
+        plunge_feed: 300.0,
+        climb: true,
+        entry: Entry3D::Helix,
+        helix_radius: 2.0,
+        optimal_load: 0.3,
+        method: Default::default(),
+        troch: Default::default(),
+        tilt: None,
+        blend_turns: false,
+        blend_radius: None,
+        links: Links::PLANAR,
+        corner_relief: Default::default(),
+        pass_start: Default::default(),
+        picks: Default::default(),
+    };
+    let op = CreateOperation::new(&world, "Contour1", "EM-1000-4FL", SrcRef::Entity("part".into()), params);
+    h.execute(&world, op.expect("adaptive op"));
+    h.execute(&world, GenerateOperation::new(&world, "Contour1").expect("generate"));
+    (world, h)
+}
+
+/// The middle of the longest level rapid of `t`, and its length.
+fn longest_hop(t: &Toolpath) -> (Point3, f64) {
+    let hop = |m: &&Move| m.kind == MoveKind::Rapid && m.from.z == m.to.z;
+    let len = |m: &Move| (m.to.x - m.from.x).hypot(m.to.y - m.from.y);
+    let m = t.moves.iter().filter(hop).max_by(|a, b| len(a).total_cmp(&len(b))).expect("a hop");
+    (p(0.5 * (m.from.x + m.to.x), 0.5 * (m.from.y + m.to.y), m.from.z), len(m))
+}
+
+/// A strap across a link of a 2D Adaptive: the link rises over it, and every
+/// feed still states what it is for. The roles were dropped there, before the
+/// verdicts, so the link and descent laws (V1 to V3) judged nothing.
+#[test]
+fn a_2d_adaptive_routed_over_a_clamp_keeps_every_role() {
+    let (world, mut h) = adaptive_round_a_part();
+    let feeds = |t: &Toolpath| (0..t.moves.len()).filter(|&i| t.moves[i].kind != MoveKind::Rapid).map(|i| (t.moves[i], t.role_of(i))).collect::<Vec<_>>();
+    let before = path_of(&world);
+    assert!(feeds(&before).iter().all(|(_, r)| r.is_some()), "every feed states its role");
+    let (at, len) = longest_hop(&before);
+    assert!(len > 20.0, "a hop long enough to stand a strap under: {len}");
+    let e = model::spawn(&world, "Clamp1");
+    model::set_facets(&world, &e, cube(p(at.x - 1.0, at.y - 1.0, at.z - 2.0), p(at.x + 1.0, at.y + 1.0, CLAMP_TOP)).facets.to_vec().into());
+    model::set_rev(&world, &e, 1);
+    h.execute(&world, TagFixture::new(&world, "Clamp1", None).expect("tagged"));
+    h.execute(&world, GenerateOperation::new(&world, "Contour1").expect("regenerate"));
+    let after = path_of(&world);
+    assert!(after.notes.iter().any(|n| n.contains("raised over the workholding")), "{:?}", after.notes);
+    assert_eq!(feeds(&before), feeds(&after), "the feeds and their roles are untouched");
+    assert!(!warnings_of(&world).iter().any(|w| matches!(w, Warning::MoveRoleMissing { .. })), "{:?}", warnings_of(&world));
+}
