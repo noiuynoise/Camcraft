@@ -27,8 +27,8 @@ const GAP_MIN: f64 = 0.05;
 const GAP_MAX: f64 = 1.5;
 /// The start heads this far (deg) in to the stock from along it.
 const INTO: f64 = 30.0;
-/// Most squares tried for one start.
-const TRIES: usize = 200;
+/// Most legal squares tried for one start.
+const TRIES: usize = 600;
 /// The stock is felt for on rings this far apart (mm), with points this
 /// far apart (mm) on each ring.
 const RING_STEP: f64 = 0.05;
@@ -134,7 +134,7 @@ pub(super) fn start(grid: &Grid, fence: &Fence, r: f64, climb: bool, tool: Point
         .enumerate()
         .filter(|&(_, &v)| f64::from(v) >= lo && f64::from(v) <= hi)
         .map(|(i, _)| Point2::new(o.x + ((i % sx) as f64 + 0.5) * side, o.y + ((i / sx) as f64 + 0.5) * side))
-        .filter(|p| !banned.iter().any(|b| (b.x - p.x).hypot(b.y - p.y) < ban))
+        .filter(|p| fence.depth(*p).is_some() && !banned.iter().any(|b| (b.x - p.x).hypot(b.y - p.y) < ban))
         .map(|p| ((p.x - tool.x).hypot(p.y - tool.y), p))
         .collect();
     cand.sort_by(|a, b| a.0.total_cmp(&b.0));

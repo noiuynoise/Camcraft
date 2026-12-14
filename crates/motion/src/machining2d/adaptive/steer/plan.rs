@@ -102,6 +102,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, caps: Ca
     let mut banned: Vec<Point2> = Vec::new();
     let (mut barren_row, mut barren) = (0usize, 0usize);
     let mut over_limit = 0usize;
+    let mut cut_short = 0usize;
     loop {
         if walks.len() >= caps.passes {
             notes.push(format!("capped: {} passes, the most a plan may have", caps.passes));
@@ -134,10 +135,16 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, caps: Ca
                 Some(l) => Some((pts, l)),
                 None => {
                     st.grid.undo(mark);
-                    match st.walk(&raw.pts, f64::INFINITY) {
-                        Some(l) => Some((raw.pts.clone(), l)),
+                    // The raw path, up to its first chord over the limit.
+                    let upto = st.walk(&raw.pts, f64::INFINITY).map(|l| l.iter().position(|&x| x > law.limit).unwrap_or(l.len()));
+                    st.grid.undo(mark);
+                    if upto.is_some_and(|n| n + 1 < raw.pts.len()) {
+                        cut_short += 1;
+                    }
+                    match upto.and_then(|n| raw.pts.get(..=n)).filter(|p| p.len() >= 2).and_then(|p| st.walk(p, law.limit).map(|l| (p.to_vec(), l))) {
+                        Some((p, l)) => Some((p, l)),
                         None => {
-                            notes.push(format!("a pass from ({:.2}, {:.2}) left the legal centres and was dropped", s.pose.p.x, s.pose.p.y));
+                            notes.push(format!("a pass from ({:.2}, {:.2}) was dropped: its raw path left the legal centres or read over the limit at once", s.pose.p.x, s.pose.p.y));
                             None
                         }
                     }
@@ -177,11 +184,20 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, caps: Ca
     if barren > 0 {
         notes.push(format!("{barren} starts cleared under {MIN_CLEAR} mm2 and were taken back"));
     }
+    if cut_short > 0 {
+        notes.push(format!("{cut_short} passes were cut short before their first chord over the limit (the smoothed path did not hold, the raw one read over)"));
+    }
     if over_limit > 0 {
-        notes.push(format!("{over_limit} passes read over the limit: their smoothed path did not hold and the raw one is kept"));
+        notes.push(format!("{over_limit} passes read over the limit (a fault of the driver)"));
     }
     let over = links.iter().filter(|(_, l)| l.kind == LinkKind::Over).count();
     notes.push(format!("{} links: {} straight at the floor, {over} over the clearance plane", links.len(), links.len() - over));
     notes.push(format!("rest is of the stock the tool can reach, read on the {cell:.3} mm grid"));
+    if let Ok(remove) = stock.intersect(area) {
+        let all = remove.area();
+        if all > 0.0 {
+            notes.push(format!("the tool cannot reach {:.1} % of the stock in the area (unreach)", 100.0 * (all - map.reach.area()).max(0.0) / all));
+        }
+    }
     Ok(Plan { keep: map.keep, reach: map.reach, walks, links, notes, limit: law.limit, bite: law.bite, rest_pct, cell, left })
 }
