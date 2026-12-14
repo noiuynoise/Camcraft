@@ -46,13 +46,11 @@ impl Cutter {
     /// then is only over it too).
     pub fn upto(&self, g: &Grid, c: Point2, u: Point2, most: f64) -> f64 {
         let n = self.rim.len() as f64;
-        let mut hit = 0usize;
-        for part in self.rim.chunks(128) {
-            hit += g.count(part, c, u);
-            if hit as f64 > most * n {
-                break;
-            }
-        }
+        // The most places that may be met: `hit as f64 > most * n` is the
+        // same test as `hit > over` (a NaN `most` never gives up).
+        let m = most * n;
+        let over = if m < 0.0 { 0 } else if m < usize::MAX as f64 { m.floor() as usize } else { usize::MAX };
+        let hit = g.count_upto(&self.rim, c, u, over);
         hit as f64 / n
     }
 }
