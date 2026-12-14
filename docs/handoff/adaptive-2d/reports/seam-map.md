@@ -169,11 +169,11 @@ Trochoidal's bored lanes have a second emitter, `adaptive_troch.rs:228` `posted`
 ## 3. Verify and safety laws: what they read, where the post is blocked
 
 All laws run in `ver/engine.rs:16-169` and are called from `gen:4820` (`verify_bodies_with_prior`). Adaptive2D verifies in
-`Mode::Area` (`crates/app/src/operation/kinds.rs:2092`).
+`Mode::Area` (`crates/app/src/operation/kinds.rs:2094`).
 
 | Law | Code | Reads | Blocks? |
 |---|---|---|---|
-| (a) feed crossing | `ver/engine.rs:64-65` → `ver/crossing.rs:29-140` | Every `MoveKind::Feed` chord. **No role.** Planar pairs cross only at an equal z (`crosses`, `:79-93`). Arcs of one planar run are exempt if non-crossing circles (`:95-109`) | yes (`Crossing`) |
+| (a) feed crossing | `ver/engine.rs:64-65` → `ver/crossing.rs:29-140` | Every `MoveKind::Feed` chord. **No role.** Planar pairs cross only at an equal z (`crosses`, `:82-105`). Arcs of one planar run are exempt if non-crossing circles (`crosses_moves`, `:110-123`) | yes (`Crossing`) |
 | (b)/(b2) gouge | `engine.rs:75-80` → `ver/section.rs` tangency and solid | Every move against the verify region (`zone_verify_region`) and the model section. No role | yes |
 | (d) rapids in stock | `engine.rs:137` | Rapids | yes |
 | V1 feed link in stock | `ver/feed_link.rs:51-63`, engine `:145` | Non-rapid moves with role **FloorLink, AwayLink or Lead**. Swept disc against the in-process stock (`Rest`). Depth film `FEED_LINK_FILM = 0.02` (`:29`). Footprint shrunk by `gouge_tol + LINK_FIT` (`:37`, `:67-70`). An untagged move or a `Cut` move is never judged | yes (`FeedLinkInStock`) |
@@ -283,26 +283,41 @@ setup stock is still unproved at the post.
 
 It has four steps.
 
-**(1) Stock.** Use `side.stock`, else `air_stock`, else `pass_start_stock::footprint` taken always (the steered method needs
-a stock outline under every pass start). Take the part fold as `gen:1405-1421` does. No outline means refuse by name.
+**(1) Stock (app side, in the `gen` arm).** `pass_start_stock::footprint` and the part fold are app code, so the `gen` arm
+computes the stock and passes it in. Use the footprint under every pass start (today `side.stock` and `air_stock` are `None` in
+several cases), then fold the part as `gen:1405-1421` does. No outline means refuse by name.
+
+Two cases need a decision or a named refusal, because `gen:1389-1399` withholds the air plan there on purpose:
+- `open_band`: an open-edge band or blind slot;
+- `around_band`.
 
 **(2) Plan.**
-- Build `ask = zone_ask(p, p.optimal_load * (1 + PLAN_TOL), helix_r, None)` (`pocket_air_seat.rs:91`).
+- Build `ask = zone_ask(p, p.optimal_load * (1 + PLAN_TOL), helix_r, None)` (`pocket_air_seat.rs:92`, called the same way at
+  `:86`).
 - Call `steer::plan(region, stock, &ask, target, centre_cut, caps)`, with count caps and no seconds.
-- `centre_cut` is not in `PocketParams`. It must come from the tool, as the verifier's `center_cutting` does.
+- `centre_cut` = `p.links.approach.center_cutting`, which `PocketParams` already carries (read at `ladder_links.rs:87`).
 
 **(3) Map the plan to `Planned`.** This is the only new logic:
 
 | Steer item | Planned / role | Note |
 |---|---|---|
 | `Walk.pts` (plain pass, `against` or not) | `walks[i]` → `Cut` | Conventional laps are Cut too. The climb flag only steers |
-| `Link::Floor` | `Some(Return{ lift: tune.lift(), high:false, up:[], via:[], down:[b] })` → `FloorLink` | Lifted, so law (a) does not pair it with floor cuts: a different planar z (`crossing.rs:85-88`). V1 judges it |
-| `Link::Over` | `Some(Return{ lift, high:true, up:[], via:[], down:[d0, b] })` → `AwayLink` up/across, `FloorLink` ramp | `down` needs **2 or more points**. With one point the "rapid down to `down[0]` at lift" becomes a rapid to the floor (`microlift.rs:41-51`, `:122-130`). `d0` = start backed off along −heading by `3·lift`; the ramp disc is proved clear on the steer grid |
-| First walk, from the air | `EntryRoom{ seed: walk0[0], helix_r: 0, in_air: true, .. }` → `Descent{in_air:true}` (V3) | Steer starts sit 0.05-1.5 mm off the stock (`st/link.rs:24-25`), so no helix fits. Descend straight in the air (A14/F39) and say so in a note. `seated()` refuses Ramp and Arc in the air (`pocket_air_seat.rs:65-75`) and moves the first point to the helix west point (`:126-129`). The steer path must not call that part |
+| `Link::Floor` | `Some(Return{ lift: rung, high:false, up:[], via:[], down:[b] })` → `FloorLink` | Lifted, so law (a) does not pair it with floor cuts: a different planar z (`crossing.rs:97-99`). It **does** pair it with any other link at the same lift. See the rung rule below. V1 judges it |
+| `Link::Over` | `Some(Return{ lift, high:true, up:[], via:[], down:[d0, b] })` → `AwayLink` up/across, `FloorLink` ramp | `down` needs **2 or more points**. With one point, `try_prof` refuses the profile (`microlift.rs:138`, `high && prof.len() < 2`). The emitter then falls back to lift, rapid and a feed Plunge tagged `Descent{in_air:false}` at the start (`:206-212`). `d0` = start backed off along −heading by `3·lift`; the ramp disc is proved clear on the steer grid |
+| First walk, from the air | `EntryRoom{ seed: walk0[0], helix_r: 0, in_air: true, tess, clear }` → `Descent{in_air:true}` (V3) | Steer starts sit 0.05-1.5 mm off the stock (`st/link.rs:27-28`), so no helix fits. Descend straight in the air (A14/F39) and say so in a note. `seated()` builds `tess` (a small triangle) and `clear` so that `dive_room` finds the seat (`pocket_air_seat.rs:123-124`, `:171`); the steer sibling must build them the same way. `air_seeded` refuses Ramp and Arc in the air (`:63-75`), and `seated()` moves the first point to the helix west point (`:129-132`); the steer path must not do either. **Not verified:** how `descend` → `descent::plan` (`ladder_links.rs:59-75`) emits an op whose `entry = Helix` at a seat with `helix_r = 0`. A worker must read `descent.rs:128` and pin it with a test |
 | `Link::Helix` / `Plunge` on walk 0 (closed pocket) | `EntryRoom{ seed: disc centre, helix_r, in_air:false }` | Steer's pass starts tangent on the cleared disc, not at the helix west point that the ladder expects. Needs a short lead from the helix exit to the start, tagged Cut |
 | `Link::Helix` / `Plunge` after walk 0 | none fits (`None` = `pass_link`, which restarts at the walk start, not at steer's disc) | First version: **refuse by name**. Steer gate 3 used them only in the `STEER_POCKET` case |
 | Loop pass: cutting half + 1 mm taper | `Cut` | The lead ruling lets the taper finish the film. As a link, V1 would convict it (0.02 mm film) |
 | Loop way-back after the taper | `Some(Return{ lift, high:false, via: way pts, down: [..] })` → `FloorLink`, one walk per loop | At the floor it is a planar Feed at the cut z. It will likely cross the next loop's cutting half (law (a)). Lifting it keeps it apart. V1 then needs "cuts nothing": `BACK_LOAD = 0.005·D` (0.05 mm at D = 10, `st/loops.rs:43`) is looser than V1's side film (≈0.0175 mm) |
+
+**Rung rule: links against links.** Two lifted traverses at the same lift are a planar pair at one z, so law (a) pairs them.
+In the emitter that is caught earlier: `try_prof` → `arc_cross::moves_cross_prior` (`arc_cross.rs:125-131`) rejects the
+profile, and a low return then gets only `MICROLIFT_REFUSAL`, which refuses the whole op (`microlift.rs:195-202`). The old
+planner avoids this by choosing a rung per link from `lifts(l)` (`ad/lift_link.rs:32`) against the earlier link legs
+(`LinkLaw.links`, `:70`).
+
+The adapter must do the same: a link that crosses an earlier link leg in XY gets the next rung, or `high`. Crossings must be
+measured on the **mapped path**, with links at their heights, not on the 2D dump alone.
 
 **What is missing in steer for this mapping.**
 - `Loops` and `Walk` keep only `pts`/`loads` (`st/loops.rs:241-246`, `st/plan.rs:58-69`). The indices of half, taper and
@@ -365,7 +380,7 @@ Recommend refusing by name, or warning visibly, instead of growing silently.
 per op, not once per level, unless a later per-level form (rest, drafted walls) is wanted. Two costs are not measured:
 - `link::start` rebuilds square counts over the whole grid at each start (`st/link.rs:242-250`);
 - `grid.standing()` is O(words) and runs per pass (`st/plan.rs:118`, `:260`, `:291`).
-Profile on a 400 mm stock before release. There is no cancel point: add `crate::cancel::check()?` per pass to the steer loop
+Profile on a 400 mm stock before release. The `carry_need!` rerun (`gen:1474-1478`) can run the planner twice per op. There is no cancel point: add `crate::cancel::check()?` per pass to the steer loop
 (today there is none in all of `m2d/`).
 
 **4. Many levels.** `MOVE_BUDGET = 120_000` counts moves × levels (`pocket_hsm.rs:137-149`). Steer walks are 0.2 mm steps
@@ -400,3 +415,38 @@ build (`steer-state.md`). `mod steer` must become non-test, with its `eprintln!`
 | Risk 2 "plunge into solid advisory" | **closed** for a non-centre-cutting tool: V2 `ver/centre_cut.rs` (`CenterCutPlunge` blocks) |
 | "no MoveRole" | `crates/cl/src/cl/role.rs:8` |
 | V3 proposed | **built**: `ver/air_descent.rs` |
+
+## Integration steps, in order (each one a task for one worker)
+
+1. **Measure crossings and V1 on the mapped path.** Write a test-only mapper (steer `Plan` → `Planned` → `pocket_over_planned`).
+   Post ACC-2, S, T and Q with no minimum radius and with 2 mm, and run `verify`. Count `Crossing`, `FeedLinkInStock` and
+   `AirDescentHitsStock`. This step changes no product path.
+2. **Split loops in steer.** Record each loop's cutting half, its 1 mm taper and its way-back as index spans in `Loops` and
+   `Walk`. Tighten the way-back's "cuts nothing" test, and the floor-link test (`st/link.rs:88`), to V1's side film.
+3. **Make steer deterministic and cancellable.** Remove the wall-clock cap and the env reads from the plan path, use count caps,
+   add `crate::cancel::check()?` per pass, and refuse by name (no silent growth) past `MAX_CELLS`. Make it build outside
+   `cfg(test)` with clippy clean.
+4. **Build the adapter in motion** (`m2d/adaptive_steered.rs`):
+   - map links to `Return`, with the rung rule and `down` of 2 or more points;
+   - build the air seat `EntryRoom`;
+   - add the steer `seated()` sibling with its gates (steer load gate, move budget after the arc fit);
+   - refuse helix or plunge starts after walk 0 by name;
+   - write unit tests on fixtures.
+5. **Add the opt-in method.** `AdaptiveMethod::Steered` and the DTO `steered`, the digest byte only for Steered, and the 2D-only
+   `ALL` or a refusal in 3D Pocket. Add the round-trip test (an old file reads Spiral) and digest tests (Spiral and Trochoidal
+   unchanged).
+6. **Add the app dispatch arm** at `gen:1445`: stock from the footprint and the fold, and refusals by name for rest, avoid,
+   corner relief, blend turns, `open_band` and `around_band`. Add an app test that ACC-2 and S post with no blocking warning,
+   and a byte-identity test on the old methods.
+7. **Add UI and MCP.** The method row lists Steered, and the Trochoidal rows stay hidden. MCP edit-time refusals go beside the
+   pass-start check. The camcraft-mcp skill text needs the process route.
+8. **Merge `adaptive-2d/stock-contour`** (`git merge-tree` is clean). Check that its prism feeds the steer stock. Settle the
+   README open fault: the post-level stock sim reads the setup stock.
+9. **Decide on and implement the walk-0 helix in a closed pocket.** Steer's tangent start against the ladder's west point,
+   with a lead from the helix exit tagged Cut.
+10. **Arc leads from `adaptive-2d/arc-leads`** (7 conflicts) last, after the user reviews the wired method in a preview build.
+
+Notes:
+- The raster load gate refuses every steered plan (0.17-0.22 against 0.154). Choosing steer's own overlap as the gate is a
+  decision to record.
+- Not verified: how `descend` treats an air seat with `helix_r = 0` under `entry = Helix`. Lines marked (L) were not re-read.
