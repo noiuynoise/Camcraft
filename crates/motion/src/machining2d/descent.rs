@@ -375,7 +375,7 @@ pub(super) fn push(b: &mut PathBuilder, d: &Descent, l: &Lvl, z: f64, tz: f64, m
                 ));
             }
             super::move_role::away_lift(b, h.from, l.lift_mat_top, m.hop_z, a);
-            super::move_role::tagged(b, super::move_role::DESCENT, |b| {
+            super::move_role::tagged(b, super::move_role::helix_role(m, center), |b| {
                 helix_about(b, start, center, h.from, z, turns, fd, !a.helix_cw)
             });
             match use_link_arc {

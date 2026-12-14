@@ -30,6 +30,8 @@ pub(crate) struct EntryRoom {
     pub clear: f64,
     pub helix_r: f64,
     pub tess: Region,
+    /// Proved in free air (set only by the zone plan's air seat): its descent is tagged in air.
+    pub in_air: bool,
 }
 
 /// The Adaptive pocket's passes: the HSM plan, or - when it would leave
@@ -224,7 +226,7 @@ pub(crate) fn choose_entry(center: &Region, p: &PocketParams, notes: &mut Vec<St
             "entry: a helix of radius {hr0:.3} does not fit the area - radius {hr:.3}, the widest it holds with room to spiral out, used"
         ));
     }
-    Ok(Some(EntryRoom { seed, clear: boundary_dist(center, seed) - 1e-6, helix_r: hr, tess }))
+    Ok(Some(EntryRoom { seed, clear: boundary_dist(center, seed) - 1e-6, helix_r: hr, tess, in_air: false }))
 }
 
 /// Cutter-center walks for an Adaptive pocket, the plan's notes, the

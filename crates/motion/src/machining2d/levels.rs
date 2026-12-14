@@ -153,13 +153,10 @@ pub(super) struct Motion {
     /// The pocket's horizontal arc entry (M11.3, `descent_xy`): only a
     /// ladder that opts in reads `Approach::arc_xy`.
     pub(super) xy_arc: bool,
-    /// Holes the caller proved open (#1449, `predrilled`): read only
-    /// when the approach asks for pre-drilled entry.
+    /// Holes the caller proved open (#1449): read only for pre-drilled entry.
     pub(super) holes: Vec<super::predrilled::PreHole>,
-    /// Every pass is a ring walked as arcs about one centre (#1558, the
-    /// circular kernel; #1665, the bore's ring and its radial sweep): the
-    /// ramp entry zig-zags along the first cut at the ramp angle, and a
-    /// zig-zag ramp rides the ring's arcs.
+    /// Every pass is a ring walked as arcs about one centre (#1558, #1665):
+    /// the ramp entry zig-zags along the first cut, riding the ring's arcs.
     pub(super) ring_zig: bool,
     /// Most out-and-back legs of one zig-zag ramp (a bore's ring takes more).
     pub(super) zig_legs: usize,
@@ -178,6 +175,7 @@ pub(super) struct Motion {
     /// #3746: a start-side ladder's air round the stock box; its Arc
     /// entry plunges there and arcs onto the first ring.
     pub(super) air: Option<super::air_entry::AirRoom>,
+    pub(super) air_seat: Option<(Point2, f64)>, // the zone plan's proved free-air disc: seed, radius
 }
 
 impl Motion {
@@ -210,6 +208,7 @@ impl Motion {
             floor_links: false,
             ring_links: None,
             air: None,
+            air_seat: None,
         }
     }
 

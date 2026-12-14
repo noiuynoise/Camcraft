@@ -125,6 +125,12 @@ impl Motion {
         self
     }
 
+    /// The seed and helix radius of an entry room proved in free air (`EntryRoom::in_air`).
+    pub(super) fn with_air_seat(mut self, at: Option<(Point2, f64)>) -> Self {
+        self.air_seat = at;
+        self
+    }
+
     /// #3746: the start side's air room; `None` keeps the old entry.
     pub(super) fn with_air(mut self, air: Option<AirRoom>) -> Self {
         self.air = air;

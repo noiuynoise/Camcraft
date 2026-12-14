@@ -177,6 +177,10 @@ pub enum Warning {
     /// (its worst sample) through stock the cuts before it left standing.
     /// Blocks the post.
     FeedLinkInStock { at: usize, mm: f64 },
+    /// V3 (2D Adaptive plan 3.7): the descent at move `at`, stated by its
+    /// emitter as running in free air, meets stock the cuts before it left
+    /// standing, `mm` deep at its worst sample. Blocks the post.
+    AirDescentHitsStock { at: usize, mm: f64 },
     /// #3748: a start-side pass ("Pass starts at" Inside, or Outside when
     /// `inside` is false) round a part that the user set to the `entry`
     /// lead-in, where Arc from the air is the recommended one. The entry

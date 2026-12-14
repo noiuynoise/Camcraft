@@ -14,6 +14,8 @@
 //! - under Auto and under Outside the Spiral zone plan verifies clean
 //!   against that region, and against the bare region its open edge
 //!   convicts it (why the air is read);
+//! - the zone plan's seat descent (the helix about the proved seed) states
+//!   `Descent { in_air: true }` and verify names no `AirDescentHitsStock`;
 //! - a move 0.1 mm past a wall is still a gouge with the air read;
 //! - the user case of #6102 (a block part cut at its bottom, three
 //!   through holes narrower than the tool) generates the margin ring
@@ -28,7 +30,7 @@
 mod area_support;
 mod common;
 
-use camcraft_app::cl::{Move, MoveKind, Toolpath};
+use camcraft_app::cl::{Move, MoveKind, MoveRole, Toolpath};
 use camcraft_app::geo2d::{Loop, Point2, Region};
 use camcraft_app::geometry::Point3;
 use camcraft_app::machining2d::{
@@ -142,6 +144,34 @@ fn the_zone_plan_verifies_against_the_air_under_auto_and_outside() {
         let (path, verified) = spiral(start);
         assert_eq!(gouges(&path, &verified), Vec::<usize>::new(), "{start:?}: gouges with the air read");
         assert!(!gouges(&path, &pocket()).is_empty(), "{start:?}: the bare region's open edge reads as a wall");
+    }
+}
+
+/// The seat descent is the one the air proof covers: it carries
+/// `Descent { in_air: true }`, and law V3 finds no standing stock under it.
+#[test]
+fn the_seat_descent_states_in_air_and_verify_names_no_air_descent_hit() {
+    for start in [PassStart::Auto, PassStart::Outside] {
+        let (path, region) = spiral(start);
+        let n = path.moves.len();
+        let air = (0..n).filter(|&i| path.role_of(i) == Some(MoveRole::Descent { in_air: true })).count();
+        assert!(air > 0, "{start:?}: no Descent{{in_air: true}} on the seat descent");
+        let (tool, stock) = (tool(), stock());
+        let cx = VerifyContext {
+            region: &region,
+            stock: Some(&stock),
+            model: None,
+            tool: &tool,
+            mode: Mode::Area,
+            stock_top_z: 12.0,
+            clearance_z: 27.0,
+            stock_to_leave: LEAVE,
+            gouge_tol: TOL,
+            z_tol: 1e-6,
+            ..Default::default()
+        };
+        let hits = verify(&path, &cx).into_iter().filter(|w| matches!(w, Warning::AirDescentHitsStock { .. })).count();
+        assert_eq!(hits, 0, "{start:?}: AirDescentHitsStock on the zone plan");
     }
 }
 

@@ -115,7 +115,8 @@ pub(super) fn emit_pocket_passes(
         .with_cleared_links(cleared_links)
         .with_floor_links(strategy == PocketStrategy::Adaptive)
         .with_ring_links(ring_links)
-        .with_air(air);
+        .with_air(air)
+        .with_air_seat(room.as_ref().filter(|e| e.in_air).map(|e| (e.seed, e.helix_r)));
     let fitted: Option<Vec<Vec<Seg>>> = fit.map(|tol| passes.iter().map(|p| fit_pass(p, tol)).collect());
     // #1733: the corner arcs asked for. They round the walks as fitted
     // (a pass with no fit: its own chords).

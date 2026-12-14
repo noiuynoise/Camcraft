@@ -25,6 +25,25 @@ pub(super) fn tagged<R>(
 /// A descent move that is not proved to run in free air.
 pub(super) const DESCENT: MoveRole = MoveRole::Descent { in_air: false };
 
+/// The role of a straight plunge at `p`: in air where `p` stands inside the
+/// helix circle of the seat the planner proved free (`EntryRoom::in_air`: the
+/// tool's disc about every point of that circle is off the stock).
+pub(super) fn plunge_role(m: &super::levels::Motion, p: Point2) -> MoveRole {
+    MoveRole::Descent { in_air: m.air_seat.is_some_and(|(s, r)| (s.x - p.x).hypot(s.y - p.y) <= r + SEAT_SLACK) }
+}
+
+/// The role of a helix about `center`: in air, as a whole, where it is the
+/// seat's own (its centre is the seed). It says what the descent is for, not
+/// where its moves go, so a seat helix that strays is still judged; a helix
+/// moved elsewhere, a ramp and a zig-zag are stand-ins nobody proved in air.
+pub(super) fn helix_role(m: &super::levels::Motion, center: Point2) -> MoveRole {
+    MoveRole::Descent { in_air: m.air_seat.is_some_and(|(s, _)| (s.x - center.x).hypot(s.y - center.y) <= SEAT_SLACK) }
+}
+
+/// How far a posted descent may stand off the planned seat and be its own
+/// (mm): the output lattice snaps a helix centre by less than 1e-6.
+const SEAT_SLACK: f64 = 1e-5;
+
 /// A rapid between walks or over a hop: an away link.
 pub(super) fn rapid(b: &mut PathBuilder, to: Point3) {
     tagged(b, MoveRole::AwayLink, |b| b.push(MoveKind::Rapid, to, None));
@@ -85,5 +104,21 @@ mod tests {
         };
         assert_eq!(role_of(true), Some(MoveRole::FloorLink));
         assert_eq!(role_of(false), Some(MoveRole::Cut));
+    }
+
+    /// V3 judges what the planner declared: only a seat gives a descent the
+    /// in-air role, and only to the descent that stands at it.
+    #[test]
+    fn only_a_descent_at_the_proved_seat_is_in_air() {
+        let p = Point2::new;
+        let air = |on: bool| MoveRole::Descent { in_air: on };
+        let none = Motion::new(10.0, None, 800.0, 300.0);
+        assert_eq!((plunge_role(&none, p(0.0, 0.0)), helix_role(&none, p(0.0, 0.0))), (air(false), air(false)));
+        let m = none.with_air_seat(Some((p(20.0, 0.0), 2.0)));
+        assert_eq!(plunge_role(&m, p(20.0, 0.0)), air(true));
+        assert_eq!(plunge_role(&m, p(18.0, 0.0)), air(true), "the helix circle's own start");
+        assert_eq!(plunge_role(&m, p(17.9, 0.0)), air(false), "past the proved circle");
+        assert_eq!(helix_role(&m, p(20.0, 0.0)), air(true));
+        assert_eq!(helix_role(&m, p(19.0, 0.0)), air(false), "a helix moved off the seat");
     }
 }

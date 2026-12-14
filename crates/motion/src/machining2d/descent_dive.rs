@@ -52,7 +52,7 @@ pub(super) fn feed_down_over(
     if over_stock {
         plunge_law::guard(b, m.links.approach.center_cutting, m.tool_r(), xy, z, mat_top, "a plunge");
     }
-    super::move_role::tagged(b, super::move_role::DESCENT, |b| b.push(MoveKind::Plunge, Point3::new(xy.x, xy.y, z), Some(feed)));
+    super::move_role::tagged(b, super::move_role::plunge_role(m, xy), |b| b.push(MoveKind::Plunge, Point3::new(xy.x, xy.y, z), Some(feed)));
 }
 
 /// The link from a just-completed dive at `d` on plane `z` to the pass

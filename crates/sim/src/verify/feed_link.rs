@@ -20,7 +20,7 @@ use super::rapids::footprint;
 use super::rest::Rest;
 use super::types::{Mode, VerifyContext, Warning};
 
-use crate::cl::{MoveKind, MoveRole, Toolpath};
+use crate::cl::{Move, MoveKind, MoveRole, Toolpath};
 use crate::geo2d::Point2;
 
 /// The film of stock, mm, that a link may skim without conviction. The
@@ -39,56 +39,61 @@ pub(super) fn feed_link(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutter
     if matches!(cx.mode, Mode::Revolve | Mode::Rotary | Mode::Radial) {
         return;
     }
-    // #904: the footprint gives a coarse model's excess back.
-    let d = cx.tool.radius - cx.tightened(cx.gouge_tol);
-    let step = if d.is_finite() && d > 0.0 { (d / 8.0).max(MIN_STEP) } else { MIN_STEP };
     for (i, m) in path.moves.iter().enumerate() {
         if m.kind == MoveKind::Rapid
             || !matches!(path.role_of(i), Some(MoveRole::FloorLink | MoveRole::AwayLink | MoveRole::Lead))
         {
             continue;
         }
-        // The arc's own chords (`Move::segments3`), not its chord: a link
-        // arc can bulge into stock its chord misses. The sagitta stays
-        // well under the film.
-        let mut stations = 0usize;
-        let mut worst: Option<f64> = None;
-        let mut refused = false;
-        'march: for (pa, pb) in m.segments3(ARC_TOL) {
-            let len = ((pb.x - pa.x).powi(2) + (pb.y - pa.y).powi(2)).sqrt();
-            let n = (len / step).ceil();
-            stations = stations.saturating_add(if n.is_finite() { n as usize } else { MAX_STATIONS });
-            if !len.is_finite() || !n.is_finite() || stations > MAX_STATIONS {
-                refused = true; // too long to march: fail closed
-                break 'march;
-            }
-            let n = (n as usize).max(1);
-            for k in 0..=n {
-                let t = k as f64 / n as f64;
-                let c = Point2::new(pa.x + (pb.x - pa.x) * t, pa.y + (pb.y - pa.y) * t);
-                let z = pa.z + (pb.z - pa.z) * t;
-                for (q, rho) in footprint(c, d) {
-                    if !rest.in_stock(q) {
-                        continue;
-                    }
-                    let depth = rest.surface_before(q, i) - (z + cutter.lift_at(rho));
-                    // A NaN depth convicts (fail closed).
-                    if depth.partial_cmp(&FEED_LINK_FILM).is_none_or(|o| o.is_gt()) && worst.is_none_or(|w| depth.is_nan() || depth > w) {
-                        worst = Some(depth);
-                    }
-                }
-            }
-        }
-        // `Warning` is persisted: `mm` must be finite for JSON. A refused
-        // or NaN case reports the stock top over the move's lowest Z.
-        let fallback = (cx.stock_top_z - m.from.z.min(m.to.z)).max(0.0);
-        let fallback = if fallback.is_finite() { fallback } else { 0.0 };
-        if refused {
-            worst = Some(f64::NAN);
-        }
-        if let Some(mm) = worst {
-            let mm = if mm.is_finite() { mm } else { fallback };
+        if let Some(mm) = worst_in_stock(m, i, cx, rest, cutter) {
             warns.push(Warning::FeedLinkInStock { at: i, mm });
         }
     }
+}
+
+/// The march of V1 and V3 along move `i`: the worst depth, mm (finite),
+/// at which the disc footprint stands in stock the cuts before it left
+/// past [`FEED_LINK_FILM`], or `None`. A NaN or an unmarchable move
+/// convicts. An arc is marched along its own chords (`Move::segments3`):
+/// a link arc can bulge into stock its chord misses.
+pub(super) fn worst_in_stock(m: &Move, i: usize, cx: &VerifyContext, rest: &Rest, cutter: &Cutter) -> Option<f64> {
+    // #904: the footprint gives a coarse model's excess back.
+    let d = cx.tool.radius - cx.tightened(cx.gouge_tol);
+    let step = if d.is_finite() && d > 0.0 { (d / 8.0).max(MIN_STEP) } else { MIN_STEP };
+    let mut stations = 0usize;
+    let mut worst: Option<f64> = None;
+    let mut refused = false;
+    'march: for (pa, pb) in m.segments3(ARC_TOL) {
+        let len = ((pb.x - pa.x).powi(2) + (pb.y - pa.y).powi(2)).sqrt();
+        let n = (len / step).ceil();
+        stations = stations.saturating_add(if n.is_finite() { n as usize } else { MAX_STATIONS });
+        if !len.is_finite() || !n.is_finite() || stations > MAX_STATIONS {
+            refused = true; // too long to march: fail closed
+            break 'march;
+        }
+        let n = (n as usize).max(1);
+        for k in 0..=n {
+            let t = k as f64 / n as f64;
+            let c = Point2::new(pa.x + (pb.x - pa.x) * t, pa.y + (pb.y - pa.y) * t);
+            let z = pa.z + (pb.z - pa.z) * t;
+            for (q, rho) in footprint(c, d) {
+                if !rest.in_stock(q) {
+                    continue;
+                }
+                let depth = rest.surface_before(q, i) - (z + cutter.lift_at(rho));
+                // A NaN depth convicts (fail closed).
+                if depth.partial_cmp(&FEED_LINK_FILM).is_none_or(|o| o.is_gt()) && worst.is_none_or(|w| depth.is_nan() || depth > w) {
+                    worst = Some(depth);
+                }
+            }
+        }
+    }
+    // `Warning` is persisted: `mm` must be finite for JSON. A refused
+    // or NaN case reports the stock top over the move's lowest Z.
+    let fallback = (cx.stock_top_z - m.from.z.min(m.to.z)).max(0.0);
+    let fallback = if fallback.is_finite() { fallback } else { 0.0 };
+    if refused {
+        worst = Some(f64::NAN);
+    }
+    worst.map(|mm| if mm.is_finite() { mm } else { fallback })
 }

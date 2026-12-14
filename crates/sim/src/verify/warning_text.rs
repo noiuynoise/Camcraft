@@ -154,6 +154,11 @@ impl core::fmt::Display for Warning {
                 "the feed link at move {at} runs through standing stock ({mm:.3} mm deep): the post is refused - \
                  lift the link clear of the stock, or cut that stock first"
             ),
+            Warning::AirDescentHitsStock { at, mm } => write!(
+                f,
+                "the descent at move {at} was planned in free air but meets standing stock ({mm:.3} mm deep): the post \
+                 is refused - start the descent where the stock is already cut, or cut that stock first"
+            ),
             Warning::EntryNotRecommended { at, entry, inside } => write!(
                 f,
                 "{}, from move {at} (the post is not held: the cut is verified)",

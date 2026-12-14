@@ -74,6 +74,6 @@ pub(super) fn trochoid_passes(center: &Region, p: &PocketParams) -> Result<Troch
         return Ok(Err(format!("would leave {:.1}% of the area standing", rest * 100.0)));
     }
     notes.extend(pl.notes);
-    let room = EntryRoom { seed, clear: boundary_dist(center, seed) - 1e-6, helix_r: hr, tess };
+    let room = EntryRoom { seed, clear: boundary_dist(center, seed) - 1e-6, helix_r: hr, tess, in_air: false };
     Ok(Ok((pl.passes, notes, room, pl.joins)))
 }

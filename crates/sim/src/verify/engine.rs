@@ -144,6 +144,10 @@ pub fn verify_bodies_with_prior<'a>(
     // (d1) Feed links through standing stock (V1) - [`super::feed_link`].
     super::feed_link::feed_link(path, cx, &rest, &cutter, &mut warns);
 
+    // (d1b) A descent stated in air that meets stock (V3) -
+    // [`super::air_descent`].
+    super::air_descent::air_descent(path, cx, &rest, &cutter, &mut warns);
+
     // (d2) Rapids against fixtures (M3.2 stage B) - the law lives in
     // [`rapids_vs_fixtures`] so the post gate can run it without a
     // region.

@@ -74,6 +74,8 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             Warning::RapidNotJudged { .. } => (233, false),
             // V1: a feed link through standing stock - holds the post.
             Warning::FeedLinkInStock { .. } => (235, false),
+            // V3: an in-air descent that meets stock - holds the post.
+            Warning::AirDescentHitsStock { .. } => (236, false),
             // #6102: a piece a zone plan left uncut - advisory; each piece
             // is its own line (never folded: each names its own piece).
             Warning::AreaLeftUncut { .. } => (234, false),
@@ -92,6 +94,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::SweepHit { at, .. }
             | Warning::RapidInStock { at }
             | Warning::FeedLinkInStock { at, .. }
+            | Warning::AirDescentHitsStock { at, .. }
             | Warning::RapidNotJudged { at }
             | Warning::CenterCutPlunge { at }
             | Warning::RapidInPart { at }
