@@ -226,7 +226,9 @@ fn laps_of_a_c_turn_back_at_the_floor() {
         Err(e) => panic!("refused: {e}"),
     };
     let over = p.links.iter().filter(|(_, l)| l.kind == LinkKind::Over).count();
-    assert!(over <= 3, "{over} of {} links over the plane: {:?}", p.links.len(), p.notes);
+    // Was <= 3. The no-crossing barrier (reports/steer-crossings.md) ends passes
+    // at earlier tracks, so T r0 now takes 9 over links: re-baselined, not a law.
+    assert!(over <= 10, "{over} of {} links over the plane: {:?}", p.links.len(), p.notes);
     assert!(p.walks.iter().any(|w| w.against), "no lap against the asked direction");
     assert!(p.worst() <= p.limit, "worst {} over {}", p.worst(), p.limit);
     assert!(p.rest_pct < 0.1, "rest {} %: {:?}", p.rest_pct, p.notes);
