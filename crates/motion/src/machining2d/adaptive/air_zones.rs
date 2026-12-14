@@ -95,7 +95,13 @@ impl FloorRouter<Stock> for Links<'_> {
             }
         }
         let law = LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit };
-        let p = Piece { pts: pass.to_vec(), lead: lead.to_vec(), tail: Vec::new(), fine: None };
+        // The lead ends on the pass's first point as it is posted: the
+        // crossing law may have moved that by a rounding (`uncrossed`).
+        let mut lead = lead.to_vec();
+        if let (Some(end), Some(&p0)) = (lead.last_mut(), pass.first()) {
+            *end = p0;
+        }
+        let p = Piece { pts: pass.to_vec(), lead, tail: Vec::new(), fine: None };
         let wide = std::cell::OnceCell::new();
         // The routed return's cells keep a margin of grid cells off the
         // walls (the cells are read off a stock with the walls widened),

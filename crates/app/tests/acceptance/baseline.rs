@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::check::Check::{self, *};
-use super::fixture::{Asks, Fixture, acc5, all};
+use super::fixture::{Asks, Fixture, acc2, acc3b2, acc3b3, acc5, all};
 use super::geom::{area, inside};
 use super::lower::{self, NO_CONTOUR, NO_LEAD_OUT, NO_LINK_FEED, NO_LOOP_SIDE, NO_MIN_RADIUS, world_of};
 use super::probes::{Area, Probe};
@@ -91,6 +91,34 @@ fn jobs() -> Vec<(Fixture, String, Option<Probe>)> {
     out
 }
 
+/// The findings of law (a) on a made path, as text.
+fn crossings(o: &Outcome) -> Vec<&str> {
+    let Outcome::Made(m) = o else { return Vec::new() };
+    m.warnings.iter().filter(|(w, _)| w.starts_with("Crossing")).map(|(w, _)| w.as_str()).collect()
+}
+
+/// The zone plans round a solid outline post no crossing (law (a)). ACC-2
+/// and ACC-3b/3 did: a link landed under a nanometre beside its pass, or
+/// went back over its own climb.
+#[test]
+#[ignore = "heavy lane (release): six generations, about half a minute"]
+fn a_plan_round_an_outline_posts_no_crossing() {
+    use AdaptiveMethod::{Spiral, Trochoidal};
+    std::thread::scope(|s| {
+        for f in [acc2(), acc3b2(), acc3b3()] {
+            for method in [Spiral, Trochoidal] {
+                let f = f.clone();
+                s.spawn(move || {
+                    let made = run_by(&f, |w, f| Probe { area: Area::WholePart, start: PassStart::Auto, method }.lower(w, f));
+                    let Outcome::Made(m) = &made else { panic!("{} {method:?}: {made:?}", f.id) };
+                    assert!(m.path.notes.iter().any(|n| n.contains("the zone plan enters from the air")), "{} {method:?}: {:?}", f.id, m.path.notes);
+                    assert_eq!(crossings(&made), Vec::<&str>::new(), "{} {method:?}", f.id);
+                });
+            }
+        }
+    });
+}
+
 #[test]
 #[ignore = "heavy lane (release): the ACC baseline table, about 40 generations"]
 fn baseline() {
@@ -118,6 +146,9 @@ fn baseline() {
         let (_, j) = done.iter().find(|(i, _)| jobs[*i].0.id == id && jobs[*i].1 == road).expect("a road of the table");
         matches!(j.outcome, Outcome::Made(_)).then(|| failing(j))
     };
+    for (i, j) in &done {
+        assert_eq!(crossings(&j.outcome), Vec::<&str>::new(), "{} {}", jobs[*i].0.id, jobs[*i].1);
+    }
     assert_eq!(done.len(), TODAY.len(), "each road of the table has its row below");
     let mut moved = Vec::new();
     for (id, road, want) in TODAY {

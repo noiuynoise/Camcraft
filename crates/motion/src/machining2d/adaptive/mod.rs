@@ -361,6 +361,8 @@ mod tests;
 #[cfg(test)]
 mod lift_tests;
 #[cfg(test)]
+mod posted_link_tests;
+#[cfg(test)]
 mod troch_tests;
 #[cfg(test)]
 mod air_zones_tests;

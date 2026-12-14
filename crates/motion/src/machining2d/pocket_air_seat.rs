@@ -19,7 +19,7 @@ use super::adaptive::{ZONE_WINDOW_PER_R, ZoneAsk, ZoneLoops, air_zones, boundary
 use super::adaptive_troch::{AdaptiveTrochParams, WHO as TROCH_WHO};
 use super::face::GenError;
 use super::trochoid_slot::TrochoidReturn;
-use crate::cl::Toolpath;
+use crate::cl::{Toolpath, lattice};
 use super::kernel_air::air_side_of;
 use super::pass_start::StartSide;
 use super::pocket::{PocketParams, PocketStrategy};
@@ -122,7 +122,8 @@ fn seated(region: &Region, stock: &Region, p: &PocketParams, ask: &ZoneAsk, (who
         return Err(NO_AIR_ROOM.into());
     }
     if let Some(w0) = z.walks.first_mut().and_then(|w| w.first_mut()) {
-        *w0 = Point2::new(found.x - helix_r, found.y);
+        // As the ladder posts it: the plan's crossing law reads that chord.
+        *w0 = Point2::new(lattice(found.x - helix_r), lattice(found.y));
     }
     if let Some(x) = first_crossing(&z.walks) {
         return Err(format!("crosses itself at ({:.2}, {:.2})", x.x, x.y));

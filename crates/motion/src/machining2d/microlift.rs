@@ -23,11 +23,14 @@ use super::levels::Motion;
 pub(super) const RUN_PER_RISE: f64 = 3.0;
 
 /// The return's vertices from `a` (on the plane): each XY point with its
-/// height over the plane, lattice-snapped. Up along `ret.up` (straight up
-/// where it is empty), across at its lift through `ret.via` to the
-/// ramp's top, down `ret.down` by its own length (ending on the next
-/// pass's start) - a one-point `down` descends along the traverse's own
-/// last run.
+/// height over the plane, lattice-snapped but for the last: the next
+/// pass's start exactly as planned, so the pass's first chord is posted as
+/// the plan's crossing law read it. A start snapped by under a nanometre
+/// tipped that chord across an earlier pass along the same wall (law (a)).
+/// Up along `ret.up` (straight up where it is empty), across at its lift
+/// through `ret.via` to the ramp's top, down `ret.down` by its own length
+/// (ending on the next pass's start) - a one-point `down` descends along
+/// the traverse's own last run.
 pub(super) fn profile(a: Point2, ret: &Return) -> Vec<(Point2, f64)> {
     let mut out = vec![(a, 0.0)];
     let Some(&e) = ret.down.last() else { return out };
@@ -44,6 +47,7 @@ pub(super) fn profile(a: Point2, ret: &Return) -> Vec<(Point2, f64)> {
             let f = if total > 1e-12 { (acc / total).min(1.0) } else { 1.0 };
             out.push((snap(w[1]), lattice(hz * (1.0 - f))));
         }
+        land(&mut out, e);
         return out;
     }
     // A polyline from `from` walked by its own length, the height running
@@ -74,6 +78,7 @@ pub(super) fn profile(a: Point2, ret: &Return) -> Vec<(Point2, f64)> {
             out.push((snap(q), hz));
         }
         ramp(&mut out, ret.down[0], &ret.down[1..], (hz, 0.0));
+        land(&mut out, e);
         return out;
     }
     let mut poly = vec![top];
@@ -93,10 +98,15 @@ pub(super) fn profile(a: Point2, ret: &Return) -> Vec<(Point2, f64)> {
         let h = if fall > 1e-12 { hz * ((total - acc) / fall).clamp(0.0, 1.0) } else { 0.0 };
         out.push((snap(w[1]), lattice(h)));
     }
-    if let Some(last) = out.last_mut() {
-        *last = (snap(e), 0.0);
-    }
+    land(&mut out, e);
     out
+}
+
+/// The profile's last vertex on the plane at `e`, unsnapped.
+fn land(out: &mut [(Point2, f64)], e: Point2) {
+    if let Some(last) = out.last_mut() {
+        *last = (e, 0.0);
+    }
 }
 
 /// Feed from where the tool stands on plane `z` along [`profile`] onto
