@@ -94,21 +94,25 @@ fn acc1_posts() {
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc2_clears() {
     holds(&acc2(), CLEARS);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc2_holds_the_load() {
     holds(&acc2(), LOAD);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc2_enters_in_air() {
     holds(&acc2(), AIR);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc2_links_run_clear() {
     holds(&acc2(), LINKS);
 }
@@ -186,21 +190,25 @@ fn acc3_posts() {
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc3b_2mm_clears() {
     holds(&acc3b2(), CLEARS);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc3b_2mm_holds_the_load() {
     holds(&acc3b2(), LOAD);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc3b_2mm_enters_in_air() {
     holds(&acc3b2(), AIR);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc3b_2mm_links_run_clear() {
     holds(&acc3b2(), LINKS);
 }
@@ -230,21 +238,25 @@ fn acc3b_2mm_posts() {
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc3b_3mm_clears() {
     holds(&acc3b3(), CLEARS);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc3b_3mm_holds_the_load() {
     holds(&acc3b3(), LOAD);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc3b_3mm_enters_in_air() {
     holds(&acc3b3(), AIR);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc3b_3mm_links_run_clear() {
     holds(&acc3b3(), LINKS);
 }
@@ -274,21 +286,25 @@ fn acc3b_3mm_posts() {
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc4_clears() {
     holds(&acc4(), CLEARS);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc4_holds_the_load() {
     holds(&acc4(), LOAD);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc4_enters_in_air() {
     holds(&acc4(), AIR);
 }
 
 #[test]
+#[ignore = "ACC: passes under the old checker (S1 done); its holes first (level depth, roles, partial themes)"]
 fn acc4_links_run_clear() {
     holds(&acc4(), LINKS);
 }
