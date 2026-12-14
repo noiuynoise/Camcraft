@@ -260,6 +260,12 @@ pub fn acc4() -> Fixture {
     Fixture::new("ACC-4", "L outline with a sharp inside corner, Outside", l, 44.0)
 }
 
+/// ACC-4 in thin stock: 2 mm per side (decision DH).
+pub fn acc4_thin() -> Fixture {
+    let wall = acc4().part.wall;
+    Fixture::new("ACC-4 thin", "ACC-4, setup stock 2 mm per side", wall, 32.0)
+}
+
 /// ACC-5: an open shelf, a step on a block: open at +X and -Y, walled at
 /// -X and +Y, the wall with a round r 12 inside corner and a round r 8 bump
 /// (both tessellated as a mesh is), 20 levels of 1 mm.

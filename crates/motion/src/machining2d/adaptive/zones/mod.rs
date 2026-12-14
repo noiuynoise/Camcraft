@@ -11,7 +11,7 @@
 //! for the corner fillets (Serra 1982), the load read on the in-process
 //! stock (Stori & Wright 2000, J. Manuf. Systems 19(3)); our own design.
 
-use crate::geo2d::{GeoError, Point2};
+use crate::geo2d::{GeoError, Point2, Region};
 
 mod clear;
 mod corner;
@@ -25,6 +25,8 @@ mod round;
 mod troch;
 mod turn;
 
+#[cfg(test)]
+pub(super) use corner::MAX_CORNER_PASSES;
 pub use map::Map;
 pub(crate) use map::WINDOW_PER_R;
 #[cfg(test)]
@@ -170,4 +172,7 @@ pub struct Plan<L> {
     pub notes: Vec<String>,
     /// Per walk: its kind.
     pub kinds: Vec<WalkKind>,
+    /// The stock left in each inside corner that its light passes did not
+    /// clear, and why they end.
+    pub short: Vec<(Region, String)>,
 }

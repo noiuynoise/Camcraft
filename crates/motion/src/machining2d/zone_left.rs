@@ -93,8 +93,8 @@ pub(super) fn left_uncut(region: &Region, stock: &Region, open: &Region, p: &Poc
 
 /// The least of what a cut piece keeps that is said: this area (mm2), or
 /// this share of the stock to remove.
-const CORNER_AREA: f64 = 1.0;
-const CORNER_SHARE: f64 = 0.001;
+pub(super) const CORNER_AREA: f64 = 1.0;
+pub(super) const CORNER_SHARE: f64 = 0.001;
 /// The film (mm) the plan's offset margin leaves on a wall: no stock left.
 const FILM: f64 = 0.02;
 

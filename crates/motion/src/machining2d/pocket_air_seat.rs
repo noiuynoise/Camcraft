@@ -159,10 +159,13 @@ fn seated(region: &Region, stock: &Region, p: &PocketParams, ask: &ZoneAsk, (who
         z.air_share() * 100.0
     ));
     notes.extend(super::zone_left::left_uncut(region, stock, &open, p).map_err(|e| e.to_string())?.into_iter().map(|n| format!("{who}: {n}")));
-    // Under a minimum cutting radius the corners are the radius's own, named
-    // as `CornerLeft` (plan A8); otherwise the note of what the tool or load keeps.
+    // The inside corners the light passes did not clear: a warning each
+    // (`CornerLeft`, decision DH). Those a minimum cutting radius leaves are
+    // asked for: a note. Without one, the note of what the tool or load keeps.
+    let all = region.intersect(stock).map_err(|e| e.to_string())?.area();
+    let floor = super::zone_left::CORNER_AREA.max(super::zone_left::CORNER_SHARE * all);
+    notes.extend(super::min_turn::short_notes(&z.short, all, (p.bottom_z, floor), rounded.unwrap_or(0.0)).into_iter().map(|n| format!("{who}: {n}")));
     if let Some(rho) = rounded {
-        let all = region.intersect(stock).map_err(|e| e.to_string())?.area();
         let left = super::min_turn::corner_notes(&z.map.corners, all, p.bottom_z, rho).map_err(|e| e.to_string())?;
         notes.extend(left.into_iter().map(|n| format!("{who}: {n}")));
     } else {

@@ -4,7 +4,7 @@
 //! Provenance: our own test support; no vendor material consulted.
 
 use super::check::{Check, Verdict};
-use super::fixture::{Asks, Fixture, acc2, acc4};
+use super::fixture::{Asks, Fixture, acc2, acc4, acc4_thin};
 use super::report::judged;
 use super::run::{Outcome, run_by};
 use super::tune::whole;
@@ -36,9 +36,11 @@ fn the_sharp_corner_of_acc4_is_turned_at_the_minimum_and_its_rest_is_named() {
     let f = turning(acc4(), 2.0);
     holds(&f, Spiral);
     let Outcome::Made(m) = asked(&f, Spiral) else { panic!("made above") };
-    // (1 - pi/4) (r + rho)^2 less what a plain tool leaves, at (-5, -5).
+    // (1 - pi/4) (r + rho)^2 less what a plain tool leaves, at (-5, -5):
+    // asked for, so a note and no warning (decision DH).
     let left: Vec<_> = m.warnings.iter().filter(|w| w.0.starts_with("CornerLeft")).collect();
-    assert_eq!(left.len(), 2, "one corner a level is one corner, at the floor: {left:?}");
+    assert!(left.is_empty(), "expected stock: {left:?}");
+    assert_eq!(camcraft_app::machining2d::corners_kept(&m.path.notes).len(), 2, "one a level: {:?}", m.path.notes);
 }
 
 /// What the radius leaves in a corner is no fault where the radius is asked
@@ -53,8 +55,22 @@ fn the_corner_stock_a_radius_leaves_is_a_fault_only_without_the_radius() {
     assert!(matches!(with, Some(Verdict::Pass(_))), "radius asked: {with:?}");
     let without = left(&acc4());
     assert!(matches!(without, Some(Verdict::Fail(ref why)) if why.contains("reachable stock left")), "no radius: {without:?}");
-    // The advisory warning names the corner; no warning of a fault blocks the post.
-    assert!(m.warnings.iter().filter(|w| w.0.starts_with("CornerLeft")).all(|w| !w.1), "advisory only: {:?}", m.warnings);
+    assert!(!m.warnings.iter().any(|w| w.0.starts_with("CornerLeft")), "asked for, no warning: {:?}", m.warnings);
+}
+
+/// Decision DH: 2 mm of stock round the L. Its sharp inside corner is taken
+/// by light passes under the load, to under the floor of what counts as left.
+#[test]
+fn the_sharp_corner_of_an_l_in_thin_stock_is_cleared_under_the_load() {
+    let f = acc4_thin();
+    let j = judged(&f, asked(&f, Spiral));
+    let Outcome::Made(m) = &j.outcome else { panic!("{:?}", j.outcome) };
+    println!("{:?}\n{}", j.verdicts, m.path.notes.join("\n"));
+    for want in [Check::AreaLeft, Check::PartClear, Check::Strategy, Check::Load, Check::DescentInAir] {
+        let got = j.verdicts.iter().find(|(c, _)| *c == want).map(|(_, v)| v);
+        assert!(matches!(got, Some(Verdict::Pass(_))), "{want:?}: {got:?}");
+    }
+    assert!(m.path.notes.iter().any(|n| n.contains("inside corner at (") && n.contains("light passes")), "{:?}", m.path.notes);
 }
 
 #[test]

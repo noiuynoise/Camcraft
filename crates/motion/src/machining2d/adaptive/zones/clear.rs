@@ -124,6 +124,9 @@ pub(super) struct Shop<'a, O, F: FloorRouter<O>> {
     pub prev: Option<Ring>,
     pub worst: (f64, Point2),
     pub notes: Vec<String>,
+    /// The stock left in each inside corner that its passes did not clear,
+    /// and why they end.
+    pub short: Vec<(Region, String)>,
 }
 
 impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
@@ -151,12 +154,18 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
 
     /// The stretches of the pass `depth` off the standing material with
     /// fillet `fil`, that cut the zone material `m`.
-    pub(super) fn stretches(&self, (near, bite): (&Region, &Region), depth: f64, fil: f64) -> Result<Vec<Stretch>, ZoneError> {
+    fn stretches(&self, sets: (&Region, &Region), depth: f64, fil: f64) -> Result<Vec<Stretch>, ZoneError> {
         let r = self.ask.r;
         let free = match self.ask.tune.min_radius {
             Some(rho) => self.free_round(r - depth, fil, rho)?,
             None => self.free(r - depth, fil)?,
         };
+        self.along(&free, sets)
+    }
+
+    /// The stretches of the edge of the free centres `free` that are `near`
+    /// the material and bite it.
+    pub(super) fn along(&self, free: &Region, (near, bite): (&Region, &Region)) -> Result<Vec<Stretch>, ZoneError> {
         let mut out = Vec::new();
         for l in free.loops() {
             // Free on the left: the material on the right, climb.

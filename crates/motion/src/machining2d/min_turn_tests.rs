@@ -66,10 +66,23 @@ fn the_corner_left_is_the_share_of_the_square_behind_the_arc() {
     // arc's (a fillet r + rho).
     let want = (1.0 - std::f64::consts::FRAC_PI_4) * ((r + rho) * (r + rho) - r * r);
     let notes = corner_notes(&left, 1000.0, -3.0, rho).expect("notes");
-    let got = corners_left(&notes);
+    assert!(corners_left(&notes).is_empty(), "expected, no warning: {notes:?}");
+    let got = corners_kept(&notes);
     assert_eq!(got.len(), 4, "{notes:?}");
     for c in got {
         assert!((c.area - want).abs() < 0.1 && (c.share - 0.1 * c.area).abs() < 2e-3 && c.z == -3.0 && c.radius == rho, "{c:?}, want {want}");
+    }
+}
+
+#[test]
+fn a_corner_its_passes_do_not_clear_reads_back_from_its_note() {
+    let short = [(square(2.0), "a reason".to_owned()), (square(0.5), "a reason".to_owned())];
+    for rho in [0.0, 1.5] {
+        let notes = short_notes(&short, 400.0, (-3.0, 1.0), rho);
+        let got = corners_left(&notes);
+        assert_eq!((notes.len(), got.len()), (1, 1), "the one over the floor: {notes:?}");
+        assert!((got[0].area - 4.0).abs() < 1e-9 && (got[0].share - 1.0).abs() < 1e-9 && got[0].radius == rho && got[0].z == -3.0, "{got:?}");
+        assert!(notes[0].ends_with("a reason") && corners_kept(&notes).is_empty(), "{notes:?}");
     }
 }
 

@@ -137,7 +137,7 @@ mod pocket_hsm;
 mod pocket_hsm_start;
 mod pocket_air_seat;
 mod zone_left;
-pub use min_turn::{CornerLeft, corners_left, path_refusal as min_radius_refusal};
+pub use min_turn::{CornerLeft, corners_kept, corners_left, path_refusal as min_radius_refusal};
 pub use zone_left::{LEFT_UNCUT, LeftPiece, left_uncut_pieces};
 pub use pocket_air_seat::zone_verify_region;
 mod part_fold;

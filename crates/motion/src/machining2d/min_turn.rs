@@ -42,8 +42,13 @@ const CORNER_AREA: f64 = 0.01;
 /// A corner thinner than twice this (mm) is a film of the arcs' chords.
 const FILM: f64 = 0.02;
 
-/// The words of the note of each corner that the minimum radius leaves.
-pub const CORNER_LEFT: &str = "minimum cutting radius: corner or neck stock left for a rest pass at";
+/// The words of the note of each corner that the minimum radius leaves: the
+/// radius was asked for, so this is expected and no warning (decision DH).
+pub const CORNER_KEPT: &str = "minimum cutting radius: corner or neck stock left for a rest pass, as asked, at";
+
+/// The words of the note of each inside corner whose stock a legal path
+/// reaches and no pass within the load limit takes: a warning.
+pub const CORNER_LEFT: &str = "inside corner: stock within the tool's reach is left at";
 
 /// The words of every refusal of a walk that turns too tight.
 pub const TOO_TIGHT: &str = "turns tighter than the minimum cutting radius";
@@ -241,14 +246,28 @@ pub(super) fn corner_notes(left: &Region, of: f64, z: f64, rho: f64) -> Result<V
     for piece in super::pocket_hsm::components(left)? {
         let a = piece.area();
         let Some((lo, hi)) = piece.bounds().filter(|_| a > CORNER_AREA) else { continue };
-        out.push(CornerLeft { x: 0.5 * (lo.x + hi.x), y: 0.5 * (lo.y + hi.y), z, area: a, share: 100.0 * a / of.max(1e-9), radius: rho }.note());
+        out.push(CornerLeft { x: 0.5 * (lo.x + hi.x), y: 0.5 * (lo.y + hi.y), z, area: a, share: 100.0 * a / of.max(1e-9), radius: rho }.note(CORNER_KEPT));
     }
     Ok(out)
 }
 
-/// A corner the minimum cutting radius leaves, as its note names it: the
+/// One note for each inside corner `short` of its light passes, with why
+/// they end; a corner that keeps `floor` (mm2) or less is cleared.
+pub(super) fn short_notes(short: &[(Region, String)], of: f64, (z, floor): (f64, f64), rho: f64) -> Vec<String> {
+    let mut out = Vec::new();
+    for (left, why) in short {
+        let a = left.area();
+        let Some((lo, hi)) = left.bounds().filter(|_| a > floor) else { continue };
+        let c = CornerLeft { x: 0.5 * (lo.x + hi.x), y: 0.5 * (lo.y + hi.y), z, area: a, share: 100.0 * a / of.max(1e-9), radius: rho };
+        out.push(format!("{}: {why}", c.note(CORNER_LEFT)));
+    }
+    out
+}
+
+/// A corner left standing, as its note names it: the
 /// centre of its bounds and the floor (mm), its area (mm2), its share of
-/// the stock of the area (percent) and the radius asked (mm).
+/// the stock of the area (percent) and the minimum cutting radius asked
+/// (mm; 0: none).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CornerLeft {
     pub x: f64,
@@ -260,30 +279,38 @@ pub struct CornerLeft {
 }
 
 impl CornerLeft {
-    fn note(&self) -> String {
+    fn note(&self, words: &str) -> String {
         format!(
-            "{CORNER_LEFT} ({:.3}, {:.3}) at Z{:.3}: {:.3} mm2, {:.3}% of the stock, behind a {:.3} mm radius",
+            "{words} ({:.3}, {:.3}) at Z{:.3}: {:.3} mm2, {:.3}% of the stock, behind a {:.3} mm radius",
             self.x, self.y, self.z, self.area, self.share, self.radius
         )
     }
 
-    fn read(note: &str) -> Option<CornerLeft> {
-        let (_, t) = note.split_once(CORNER_LEFT)?;
+    fn read(note: &str, words: &str) -> Option<CornerLeft> {
+        let (_, t) = note.split_once(words)?;
         let (x, t) = t.strip_prefix(" (")?.split_once(", ")?;
         let (y, t) = t.split_once(") at Z")?;
         let (z, t) = t.split_once(": ")?;
         let (area, t) = t.split_once(" mm2, ")?;
         let (share, t) = t.split_once("% of the stock, behind a ")?;
-        let radius = t.strip_suffix(" mm radius")?;
+        let (radius, _) = t.split_once(" mm radius")?;
         let n = |v: &str| v.parse::<f64>().ok();
         Some(CornerLeft { x: n(x)?, y: n(y)?, z: n(z)?, area: n(area)?, share: n(share)?, radius: n(radius)? })
     }
 }
 
-/// The corners the notes name (the op raises a warning for each).
+/// The corners the notes say the light passes leave (the op raises a
+/// warning for each).
 #[must_use]
 pub fn corners_left(notes: &[String]) -> Vec<CornerLeft> {
-    notes.iter().filter_map(|n| CornerLeft::read(n)).collect()
+    notes.iter().filter_map(|n| CornerLeft::read(n, CORNER_LEFT)).collect()
+}
+
+/// The corners the notes say the minimum cutting radius leaves: expected,
+/// no warning.
+#[must_use]
+pub fn corners_kept(notes: &[String]) -> Vec<CornerLeft> {
+    notes.iter().filter_map(|n| CornerLeft::read(n, CORNER_KEPT)).collect()
 }
 
 #[cfg(test)]

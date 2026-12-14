@@ -51,6 +51,7 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
         prev: None,
         worst: (0.0, Point2::default()),
         notes: Vec::new(),
+        short: Vec::new(),
     };
     if shop.room.is_empty() {
         return refuse("has no room for a descent in the air outside the stock");
@@ -103,5 +104,5 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
         shop.notes.push(format!("{} runs no floor link reaches are left standing", shop.unlinked));
     }
     let worst = shop.worst;
-    Ok(Plan { walks: shop.walks, joins: shop.joins, spot, worst, notes: shop.notes, kinds })
+    Ok(Plan { walks: shop.walks, joins: shop.joins, spot, worst, notes: shop.notes, kinds, short: shop.short })
 }

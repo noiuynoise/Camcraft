@@ -37,7 +37,7 @@ fn left(z: &AirZones, r: f64) -> Region {
 /// on exact sweeps of the walks before it. Under two cells of the planner's
 /// stock is not read: the strip still to cut ends in a needle that thin on
 /// the tip of a sharp part (AK), and its cells hold none of it.
-fn link_in_stock(z: &AirZones, r: f64) -> Option<String> {
+pub(super) fn link_in_stock(z: &AirZones, r: f64) -> Option<String> {
     let mut standing = z.map.reach.clone();
     for (k, w) in z.walks.iter().enumerate() {
         if let (Some(Some(ret)), Some(&from)) = (z.joins.get(k), k.checked_sub(1).and_then(|j| z.walks[j].last())) {
@@ -87,19 +87,16 @@ fn band(id: &str) -> (Fixture, Ask, AirZones) {
     (f, a, z)
 }
 
-/// Band `id` round a part with a sharp inside corner at `c`: the load
-/// keeps the tool out of the corner's last crescent (its rim meets both
-/// walls at once, a quarter turn, however thin the stock is). It is at most
-/// what the tool's own radius keeps there, within a tool diameter of
-/// the corner; nothing else is left (a run into the crescent may find no
-/// landing: what stands at the end is read, not the notes).
+/// Band `id` round a part with a sharp inside corner at `c`: the light
+/// passes of the corner leave at most [`LEFT_MM2`] there (pinned tighter in
+/// `corners`), within a tool diameter of the corner; nothing else is left.
 fn cornered(id: &str, c: Point2) {
     let (_, a, z) = sound(id);
     let left = left(&z, a.r);
     let near = geo(Region::sweep(&[vec![c]], 2.0 * a.r));
     let (crescent, rest) = (geo(left.intersect(&near)).area(), geo(left.difference(&near)).area());
     println!("{id}: crescent {crescent:.3} mm2, elsewhere {rest:.3}");
-    assert!(crescent <= (1.0 - std::f64::consts::FRAC_PI_4) * a.r * a.r, "{id}: {crescent:.3} mm2 left in the corner");
+    assert!(crescent <= LEFT_MM2, "{id}: {crescent:.3} mm2 left in the corner");
     assert!(rest <= LEFT_MM2 && rest <= LEFT_SHARE * z.map.reach.area(), "{id}: {rest:.3} mm2 left off the corner");
 }
 

@@ -223,11 +223,12 @@ pub enum Warning {
     /// is the first cut. Advisory: the path is verified against that stock,
     /// so the post is not held. The explicit choice takes it away.
     SetupStockAssumed { at: usize },
-    /// 2D Adaptive plan A8: a corner, or a neck, that the minimum cutting radius
-    /// leaves standing for a rest pass - the centre of its bounds, the floor
-    /// level, its area, its share of the stock of the operation's area and
-    /// the radius asked; `at` is the first cut. Advisory: the user asked
-    /// for the radius, and no cut of the path is wrong.
+    /// 2D Adaptive plan DH: stock in an inside corner that the tool reaches (on
+    /// a path that holds the minimum cutting radius, where one is asked) and
+    /// no pass within the load limit takes - the centre of its bounds, the
+    /// floor level, its area, its share of the stock of the operation's area
+    /// and the radius asked (0: none); `at` is the first cut. Advisory: no
+    /// cut of the path is wrong. What the radius itself leaves is no warning.
     CornerLeft { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, area_mm2: f64, share_pct: f64, radius_mm: f64 },
 }
 

@@ -14,7 +14,7 @@ use super::{FloorRouter, LoadOracle, ZoneError, entry, refuse};
 
 /// The opened centres are grown this many arc tolerances before they are
 /// cut back: so that a pass rides a wall's own edge.
-const SNAPS: f64 = 4.0;
+pub(super) const SNAPS: f64 = 4.0;
 /// The turns (degrees) an approach takes onto a ring, and the straight
 /// before it, in steps of this (mm), at most this many.
 const TURNS: [f64; 3] = [90.0, 60.0, 35.0];

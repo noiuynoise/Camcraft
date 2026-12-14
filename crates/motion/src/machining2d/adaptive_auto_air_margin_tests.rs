@@ -311,8 +311,9 @@ fn a_band_on_some_sides_or_of_uneven_width_is_planned_from_the_air() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
-/// Plan A4: a 2 mm band along an L keeps stock only in its sharp inside
-/// corner, and a note names it with its area and place.
+/// Plan A4, decision DH: a 2 mm band along an L keeps a thin rest in its
+/// sharp inside corner: under the floor of a warning, named in a note with
+/// its area, place and thickness.
 #[test]
 fn the_inside_corner_of_a_band_is_named_where_it_keeps_stock() {
     let (Ok(part), Ok(stock)) = (
@@ -331,8 +332,35 @@ fn the_inside_corner_of_a_band_is_named_where_it_keeps_stock() {
     assert!(said.len() == 1 && said[0].contains("(1 places over 1 mm2)"), "{:?}", t.notes);
     let left = uncut(&t, &area, &stock);
     let Ok(far) = left.difference(&rect(-5.0, -5.0, 5.0, 5.0)) else { panic!("far") };
+    let thin: Vec<&String> = t.notes.iter().filter(|n| n.contains("inside corner at (") && n.contains("mm thick")).collect();
+    assert_eq!(thin.len(), 1, "{:?}", t.notes);
+    let Ok(swept) = left.intersect(&rect(-5.0, -5.0, 5.0, 5.0)) else { panic!("corner") };
+    // 5.37 mm2 is the tool radius's own, the rest the load's.
+    assert!(swept.area() <= 5.37 + 1.0, "{:.3} mm2 left in the corner", swept.area());
+    assert!(crate::machining2d::corners_left(&t.notes).is_empty(), "under the floor: {:?}", t.notes);
     println!("{:?}: {:.3} mm2 left, {:.3} off the corner", said, left.area(), far.area());
     assert!(far.area() <= 1.0, "{:.3} mm2 left off the corner", far.area());
+}
+
+/// Decision DH: a 60 degree notch keeps more than the floor within the
+/// tool's reach, where no pass holds the load: one `CornerLeft`, with the
+/// place, the area and the reason.
+#[test]
+fn a_corner_no_light_pass_clears_is_a_warning() {
+    let k = 30f64.to_radians().tan();
+    let tip = [(0.0, 0.0), (60.0, -60.0 * k), (60.0, 60.0 * k)].map(|(x, y)| Point2::new(x, y)).to_vec();
+    let block = rect(-10.0, -20.0, 18.0, 20.0);
+    let Ok(part) = crate::geo2d::Loop::new(tip).and_then(|l| Region::new(vec![l])).and_then(|t| block.difference(&t)) else { panic!("part") };
+    let Ok(stock) = part.offset(2.0).and_then(|s| s.intersect(&block)) else { panic!("stock") };
+    let Ok(area) = stock.difference(&part) else { panic!("area") };
+    let (t, air) = match adaptive_op_spiral(&area, &params(), &[], &CornerRelief::default(), &side(PassStart::Auto), Some(&stock)) {
+        Ok(planned) => planned,
+        Err(e) => panic!("{e}"),
+    };
+    assert!(air, "{:?}", t.notes);
+    let said = crate::machining2d::corners_left(&t.notes);
+    assert!(said.iter().all(|c| c.radius == 0.0 && c.area > 1.0 && c.area < 3.0 && c.x > 5.0 && c.x < 10.0 && c.y.abs() < 0.5), "{said:?}");
+    assert!(!said.is_empty() && t.notes.iter().any(|n| n.contains("within the tool's reach is left at") && n.contains("does not hold the load")), "{:?}", t.notes);
 }
 
 /// Plan A4 with stock to leave: the cutter keeps its radius and the leave
