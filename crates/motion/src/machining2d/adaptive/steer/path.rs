@@ -66,6 +66,8 @@ pub(super) struct Pass {
     pub end: End,
     /// How often the cutter was taken back to turn away earlier.
     pub back: usize,
+    /// The heading at the last point (its unit), where there is one.
+    pub heading: Option<Point2>,
 }
 
 /// The steering keeps this far (mm) inside the legal centres, the way out
@@ -337,7 +339,8 @@ impl Steer<'_> {
         while w.len() > 1 && w.last().is_some_and(|a| a.load <= law.bite || !a.fresh) {
             w.pop();
         }
-        Pass { pts: w.iter().map(|a| a.pose.p).collect(), loads: w.iter().skip(1).map(|a| a.load).collect(), end, back }
+        let heading = w.last().map(|a| a.pose.u);
+        Pass { pts: w.iter().map(|a| a.pose.p).collect(), loads: w.iter().skip(1).map(|a| a.load).collect(), end, back, heading }
     }
 
     /// Walk `pts` as posted, cutting: the most overlap read along each

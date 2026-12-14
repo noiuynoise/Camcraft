@@ -1,19 +1,19 @@
 //! Loops along a narrow lane: where the legal centres are narrower than
 //! the tool and a plain pass can only cross the stock (it ends at the far
 //! wall after a few mm), the cutter runs one long pass of loops down the
-//! lane: each loop a turn of a trochoid as wide as the lane, cutting on its
-//! side toward the stock and coming back through what it cleared. The rule
-//! (spiral passes first, loops where those cannot clear, then repeat) is
-//! the user's (2D Adaptive ledger, 2026-12-14). The trochoid (a circle whose
-//! centre advances, the textbook trochoidal slot) is general machining
-//! knowledge; reading the lane and choosing each loop's advance (the most
-//! the user's overlap, read on the grid, allows at the target for this
-//! loop and the next) are ours.
+//! lane. Each loop cuts its half toward the stock as a steered pass (the
+//! path planner, held at the target) and comes back through what it
+//! cleared on arcs and a straight. The rule (spiral passes first, loops
+//! where those cannot clear, then repeat) is the user's (2D Adaptive
+//! ledger, 2026-12-14). The trochoidal slot (loops whose centre advances)
+//! is general machining knowledge. The way back is the left-straight-left
+//! curve of Dubins (1957), textbook geometry. Reading the lane, steering
+//! each cutting half and placing the next start are ours.
 
 use crate::geo2d::Point2;
 
 use super::fence::Fence;
-use super::path::Steer;
+use super::path::{Pose, RADIUS_TOL, Start, Steer, min_radius};
 
 /// The lane is read across in these steps (deg), then this fine.
 const COARSE_DEG: f64 = 3.0;
@@ -23,17 +23,27 @@ const FINE_DEG: f64 = 0.25;
 const LANE_PER_R: f64 = 2.0;
 /// The points of a loop are this far apart (mm) at most.
 const PITCH: f64 = 0.1;
-/// The advance of a loop is found to this (mm).
-const FINE_ADVANCE: f64 = 0.005;
+/// The next cutting half starts this far (mm) behind where the last one
+/// first bit.
+const BACK_OFF: f64 = 0.1;
+/// A cutting half has met the front where it first reads this share of
+/// the target: what it reads before is the film the last loops left.
+const ENGAGED: f64 = 0.5;
+/// The first start is moved back this far (mm) at a time until its half
+/// begins in air.
+const FIRST_BACK: f64 = 0.5;
 /// A loop that clears less than this (mm2) ends the loops.
 const MIN_LOOP: f64 = 0.5;
 /// Loops in a row that clear under [`MIN_LOOP`] each end the loops.
 const THIN_ROW: usize = 8;
 /// Most loops of one pass.
 const MAX_LOOPS: usize = 2000;
-/// The stroke back through air may read this (of D) at most: it is a
-/// stroke on the wrong side of the stock, so it must cut nothing.
+/// The way back through air may read this (of D) at most: it runs on the
+/// wrong side of the stock, so it must cut nothing.
 const BACK_LOAD: f64 = 0.005;
+/// The way back may finish the film its cutting half ended on over this
+/// much (mm) of its start, under the limit.
+const TAPER: f64 = 1.0;
 /// Kept off the edge of the legal centres (mm): the loops are read on the
 /// exact edge (every point is checked on it again as it is cut), so they
 /// clear the stock up to the wall as the plain passes do.
@@ -150,51 +160,112 @@ impl Lane {
     }
 }
 
-/// One loop of a trochoid in the lane frame: a circle of radius `rho`
-/// about (`c` + `a` t, `mid`), t from 0 to 1, begun at its back (the side
-/// away from the stock, heading against `d`) and turning counter-clockwise
-/// in the frame: down the back, round, up the cutting side (heading along
-/// `d`, the stock on its right for climb), over the top and back. The
-/// first point (t = 0) is left out.
-fn trochoid(c: f64, a: f64, rho: f64, mid: f64) -> Vec<(f64, f64)> {
-    let n = ((std::f64::consts::TAU * rho / PITCH).ceil() as usize).max(16);
-    (1..=n)
-        .map(|k| {
-            let t = k as f64 / n as f64;
-            let ph = std::f64::consts::PI * (1.0 + 2.0 * t);
-            (c + a * t + rho * ph.cos(), mid + rho * ph.sin())
-        })
-        .collect()
+
+impl Lane {
+    /// `p` in the lane frame: (along `a`, along `d`).
+    fn frame(&self, p: Point2) -> (f64, f64) {
+        let (x, y) = (p.x - self.o.x, p.y - self.o.y);
+        (x * self.a.x + y * self.a.y, x * self.d.x + y * self.d.y)
+    }
+
+    /// The heading (rad, in the lane frame) of the chord from `p` to `q`.
+    fn heading(&self, p: Point2, q: Point2) -> f64 {
+        let ((u0, v0), (u1, v1)) = (self.frame(p), self.frame(q));
+        (v1 - v0).atan2(u1 - u0)
+    }
+}
+
+/// The way back in the lane frame from `p0` heading `th0` to `p1` heading
+/// `th1` (rad): an arc of radius `rho` turning counter-clockwise in the
+/// frame (away from the stock), a straight, and a second such arc (the
+/// left-straight-left curve of Dubins 1957; textbook geometry). Its points
+/// every [`PITCH`] at most; `p0` left out, `p1` last.
+fn back_way(p0: (f64, f64), th0: f64, p1: (f64, f64), th1: f64, rho: f64) -> Vec<(f64, f64)> {
+    let tau = std::f64::consts::TAU;
+    let centre = |p: (f64, f64), th: f64| (p.0 - rho * th.sin(), p.1 + rho * th.cos());
+    let on = |c: (f64, f64), th: f64| (c.0 + rho * th.sin(), c.1 - rho * th.cos());
+    let (c1, c2) = (centre(p0, th0), centre(p1, th1));
+    let (dx, dy) = (c2.0 - c1.0, c2.1 - c1.1);
+    let gap = dx.hypot(dy);
+    let phi = if gap > 1e-9 { dy.atan2(dx) } else { th1 };
+    let sweep = |from: f64, to: f64| {
+        let s = (to - from).rem_euclid(tau);
+        if s > tau - 1e-6 { 0.0 } else { s }
+    };
+    let mut out = Vec::new();
+    let arc = |out: &mut Vec<(f64, f64)>, c: (f64, f64), from: f64, sw: f64| {
+        let n = (rho * sw / PITCH).ceil() as usize;
+        for k in 1..=n {
+            out.push(on(c, from + sw * k as f64 / n as f64));
+        }
+    };
+    arc(&mut out, c1, th0, sweep(th0, phi));
+    let (t1, t2) = (on(c1, phi), on(c2, phi));
+    let n = (gap / PITCH).ceil() as usize;
+    for k in 1..=n {
+        let t = k as f64 / n as f64;
+        out.push((t1.0 + t * (t2.0 - t1.0), t1.1 + t * (t2.1 - t1.1)));
+    }
+    arc(&mut out, c2, phi, sweep(phi, th1));
+    match out.last_mut() {
+        Some(l) => *l = p1,
+        None => out.push(p1),
+    }
+    out
+}
+
+/// The way back `way` read `l` (each chord's most overlap, the limit held):
+/// it may finish the film where its cutting half ended over its first
+/// [`TAPER`] mm, and from its first chord under [`BACK_LOAD`] on it cuts
+/// nothing.
+fn back_cuts_nothing(way: &[Point2], l: &[f64]) -> bool {
+    let mut run = 0.0;
+    let mut tapering = true;
+    for (w, &x) in way.windows(2).zip(l) {
+        tapering &= x > BACK_LOAD;
+        if tapering {
+            run += (w[1].x - w[0].x).hypot(w[1].y - w[0].y);
+            if run > TAPER {
+                return false;
+            }
+        } else if x > BACK_LOAD {
+            return false;
+        }
+    }
+    true
 }
 
 /// The loops as cut: the points (from the pass's start on), the most
-/// overlap along each chord, and each loop's advance (mm).
+/// overlap along each chord, how many loops, and the advance (mm) of each
+/// loop after the first.
 pub(super) struct Loops {
     pub pts: Vec<Point2>,
     pub loads: Vec<f64>,
+    pub count: usize,
     pub advances: Vec<f64>,
 }
 
 /// Run loops down `lane` from where the stock stands across it, cutting the
 /// grid of `st` (each loop kept as it goes; undo to the mark the caller
-/// took takes them all back). Each loop is a turn of a trochoid as wide as
-/// the lane and advances as far as the overlap read along it stays at the
-/// target; none is ever over the limit, and none turns tighter than the
-/// minimum cutting radius. `Err` names why no loop fits.
+/// took takes them all back). The cutting half of each loop is a steered
+/// pass (`Steer::pass`): begun on the lane's near edge in cleared air,
+/// heading down the lane, it runs along the edge to the stock and steers
+/// across at the target, never over the limit. The way back is geometric:
+/// arcs no tighter than the minimum cutting radius and a straight, through
+/// what is cleared (it cuts nothing), to the next start a step behind where
+/// this half first bit. `Err` names why no loop fits.
 pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
     let law = st.law;
     let (r, turn) = (law.r, law.turn);
     let most = LANE_PER_R * r;
-    let fence = st.hard;
-    // The loop's circle at `c`: its middle across the lane and radius.
-    let circle = |c: f64| -> Option<(f64, f64)> {
-        let (b, h) = lane.across(fence, c, most)?;
-        Some((0.5 * (b + h), 0.5 * (h - b)))
-    };
-    // The first loop's back: as far along the lane as a stroke across it
+    let (fence, hard) = (st.fence, st.hard);
+    let floor = turn - RADIUS_TOL;
+    // The steered centres across the lane at `u`: (near edge, far edge).
+    let edges = |u: f64| lane.across(fence, u, most);
+    // The first loop's start: as far along the lane as a stroke across it
     // is clear of stock, from the lane's point on.
     let clear_at = |st: &Steer, u: f64| -> Option<bool> {
-        let (bot, hi) = lane.across(fence, u, most)?;
+        let (bot, hi) = lane.across(hard, u, most)?;
         Some(st.grid.clear(lane.at(u, bot), lane.at(u, hi), r - st.grid.h))
     };
     let mut back = 0.0;
@@ -204,115 +275,146 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
             return Err("no stroke across the lane near its point is clear of stock".into());
         }
     }
-    let Some((mid0, rho0)) = circle(back) else { return Err("the lane has no legal centres there".into()) };
-    if rho0 < turn {
+    let Some((b0, h0)) = edges(back) else { return Err("the lane has no legal centres there".into()) };
+    if h0 - b0 < 2.0 * turn {
         return Err(format!(
             "the lane is {:.3} mm across (legal centres), under twice the minimum cutting radius {turn} mm: no loop turns in it",
-            2.0 * rho0
+            h0 - b0
         ));
     }
-    let first_back = back;
-    let mut c = back + rho0;
-    let mut out = Loops { pts: vec![lane.at(back, mid0)], loads: Vec::new(), advances: Vec::new() };
+    let start_at = |u: f64| -> Option<Pose> {
+        let (b, _) = edges(u)?;
+        let p = lane.at(u, b);
+        fence.depth(p)?;
+        Some(Pose { p, u: lane.a })
+    };
+    let Some(mut pose) = start_at(back) else { return Err("the lane's near edge is not legal at its start".into()) };
+    let mut out = Loops { pts: vec![pose.p], loads: Vec::new(), count: 0, advances: Vec::new() };
     let mut thin = 0usize;
-    // The points and loops up to the last loop that cleared well.
-    let mut kept = (1usize, 0usize);
-    let floor = turn - super::path::RADIUS_TOL;
+    // (points, loads, loops) up to the last loop that cleared well.
+    let mut kept = (1usize, 0usize, 0usize, 0usize);
+    let mut last_mid: Option<f64> = None;
+    let mut why = "no loop holds the target in the lane".to_string();
     for _ in 0..MAX_LOOPS {
-        // The loop advancing `a` from `c`: its points from the last one
-        // cut on, or `None` where it leaves the lane or turns too tight.
-        // The loop at `c0` advancing `a`, from the last two points cut (the
-        // one before, for the turn read across the join): its points from
-        // the last one on, or `None` where it leaves the lane or turns too
-        // tight.
-        let build_at = |c0: f64, before: Option<Point2>, last: Point2, a: f64| -> Option<Vec<Point2>> {
-            let (m0, r0) = circle(c0)?;
-            let (m1, r1) = circle(c0 + a)?;
-            let (mid, rho) = (0.5 * (m0 + m1), r0.min(r1) - 0.5 * (m1 - m0).abs());
-            if rho < turn {
-                return None;
-            }
-            let mut w = vec![last];
-            w.extend(trochoid(c0, a, rho, mid).iter().map(|&(u, v)| lane.at(u, v)));
-            let joined: Vec<Point2> = before.into_iter().chain(w.iter().copied()).collect();
-            (w.iter().all(|p| fence.depth(*p).is_some()) && super::path::min_radius(&joined) >= floor).then_some(w)
-        };
-        let build = |out: &Loops, a: f64| -> Option<Vec<Point2>> {
-            let last = *out.pts.last()?;
-            let before = out.pts.len().checked_sub(2).and_then(|i| out.pts.get(i)).copied();
-            build_at(c, before, last, a)
-        };
-        // Does the loop advancing `a` hold the target, its back (first
-        // sixth, which would cut against the asked direction) cutting
-        // nothing, and the loop after it at the same advance too (else each
-        // loop takes all it can and starves the next)?
-        let holds = |st: &mut Steer, out: &Loops, a: f64| -> bool {
-            let Some(w) = build(out, a) else { return false };
-            let mark = st.grid.mark();
-            let fine = |l: &[f64]| l.iter().take(l.len() / 6).all(|&x| x <= BACK_LOAD);
-            let mut ok = st.walk(&w, law.target).is_some_and(|l| fine(&l));
-            if ok {
-                let n = w.len();
-                if let Some(w2) = w.last().and_then(|&last| build_at(c + a, n.checked_sub(2).and_then(|i| w.get(i)).copied(), last, a)) {
-                    ok = st.walk(&w2, law.target).is_some_and(|l| fine(&l));
-                }
-            }
-            st.grid.undo(mark);
-            ok
-        };
-        if !holds(st, &out, 0.0) {
-            // The first loop meets the front where earlier passes left it
-            // uneven: it starts further back, in what they cleared.
-            if out.advances.is_empty() && back > first_back - 2.0 * r {
-                back -= 0.25;
-                c = back + rho0;
-                out.pts = vec![lane.at(back, mid0)];
-                continue;
-            }
-            break;
-        }
-        let (mut good, mut bad) = (0.0, 2.0 * r);
-        if holds(st, &out, bad) {
-            good = bad;
-        } else {
-            while bad - good > FINE_ADVANCE {
-                let m = 0.5 * (good + bad);
-                if holds(st, &out, m) { good = m } else { bad = m }
-            }
-        }
-        let Some(w) = build(&out, good) else { break };
         let before = st.grid.standing();
         let mark = st.grid.mark();
-        let Some(loads) = st.walk(&w, law.limit) else {
+        let pass = st.pass(&Start { pose, straight: 0.0 });
+        st.grid.undo(mark);
+        let n = pass.pts.len();
+        if n < 3 {
+            why = "a cutting half found no stock".into();
+            break;
+        }
+        // The turn across the join with the way back before it.
+        let tail = out.pts.get(out.pts.len().saturating_sub(2)..).unwrap_or(&[]);
+        let joined: Vec<Point2> = tail.iter().chain(pass.pts.iter().skip(1).take(2)).copied().collect();
+        if min_radius(&joined) < floor {
+            why = "a cutting half turns under the minimum radius where it joins the way back".into();
+            break;
+        }
+        let Some(loads) = st.walk(&pass.pts, law.limit) else {
             st.grid.undo(mark);
+            why = "a cutting half read over the limit when walked".into();
             break;
         };
         let cleared = before.saturating_sub(st.grid.standing()) as f64 * st.grid.h * st.grid.h;
-        // Loops that clear little in a row: the lane is cleared (or the
-        // front is still uneven, and a few light loops even it out).
         thin = if cleared < MIN_LOOP { thin + 1 } else { 0 };
         if thin > THIN_ROW || cleared <= 0.0 {
             st.grid.undo(mark);
+            why = "the lane is cleared".into();
             break;
         }
-        out.advances.push(good);
-        out.pts.extend_from_slice(&w[1..]);
-        out.loads.extend(loads);
-        if cleared >= MIN_LOOP {
-            kept = (out.pts.len(), out.advances.len());
+        let first_bite = loads.iter().position(|&l| l >= ENGAGED * law.target);
+        // The first half meets the front at once (earlier passes left it
+        // uneven): it starts further back, in what they cleared.
+        if first_bite == Some(0) && out.count == 0 && back > -most {
+            st.grid.undo(mark);
+            back -= FIRST_BACK;
+            if let Some(p) = start_at(back) {
+                pose = p;
+                out.pts = vec![p.p];
+                continue;
+            }
+            why = "the lane's near edge is not legal behind the first start".into();
+            break;
         }
-        c += good;
+        let Some(bit) = first_bite.and_then(|i| pass.pts.get(i).copied()) else {
+            st.grid.undo(mark);
+            why = "a cutting half cut nothing".into();
+            break;
+        };
+        // The advance: where the half crosses the middle of the lane.
+        let us = lane.frame(pose.p).0;
+        let mid = edges(us).map_or(0.0, |(b, h)| 0.5 * (b + h));
+        let at_mid = pass.pts.iter().map(|&p| lane.frame(p)).find(|&(_, v)| v >= mid).map(|(u, _)| u);
+        if let (Some(m), Some(l)) = (at_mid, last_mid) {
+            out.advances.push(m - l);
+        }
+        last_mid = at_mid.or(last_mid);
+        out.pts.extend_from_slice(&pass.pts[1..]);
+        out.loads.extend(loads);
+        out.count += 1;
+        if cleared >= MIN_LOOP {
+            kept = (out.pts.len(), out.loads.len(), out.count, out.advances.len());
+        }
+        // The next start: a step behind where this half met the front.
+        // Never ahead of where it met the front, and never behind its own
+        // start (the front moves on with each loop).
+        let ub = lane.frame(bit).0;
+        let un = (ub - BACK_OFF).max(us).min(ub);
+        let Some(next) = start_at(un) else {
+            why = "the lane's near edge is not legal at the next start".into();
+            break;
+        };
+        // The way back, widest first.
+        let (pe, pb) = (pass.pts[n - 1], pass.pts[n - 2]);
+        let (fe, fn_) = (lane.frame(pe), lane.frame(next.p));
+        // The heading the cutter had there, in the lane frame.
+        let th = pass.heading.map_or_else(|| lane.heading(pb, pe), |u| (u.x * lane.d.x + u.y * lane.d.y).atan2(u.x * lane.a.x + u.y * lane.a.y));
+        let mut rho = edges(un).map_or(turn, |(b, h)| 0.5 * (h - b)).max(turn);
+        let mut back_way_done = false;
+        loop {
+            let mut way = vec![pe];
+            way.extend(back_way(fe, th, fn_, 0.0, rho).into_iter().map(|(u, v)| lane.at(u, v)));
+            let legal = way.iter().all(|&p| hard.depth(p).is_some());
+            let clear = legal && way.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.h));
+            let bend: Vec<Point2> = std::iter::once(pb).chain(way.iter().copied()).collect();
+            if clear && min_radius(&bend) >= floor {
+                let m = st.grid.mark();
+                let walked = st.walk(&way, law.limit).filter(|l| back_cuts_nothing(&way, l));
+                if let Some(l) = walked {
+                    out.pts.extend_from_slice(&way[1..]);
+                    out.loads.extend(l);
+                    back_way_done = true;
+                    break;
+                }
+                st.grid.undo(m);
+            }
+            if rho <= turn {
+                break;
+            }
+            rho = (0.8 * rho).max(turn);
+        }
+        if !back_way_done {
+            why = "no way back from a cutting half through cleared air holds the minimum radius".into();
+            break;
+        }
+        pose = next;
     }
     out.pts.truncate(kept.0);
-    out.loads.truncate(kept.0.saturating_sub(1));
-    out.advances.truncate(kept.1);
-    if out.advances.is_empty() {
-        return Err("no loop holds the target in the lane".into());
+    out.loads.truncate(kept.1);
+    out.count = kept.2;
+    out.advances.truncate(kept.3);
+    if out.count == 0 {
+        return Err(why);
     }
     // The air at the end is the link planner's.
     while out.loads.last().is_some_and(|&l| l <= law.bite) {
         out.loads.pop();
         out.pts.pop();
+    }
+    if std::env::var_os("STEER_TRACE").is_some() {
+        eprintln!("loops: {} loops, ended: {why}", out.count);
     }
     Ok(out)
 }

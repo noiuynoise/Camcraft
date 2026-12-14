@@ -167,7 +167,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
                         links.push((walks.len(), into));
                         tool = lp.pts.last().copied().unwrap_or(tool);
                         advances.extend_from_slice(&lp.advances);
-                        walks.push(Walk { pts: lp.pts, loads: l, end: End::OutOfCut, against: false, loops: lp.advances.len() });
+                        walks.push(Walk { pts: lp.pts, loads: l, end: End::OutOfCut, against: false, loops: lp.count });
                         continue;
                     }
                     Err(e) => {
@@ -347,7 +347,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         let hi = advances.iter().copied().fold(0.0, f64::max);
         notes.push(format!(
             "loops: {looped} passes of {} loops down a lane narrower than the tool, advance {:.2} mm a loop on average ({lo:.2} to {hi:.2})",
-            advances.len(), advances.iter().sum::<f64>() / n
+            walks.iter().map(|w| w.loops).sum::<usize>(), advances.iter().sum::<f64>() / n
         ));
     } else {
         notes.push("loops: none".into());
