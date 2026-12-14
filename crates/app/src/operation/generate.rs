@@ -113,9 +113,9 @@ fn steered_refusal(a: &SteeredAsks) -> Option<String> {
 const STEERED_STOP_NOTE: &str = "steered stop:";
 
 fn steered_stop_note(stop: &crate::machining2d::SteerStop) -> String {
-    use crate::machining2d::SteerStop::{Barren, ClosedLane, Passes, Steps};
+    use crate::machining2d::SteerStop::{Barren, ClosedLane, Passes, Steps, Unreached};
     match stop {
-        Barren { rest_pct } | Passes { rest_pct } | Steps { rest_pct } => format!("{STEERED_STOP_NOTE} stopped {rest_pct:.4}"),
+        Barren { rest_pct } | Passes { rest_pct } | Steps { rest_pct } | Unreached { rest_pct } => format!("{STEERED_STOP_NOTE} stopped {rest_pct:.4}"),
         ClosedLane { share_pct } => format!("{STEERED_STOP_NOTE} lane-closed {share_pct:.4}"),
     }
 }
