@@ -1,0 +1,135 @@
+//! A fixture as a real operation: the world (part, tool, setup, stock) and
+//! the one function [`lower`] that maps the fixture's picks and asks to the
+//! product's own fields. What the product cannot say yet is an `Err` that
+//! names it; nothing is emulated here. Today's ways round a missing feature
+//! are in `probes`, apart from the pins.
+//! Provenance: our own test support; no vendor material consulted.
+
+use super::fixture::{Fixture, Loop, MachiningSide};
+use camcraft_app::commands::{AddTool, CreateSetup, History, ImportModel, SetStock};
+use camcraft_app::geometry::{Point3, feature::LoopKind};
+use camcraft_app::machining2d::AdaptiveMethod;
+use camcraft_app::machining3d::Entry3D;
+use camcraft_app::model;
+use camcraft_app::operation::{AreaControls, FeatureSel, GeoSel, Height, OpParams, SrcRef};
+use camcraft_app::schema::Location;
+use camcraft_app::stock::StockShape;
+use camcraft_app::tools::catalog;
+use camcraft_app::world::new_world;
+use flecs_ecs::prelude::World;
+
+pub const PART: &str = "part";
+pub const OP: &str = "ACC";
+
+/// Why a fixture cannot be an operation yet. Each one is a feature of the
+/// plan that a later phase builds; `lower` then maps it.
+pub const NO_LOOP_SIDE: &str = "a machining side per picked loop is not supported yet (A1/A2)";
+pub const NO_CONTOUR: &str = "a selected stock contour is not supported yet (P5, DA)";
+pub const NO_LEAD_OUT: &str = "an arc lead-out is not supported yet (P2, A7)";
+pub const NO_MIN_RADIUS: &str = "a minimum cutting radius is not supported yet (F18, A8)";
+pub const NO_LINK_FEED: &str = "a link feed is not supported yet (F34, A9)";
+
+/// The three things that make an operation.
+#[derive(Clone, Debug)]
+pub struct Lowered {
+    pub src: SrcRef,
+    pub params: OpParams,
+    pub area: AreaControls,
+}
+
+/// The world of `f` with no operation in it: the part, its tool, a setup
+/// and the stock box.
+pub fn world_of(f: &Fixture) -> (World, History) {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, ImportModel::from_mesh(PART, f.mesh()));
+    let tool = catalog().into_iter().find(|(n, _)| *n == tool_name(f)).map(|(_, t)| t).expect("catalog tool");
+    h.execute(&world, AddTool::new(&world, tool_name(f), tool).expect("tool"));
+    h.execute(&world, CreateSetup::new(&world, None, None).expect("setup"));
+    let ((x0, y0), (x1, y1)) = f.stock;
+    let z0 = if f.part.base.is_some() { 0.0 } else { f.bottom };
+    let shape = StockShape::Box { dx: x1 - x0, dy: y1 - y0, dz: f.top - z0 };
+    let at = Location { pos: Point3::new(0.5 * (x0 + x1), 0.5 * (y0 + y1), z0), ..Default::default() };
+    h.execute(&world, SetStock::new(&world, shape, at).expect("stock"));
+    (world, h)
+}
+
+pub fn tool_name(f: &Fixture) -> &'static str {
+    assert_eq!(f.tool_d, 10.0, "the suite's one tool");
+    "EM-1000-4FL"
+}
+
+/// The flat face of the part at `z` (a face's normal has no sense: the
+/// suite's parts have one face at each height).
+pub fn flat_face(world: &World, z: f64) -> FeatureSel {
+    let e = model::find_by_name(world, PART).expect("the part");
+    let f = model::features_of(world, &e).expect("features");
+    let flat = f.faces.iter().find(|face| {
+        face.normal[2].abs() > 1.0 - 1e-6
+            && face.loops.iter().filter(|l| l.kind == LoopKind::Outer).flat_map(|l| &l.verts).all(|&v| f.verts.get(v as usize).is_some_and(|p| (p[2] - z).abs() < 1e-6))
+    });
+    FeatureSel::Face(flat.expect("a flat face at that height").id)
+}
+
+pub fn pick(face: FeatureSel) -> Vec<GeoSel> {
+    vec![GeoSel { entity: PART.into(), feature: face }]
+}
+
+/// The operation's numbers: everything but the area, the same for a pin
+/// and for a probe.
+pub fn params(f: &Fixture) -> OpParams {
+    let mut links = camcraft_app::links::Links::PLANAR;
+    if let Some(r) = f.asks.lead_in {
+        (links.approach.arc_xy, links.approach.arc_radius, links.approach.arc_sweep) = (true, r, 90.0);
+    }
+    OpParams::Adaptive2D {
+        rest: None,
+        stepover: 4.0,
+        stock_to_leave: 0.0,
+        clearance_z: Height::fixed(f.top + 15.0),
+        retract_z: None,
+        top_z: Height::fixed(f.top),
+        bottom_z: Height::fixed(f.bottom),
+        stepdown: f.stepdown,
+        feed: f.feed,
+        plunge_feed: f.plunge_feed,
+        climb: true,
+        entry: Entry3D::Helix,
+        helix_radius: f.helix_radius,
+        optimal_load: f.load,
+        method: AdaptiveMethod::Spiral,
+        troch: Default::default(),
+        tilt: None,
+        blend_turns: false,
+        blend_radius: None,
+        links,
+        corner_relief: Default::default(),
+        pass_start: Default::default(),
+        picks: Default::default(),
+    }
+}
+
+/// `f` as an operation of `world` ([`world_of`]), or the feature it needs
+/// that the product does not have.
+pub fn lower(world: &World, f: &Fixture) -> Result<Lowered, &'static str> {
+    if f.picks.iter().any(|k| k.side == MachiningSide::Outside) {
+        return Err(NO_LOOP_SIDE);
+    }
+    if f.contour.is_some() {
+        return Err(NO_CONTOUR);
+    }
+    if f.asks.min_radius.is_some() {
+        return Err(NO_MIN_RADIUS);
+    }
+    if f.asks.link_feed.is_some() {
+        return Err(NO_LINK_FEED);
+    }
+    if f.asks.lead_out.is_some() {
+        return Err(NO_LEAD_OUT);
+    }
+    // Today a picked face is cleared inside its own border: what the side
+    // Inside says.
+    let [one] = f.picks[..] else { return Err(NO_LOOP_SIDE) };
+    let Loop::Shelf = one.at else { return Err(NO_LOOP_SIDE) };
+    Ok(Lowered { src: SrcRef::Selection(pick(flat_face(world, f.bottom))), params: params(f), area: AreaControls::default() })
+}
