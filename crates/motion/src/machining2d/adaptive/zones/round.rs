@@ -31,7 +31,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     /// of at least `rho`. The grown material is opened first where it
     /// turns tighter itself.
     pub(super) fn free_round(&self, grow: f64, fil: f64, rho: f64) -> Result<Region, ZoneError> {
-        let mut off = self.standing.offset_round(grow, fine(rho))?;
+        let mut off = self.grown(grow, |g, by| Ok(g.offset_round(by, fine(rho))?))?;
         if grow < rho {
             off = opened(&off, rho)?;
         }
@@ -41,7 +41,13 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         }
         let fil = fil.max(rho);
         let tol = fine(rho);
-        Ok(free.offset_round(-fil, tol)?.offset_round(fil + SNAPS * tol, tol)?.intersect(&free)?)
+        let opening = |free: &Region| -> Result<Region, ZoneError> { Ok(free.offset_round(-fil, tol)?.offset_round(fil + SNAPS * tol, tol)?.intersect(free)?) };
+        free = opening(&free)?;
+        let strips = self.trails(&free, fil)?;
+        if !strips.is_empty() {
+            free = opening(&free.difference(&strips)?)?;
+        }
+        Ok(free)
     }
 
     /// Does the polyline `w` keep to the legal centres and off the spots

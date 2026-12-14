@@ -2,8 +2,8 @@
 //! centres - the legal centres less the standing material grown by the
 //! tool radius less the pass depth, opened by a staged fillet - walked
 //! climb, cut only where its disc meets the zone's material. Each pass is
-//! walked on a clone of the stock first; over the load its depth shrinks
-//! and it is tried again; where no depth holds, the tool centre is held
+//! walked on a clone of the stock first; round the spots over the load its
+//! depth shrinks (`ease`) and it is tried again; where no depth holds, the tool centre is held
 //! off the spot (the corner crumb is left, never overloaded). Closed
 //! rings run on as one spiral (`turn`); every other pass is reached by a floor
 //! link. A pass keeps to the tool's front: a stretch the tool reaches
@@ -13,7 +13,10 @@
 
 use crate::geo2d::{Point2, Region, RingClip};
 
+mod ease;
 mod rate;
+mod trail;
+pub(super) use ease::Eased;
 use rate::{bites, projected, trim};
 use super::path::{Ring, densify, dist, length, nearest_on};
 use super::{Ask, FloorRouter, LoadOracle, Map, ZoneError, refuse};
@@ -21,9 +24,7 @@ use super::{Ask, FloorRouter, LoadOracle, Map, ZoneError, refuse};
 /// The fillet stages, in tool radii: big first (the corners held back),
 /// none last.
 const FILLETS: [f64; 5] = [1.5, 1.0, 0.5, 0.15, 0.0];
-/// A depth over the load is tried again this much smaller ...
-const SHRINK: f64 = 0.7;
-/// ... down to this share of the tool radius (at a low load a pass into
+/// The depth of a pass goes down to this share of the tool radius (at a low load a pass into
 /// the concave front a bigger fillet left holds only a few hundredths of
 /// a millimetre deep).
 const MIN_DEPTH_PER_R: f64 = 0.01;
@@ -93,8 +94,9 @@ pub(super) struct Walk {
 pub(super) struct Trial {
     pub walks: Vec<Walk>,
     pub worst: (f64, Point2),
+    /// The spots over the load, in walk order.
+    pub over: Vec<(f64, Point2)>,
     pub entry: Option<Point2>,
-    pub dbg: Vec<Vec<(f64, f64, f64)>>,
 }
 
 /// The zone plan's state: the stock, the router, the material standing,
@@ -111,6 +113,8 @@ pub(super) struct Shop<'a, O, F: FloorRouter<O>> {
     pub inner: Region,
     pub holds: Region,
     pub nholds: usize,
+    /// Where the pass is eased: less depth round the spots over the load.
+    pub eased: Eased,
     /// The lanes posted: each one's line as far as its loops went, and its
     /// band's half-width.
     pub slots: Vec<(Vec<Point2>, f64)>,
@@ -130,24 +134,6 @@ pub(super) struct Shop<'a, O, F: FloorRouter<O>> {
 impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     fn at(&self) -> Option<Point2> {
         self.walks.last().and_then(|w| w.last()).copied()
-    }
-
-    /// The free centres of a pass: the legal centres less the standing
-    /// material grown by `grow`, less the spots held, opened by `fil`.
-    fn free(&self, grow: f64, fil: f64) -> Result<Region, ZoneError> {
-        let mut free = self.inner.difference(&self.standing.offset(grow)?)?;
-        if !self.holds.is_empty() {
-            free = free.difference(&self.holds)?;
-        }
-        if fil > 0.0 {
-            // The opening, kept inside what it opened (the offsets' arcs
-            // may bulge past it by their tolerance). Grown a hair first,
-            // so where it rides the edge of the free centres it is that
-            // edge, vertex for vertex: every pass rides a wall on the same
-            // chords, and no two cross by a rounding.
-            free = free.offset(-fil)?.offset(fil + SNAP)?.intersect(&free)?;
-        }
-        Ok(free)
     }
 
     /// The stretches of the pass `depth` off the standing material with
@@ -216,7 +202,8 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     /// Walk the stretches on a clone of the stock, nearest first.
     fn trial(&self, sts: &[Stretch]) -> Result<Trial, ZoneError> {
         let mut fork = self.stock.clone();
-        let mut t = Trial { walks: Vec::new(), worst: (0.0, Point2::default()), entry: None, dbg: Vec::new() };
+        let mut t = Trial { walks: Vec::new(), worst: (0.0, Point2::default()), over: Vec::new(), entry: None };
+        let r_spot = ease::SPOT_PER_R * self.ask.r;
         let mut here = self.at();
         let mut prev = self.prev.as_ref();
         let mut todo: Vec<usize> = (0..sts.len()).collect();
@@ -272,10 +259,12 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 t.entry = Some(spot);
             }
             let marks = fork.walk(&pts);
-            t.dbg.push(pts.iter().skip(1).zip(&marks).map(|(p, m)| (p.x, p.y, m.0)).collect());
             for &(load, at) in &marks {
                 if load > t.worst.0 {
                     t.worst = (load, at);
+                }
+                if load > self.ask.limit {
+                    t.spot(load, at, r_spot);
                 }
             }
             let mut w = Walk { pts, on, i, lead: sts[i].lead.clone(), tail: sts[i].tail.clone() };
@@ -303,6 +292,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         // Spots held are the zone's own: its crumbs, left to the zones
         // after it (a spot held at a neck's end would close the neck).
         self.holds = Region::empty();
+        self.eased.start();
         let area = z.area();
         // The material each pass of this fillet stage took (mm^2).
         let mut taken: Vec<f64> = Vec::new();
@@ -341,48 +331,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             }
         }
         self.notes.push(format!("{label}: {passes} passes, {links} floor links between them"));
+        self.notes.extend(self.eased.note(label));
         Ok(())
-    }
-
-    /// The deepest pass at fillet `fil` that holds the load, holding the
-    /// tool off each spot no depth holds; `None` when no pass cuts.
-    #[allow(clippy::type_complexity)] // the stretches and their trial
-    fn choose(&mut self, m: &Region, fil: f64) -> Result<Option<(Vec<Stretch>, Trial)>, ZoneError> {
-        let r = self.ask.r;
-        let (near, bite) = (self.standing.offset(r + NEAR)?, m.offset(r - BITE)?);
-        // One step deeper than the last pass held, at most the step.
-        let mut depth = (self.depth / SHRINK).min(self.ask.step);
-        {
-            let sts = self.stretches((&near, &bite), self.ask.step, fil)?;
-            if !sts.is_empty() {
-                let t = self.trial(&sts)?;
-                let st: Vec<Vec<(f64, f64)>> = self.standing.loops().iter().map(|l| l.points().iter().map(|p| (p.x, p.y)).collect()).collect();
-                eprintln!("VDBG {{\"fil\":{fil},\"last\":{},\"start\":{depth},\"st\":{},\"w\":{}}}", self.depth, format!("{st:?}").replace('(', "[").replace(')', "]"), format!("{:?}", t.dbg).replace('(', "[").replace(')', "]"));
-            }
-        }
-        loop {
-            let sts = self.stretches((&near, &bite), depth, fil)?;
-            if sts.is_empty() {
-                return Ok(None);
-            }
-            let t = self.trial(&sts)?;
-            if t.worst.0 <= self.ask.limit {
-                self.depth = depth;
-                eprintln!("VDBG {{\"held\":{depth},\"hold\":{}}}", self.nholds);
-                return Ok(Some((sts, t)));
-            }
-            if depth * SHRINK >= MIN_DEPTH_PER_R * r {
-                depth *= SHRINK;
-                continue;
-            }
-            // No depth holds here: the tool is held off the spot (its
-            // corner crumb is left), tried again at this depth.
-            let at = t.worst.1;
-            if self.nholds >= MAX_HOLDS {
-                return refuse(format!("cannot hold the load near ({:.2}, {:.2}) after {MAX_HOLDS} held spots", at.x, at.y));
-            }
-            self.nholds += 1;
-            self.holds = self.holds.union(&Region::sweep(&[vec![at]], (HOLD_PER_R * r).max(self.ask.tune.min_radius.unwrap_or(0.0)))?)?;
-        }
     }
 }

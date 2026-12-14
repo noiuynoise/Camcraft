@@ -41,6 +41,7 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
         inner: map.legal.offset(-INNER)?,
         holds: Region::empty(),
         nholds: 0,
+        eased: super::clear::Eased::default(),
         slots: Vec::new(),
         unlinked: 0,
         depth: ask.step,
