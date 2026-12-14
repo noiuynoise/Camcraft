@@ -361,6 +361,9 @@ fn stamp_full(
     // setup, so each of them is a moved input. Nothing is written for an
     // operation without one.
     super::loop_region::stamp_parts(world, setup, src, params, &mut h)?;
+    if let OpParams::Adaptive2D { loops, .. } = params {
+        super::stock_contour_view::digest(world, setup, loops, &mut h)?;
+    }
     match src {
         SrcRef::Stock => {
             h.write_u8(b'S');

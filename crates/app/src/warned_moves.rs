@@ -61,6 +61,7 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         Warning::RestUnjudged { .. }
         // The assumed stock contour is no one move's matter.
         | Warning::SetupStockAssumed { .. }
+        | Warning::StockDeclared { .. }
         | Warning::AreaLeftUncut { .. }
         | Warning::CornerLeft { .. }
         | Warning::StrategyFallback { .. }

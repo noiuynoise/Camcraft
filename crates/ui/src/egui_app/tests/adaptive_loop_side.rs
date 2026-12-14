@@ -6,7 +6,7 @@
 //! ui::state_geometry_pick.
 
 use super::*;
-use super::super::loop_side_rows::{STOCK_ASSUMED, STOCK_CONTOUR_NAMES};
+use super::super::stock_contour_section::{STOCK_ASSUMED, STOCK_CONTOUR_NAMES};
 use camcraft_app::commands::{ImportModel, SetStock};
 use camcraft_app::geometry::{Point3, cube, feature};
 use camcraft_app::operation::{self, AdaptiveLoops, FeatureSel, GeoSel, OpType, SrcRef, StockContour, retype_params};

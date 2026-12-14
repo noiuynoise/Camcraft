@@ -143,6 +143,9 @@ pub struct GenJob {
     /// ... and the user chose no stock contour: the setup stock's outline
     /// was assumed, and the operation says it.
     pub(super) setup_stock_assumed: bool,
+    /// A picked stock contour stands for the setup stock in `stock_facets`
+    /// and `stock_aabb`; the operation says that the user declared it.
+    pub(super) stock_declared: bool,
     /// #1735 / #6102: a 2D Adaptive selection that spells an open-edge
     /// band or a blind slot (`open_band::spells_band`): its walls and the
     /// stock (plus the extension) bound the cut, so no plan from the air
@@ -451,6 +454,22 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         stock_aabb = Some(aabb);
         analytic_stock = true;
     }
+    // A picked stock contour is trusted: it is the stock in XY for the
+    // planner and every check that reads stock, the setup stock's height
+    // stays (docs/decisions/adaptive-stock-contour.md).
+    let mut stock_declared = false;
+    if let Some(made) = super::stock_contour::declared(world, setup, &op.params) {
+        let region = made?;
+        let Some((lo, hi)) = stock_aabb else {
+            return Err(GenError::Invalid("a picked stock contour takes its height from the setup stock, and this setup has no stock".into()));
+        };
+        stock_facets = Some(super::stock_contour_prism::prism(&region, lo.z, hi.z)?);
+        if let Some((a, b)) = region.bounds() {
+            stock_aabb = Some((Point3::new(a.x, a.y, lo.z), Point3::new(b.x, b.y, hi.z)));
+        }
+        analytic_stock = false;
+        stock_declared = true;
+    }
     let carried_overhang = carried.overhang;
     let prior_staged = match &op.params {
         OpParams::Pocket3D { .. } | OpParams::MultiAxisRough { .. } => {
@@ -639,6 +658,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         around_part,
         outside_loops,
         setup_stock_assumed,
+        stock_declared,
         open_band: matches!(op.params, OpParams::Adaptive2D { .. }) && !super::loop_region::has_outside(&op.params) && super::open_band::spells_band(world, op),
         keep_parts: super::keep_law::parts_in_stock(world, setup, &op.params, part_solid),
         neighbour_parts: super::keep_law::neighbour_parts(world, setup, &op.params, &op.src, part_solid),

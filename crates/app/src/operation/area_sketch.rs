@@ -122,6 +122,20 @@ fn closed_chains(world: &World, src: &SrcRef, params: &OpParams) -> Result<Vec<(
         .collect()
 }
 
+/// The picked chains of a drawing as (label, closed, points), open ones too:
+/// the stock contour closes an open one itself.
+pub(super) fn chains_of(world: &World, pick: &GeoSel, params: &OpParams) -> Result<Vec<(String, bool, Vec<Point2>)>, GenError> {
+    let OpParams::Adaptive2D { climb, .. } = params else {
+        return Err(GenError::Invalid("a stock contour is a 2D Adaptive setting".into()));
+    };
+    let src = SrcRef::Selection(vec![pick.clone()]);
+    let items = match collect_chains(world, &src, SKETCH_AREA_TOL, Side::Inside, *climb, &[]) {
+        Err(GenError::Empty(_)) => return Err(GenError::Invalid(PICK_HINT.to_string())),
+        other => other?,
+    };
+    Ok(items.into_iter().map(|i| (i.label, i.closed, i.pts)).collect())
+}
+
 /// Summary note and early refusal for the selection account, as `contour_sketch::account` gives them.
 pub(crate) fn account(
     world: &World,

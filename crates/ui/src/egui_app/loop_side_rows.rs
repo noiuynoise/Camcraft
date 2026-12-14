@@ -1,6 +1,6 @@
 //! The machined side of a 2D Adaptive's picked loops on the Geometry tab:
-//! an Inside / Outside toggle on each pick, and the stock contour that the
-//! Outside loops are cleared out to. A side belongs to the pick, so each
+//! an Inside / Outside toggle on each pick (the stock contour that the
+//! Outside loops are cleared out to is `stock_contour_section`). A side belongs to the pick, so each
 //! click is a command of its own, as adding and removing a pick is.
 //!
 //! Provenance: our own page over `camcraft_app::operation::AdaptiveLoops`
@@ -9,18 +9,11 @@
 use egui::Ui;
 
 use camcraft_app::model;
-use camcraft_app::operation::{self, AdaptiveLoops, FeatureSel, GeoSel, LoopSide, OpParams, StockContour};
+use camcraft_app::operation::{self, AdaptiveLoops, FeatureSel, GeoSel, LoopSide, OpParams};
 
 use crate::state::{CommandKind, State};
 
-use super::layout::{consequence_wide, prop_row, small_button};
-
-/// The stock contour choices, in the combo's order.
-pub(crate) const STOCK_CONTOUR_NAMES: [&str; 2] = ["Not chosen", "Setup stock outline"];
-
-/// What the page says while the setup stock is only assumed.
-pub(crate) const STOCK_ASSUMED: &str =
-    "No stock contour is chosen: the setup stock is assumed. Choose 'Setup stock outline' to confirm it.";
+use super::layout::small_button;
 
 fn loops_of(state: &State) -> Option<&AdaptiveLoops> {
     match &state.op_ui.params {
@@ -68,28 +61,4 @@ fn flip(state: &mut State, target: &str, sel: &GeoSel) {
         items: state.op_ui.geo.clone(),
         sides: loops.sides,
     });
-}
-
-/// The "Stock contour" row, while some loop is Outside.
-pub(super) fn stock_contour_row(ui: &mut Ui, state: &mut State, target: &str) {
-    let Some(loops) = loops_of(state).filter(|l| l.any_outside()) else { return };
-    let (was, assumed) = (usize::from(!loops.stock_contour.is_empty()), loops.setup_stock_assumed());
-    let mut idx = was;
-    prop_row(ui, "Stock contour", |ui| {
-        super::fields::combo(ui, "adaptive_stock_contour", &mut idx, &STOCK_CONTOUR_NAMES);
-    });
-    if assumed {
-        consequence_wide(ui, STOCK_ASSUMED);
-    }
-    if idx == was {
-        return;
-    }
-    // The committed parameters, so a page draft is not applied with it.
-    let live = model::find_by_name(&state.world, target).and_then(|e| model::operation_of(&state.world, &e));
-    if let Some(mut params) = live.map(|op| op.params)
-        && let OpParams::Adaptive2D { loops, .. } = &mut params
-    {
-        loops.stock_contour = if idx == 0 { Vec::new() } else { vec![StockContour::StockOutline] };
-        state.pending.push_back(CommandKind::EditOperationParams { name: target.to_owned(), params });
-    }
 }

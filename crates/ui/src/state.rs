@@ -1177,6 +1177,8 @@ pub struct OpUi {
     pub start_exit_pick: Option<crate::start_exit_pick::StartExitRole>,
     /// #6098: the Geometry tab's hole pick is armed.
     pub hole_pick: bool,
+    /// The Geometry tab's stock contour pick of a 2D Adaptive is armed.
+    pub stock_pick: bool,
 }
 
 impl Default for OpUi {
@@ -1190,6 +1192,7 @@ impl Default for OpUi {
             area: AreaControls::default(),
             start_exit_pick: None,
             hole_pick: false,
+            stock_pick: false,
             // A facing pass over a small billet, in references: 25 above
             // the stock top, skimming the stock top itself. `retype`
             // carries this clearance into every kind, so the draft
@@ -1236,6 +1239,7 @@ impl OpUi {
             area: op.area.clone(),
             start_exit_pick: None,
             hole_pick: false,
+            stock_pick: false,
         }
     }
 
@@ -3380,6 +3384,7 @@ impl State {
         self.boundary_view.shown = false;
         self.op_ui.start_exit_pick = None;
         self.op_ui.hole_pick = false;
+        self.op_ui.stock_pick = false;
         self.rename_draft = None;
         self.close_model_group_editors();
     }

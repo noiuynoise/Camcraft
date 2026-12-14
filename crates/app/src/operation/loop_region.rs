@@ -24,6 +24,8 @@ struct Input {
     pieces: Vec<Piece>,
     loops: AdaptiveLoops,
     stock: Option<Vec<Triangle>>,
+    /// The region of each picked stock contour (`stock_contour_pick`).
+    picked: Vec<Region>,
     parts: Vec<Triangle>,
     /// `None`: a height does not resolve; the generator refuses it by name.
     planes: Option<Vec<f64>>,
@@ -132,9 +134,12 @@ fn input_of(
     } else {
         super::keep_law::parts_in_stock(world, setup, params, false)
     };
+    let stock = super::stock_contour::facets(world, setup);
+    let picked = super::stock_contour_pick::resolve(world, setup, params, loops, stock.as_deref())?;
     Ok(Input {
         planes: planes_of(world, setup, src, params, &parts),
-        stock: super::stock_contour::facets(world, setup),
+        stock,
+        picked,
         unit: units::of(world),
         loops: loops.clone(),
         pieces,
@@ -193,10 +198,7 @@ fn solve(input: &Input) -> Result<SidedRegion, GenError> {
             return Err(GenError::Invalid(format!("{} encloses no area", p.label)));
         }
     }
-    let stock = || match &input.stock {
-        Some(facets) => super::stock_contour::outline(&input.loops, facets),
-        None => Err(GenError::Invalid(super::stock_contour::NO_STOCK.into())),
-    };
+    let stock = || super::stock_contour::outline(&input.loops, &input.picked, input.stock.as_deref());
     let painted = paint(&input.pieces, stock)?;
     let at = |z: f64| units::len(z, input.unit, 3);
     let enclosed = cleared(&painted.enclosed, input, |z| {

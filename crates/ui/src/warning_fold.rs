@@ -79,6 +79,8 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             Warning::AreaLeftUncut { .. } => (234, false),
             // The setup stock assumed for an Outside loop - advisory.
             Warning::SetupStockAssumed { .. } => (236, false),
+            // The stock declared by a picked contour - advisory.
+            Warning::StockDeclared { .. } => (237, false),
             // Plan A8: a corner a minimum radius left - advisory, own line.
             Warning::CornerLeft { .. } => (240, false),
             // A lathe holder's rub (#369) splits part from stock too.
@@ -120,6 +122,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::StandInDive { at, .. }
             | Warning::EngagementExceeded { at, .. }
             | Warning::SetupStockAssumed { at }
+            | Warning::StockDeclared { at }
             | Warning::CornerLeft { at, .. }
             | Warning::AreaLeftUncut { at, .. } => *at,
         }
