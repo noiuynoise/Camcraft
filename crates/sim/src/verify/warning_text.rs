@@ -194,7 +194,7 @@ impl core::fmt::Display for Warning {
             ),
             Warning::SteeredStopped { at, rest_pct } => write!(
                 f,
-                "the steered adaptive plan stopped on its own cap with {rest_pct:.2}% of the stock still standing \
+                "the steered adaptive plan stopped (barren starts, its pass or step cap, or stock no start reaches) with {rest_pct:.2}% of the stock still standing \
                  (the first cut is move {at}) - clear the rest with a rest pass or another method (this finding does not hold the post)"
             ),
             Warning::SteeredLaneClosed { at, share_pct } => write!(
