@@ -1,13 +1,14 @@
 //! Loops along a narrow lane: where the legal centres are narrower than
 //! the tool and a plain pass can only cross the stock (it ends at the far
 //! wall after a few mm), the cutter runs one long pass of loops down the
-//! lane: a cutting stroke across it, a turn away at the top, a stroke back
-//! through what it just cleared, a turn at the bottom into the next stroke.
-//! The rule (spiral passes first, loops where those cannot clear, then
-//! repeat) is the user's (2D Adaptive ledger, 2026-12-14). The loop shape
-//! (a stadium of two arcs and two straights, the textbook trochoidal slot
-//! stretched to the lane) and the advance of each loop (the most the
-//! user's overlap, read on the grid, allows at the target) are ours.
+//! lane: each loop a turn of a trochoid as wide as the lane, cutting on its
+//! side toward the stock and coming back through what it cleared. The rule
+//! (spiral passes first, loops where those cannot clear, then repeat) is
+//! the user's (2D Adaptive ledger, 2026-12-14). The trochoid (a circle whose
+//! centre advances, the textbook trochoidal slot) is general machining
+//! knowledge; reading the lane and choosing each loop's advance (the most
+//! the user's overlap, read on the grid, allows at the target for this
+//! loop and the next) are ours.
 
 use crate::geo2d::Point2;
 
@@ -40,8 +41,7 @@ const EDGE: f64 = 0.0005;
 
 /// A lane through a point: its axis `a` (unit, toward the standing stock),
 /// the way across `d` (unit; the stock on the right of a stroke along `d`
-/// for climb), and the legal centres across it at the point, `lo..hi` along
-/// `d` from `o`.
+/// for climb), and its middle `o` across at the point it was read at.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Lane {
     pub o: Point2,
@@ -302,9 +302,6 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
             kept = (out.pts.len(), out.advances.len());
         }
         c += good;
-    }
-    if std::env::var_os("STEER_LOOP_DEBUG").is_some() {
-        eprintln!("ADV {}", out.advances.iter().map(|a| format!("{a:.2}")).collect::<Vec<_>>().join(" "));
     }
     out.pts.truncate(kept.0);
     out.loads.truncate(kept.0.saturating_sub(1));
