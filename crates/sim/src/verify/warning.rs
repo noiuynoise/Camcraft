@@ -181,6 +181,15 @@ pub enum Warning {
     /// emitter as running in free air, meets stock the cuts before it left
     /// standing, `mm` deep at its worst sample. Blocks the post.
     AirDescentHitsStock { at: usize, mm: f64 },
+    /// (V1) A lead at the cutting height bites past the load asked: `load`
+    /// and `limit` are side cuts, ae/D.
+    LeadOverLoad { at: usize, load: f64, limit: f64 },
+    /// `count` feed moves, the first at `at`, do not state what they are for,
+    /// so the link and descent laws cannot judge them.
+    MoveRoleMissing { at: usize, count: usize },
+    /// Advisory: the posted path takes `depth_mm` of stock at once at `at`,
+    /// more than the `limit_mm` of its deepest planned level.
+    CutTooDeep { at: usize, depth_mm: f64, limit_mm: f64 },
     /// #3748: a start-side pass ("Pass starts at" Inside, or Outside when
     /// `inside` is false) round a part that the user set to the `entry`
     /// lead-in, where Arc from the air is the recommended one. The entry
@@ -205,12 +214,19 @@ pub enum Warning {
     /// standing (law (d4), [`super::thin_stock`]). It holds the post: the
     /// tool has no edge at its centre to cut that metal.
     CenterCutPlunge { at: usize },
-    /// #3849: a trochoidal clean-up pass measured `measured_deg` of radial
-    /// engagement, above the operation's `limit_deg` ceiling, even after
-    /// reducing the clean-up peel step. Advisory (tool load risk, not a
-    /// gouge): shown on the operation and status line; does not hold the
-    /// post.
-    EngagementExceeded { at: usize, measured_deg: f64, limit_deg: f64 },
+    /// A cut of the posted path measured `measured_deg` of radial
+    /// engagement, above the operation's `limit_deg`. #3849: a trochoidal
+    /// clean-up pass, even after reducing the peel step (`place` `None`).
+    /// 2D Adaptive plan F28, F29: the worst feed of the posted level, with
+    /// its place and load. Advisory (tool load risk, not a gouge): shown
+    /// on the operation and status line; does not hold the post.
+    EngagementExceeded {
+        at: usize,
+        measured_deg: f64,
+        limit_deg: f64,
+        #[serde(default)]
+        place: Option<LoadPlace>,
+    },
     /// #6102: a 2D Adaptive zone plan from the air left a whole piece of
     /// the area uncut - no legal cutter position of the plan reaches it (a
     /// through hole narrower than the tool, a closed piece with no open
@@ -222,6 +238,30 @@ pub enum Warning {
     /// than the tool (or has no open edge) and that no pass of the plan
     /// reaches it.
     AreaLeftUncut { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, width_mm: Option<f64>, tool_mm: f64, leave_mm: f64 },
+    /// 2D Adaptive plan F27: the posted level leaves `area_mm2` of the stock
+    /// that a legal cutter position reaches, `share` of it, the largest piece
+    /// at (`x_mm`, `y_mm`) on the floor `z_mm`; `at` is the first cut.
+    /// Advisory: the operation is incomplete there, nothing is cut wrong.
+    StockLeftUncut { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, area_mm2: f64, share: f64, tool_mm: f64 },
+    /// 2D Adaptive plan F29: the posted level was not read back for its tool
+    /// load (`load`), or for the stock it leaves (not `load`) - it asks for `work` steps, over the `most`
+    /// the reading may take (both 0: its geometry failed). Advisory: not a
+    /// finding, but never a silent pass.
+    LevelNotMeasured { at: usize, load: bool, work: usize, most: usize },
+    /// 2D Adaptive plan D10: "Pass starts at" Auto goes down in the air past
+    /// the stock, from the descent at `at`. The path clears the stock, but
+    /// clamps and fixtures there are not modelled. Advisory.
+    AutoDescentPastStock { at: usize },
+}
+
+/// Where the worst load of a posted 2D Adaptive level was read: its place,
+/// and the load against the one asked (shares of the tool's diameter).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LoadPlace {
+    pub x_mm: f64,
+    pub y_mm: f64,
+    pub load: f64,
+    pub limit: f64,
 }
 
 impl Warning {
@@ -229,7 +269,7 @@ impl Warning {
     /// readings - the scallop (M13.9), the probe search, the sinker
     /// order, the undersize drill, the strategy fallback, the flute
     /// reach (#3525), the plunge depth (#3679) and a piece left uncut
-    /// (#6102) - which name a risk
+    /// (#6102), and the posted level's readings of the 2D Adaptive plan - which name a risk
     /// the collision laws alone decide.
     #[must_use]
     pub fn blocks_post(&self) -> bool {
@@ -245,7 +285,11 @@ impl Warning {
                 | Warning::PlungeIntoStock { .. }
                 | Warning::StandInDive { .. }
                 | Warning::EngagementExceeded { .. }
-                | Warning::AreaLeftUncut { .. })
+                | Warning::AreaLeftUncut { .. }
+                | Warning::StockLeftUncut { .. }
+                | Warning::LevelNotMeasured { .. }
+                | Warning::CutTooDeep { .. }
+                | Warning::AutoDescentPastStock { .. })
     }
 
     /// The envelope report's unjudged hidden half, as the warning that

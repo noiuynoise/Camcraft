@@ -30,6 +30,9 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         | Warning::RapidInStock { at }
         | Warning::FeedLinkInStock { at, .. }
         | Warning::AirDescentHitsStock { at, .. }
+        | Warning::LeadOverLoad { at, .. }
+        | Warning::MoveRoleMissing { at, .. }
+        | Warning::CutTooDeep { at, .. }
         | Warning::RapidNotJudged { at }
         | Warning::CenterCutPlunge { at }
         | Warning::RapidInPart { at }
@@ -55,12 +58,16 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         // #3884: the plunge is the user's entry; its first cut.
         | Warning::PlungeIntoStock { at }
         // #3849: clean-up pass above the engagement limit.
-        | Warning::EngagementExceeded { at, .. } => [Some(*at), None],
+        | Warning::EngagementExceeded { at, .. }
+        // 2D Adaptive plan D10: the descent past the stock.
+        | Warning::AutoDescentPastStock { at } => [Some(*at), None],
         // #3035: the fallback names areas in the notes, not one move;
         // #3884: so do the stand-in entries; #5730: and the stand-in dives;
         // #6102: a piece left uncut is a place no move reaches.
         Warning::RestUnjudged { .. }
         | Warning::AreaLeftUncut { .. }
+        | Warning::StockLeftUncut { .. }
+        | Warning::LevelNotMeasured { .. }
         | Warning::StrategyFallback { .. }
         | Warning::EntryStandIn { .. }
         | Warning::StandInDive { .. } => [None, None],

@@ -330,6 +330,11 @@ pub(crate) fn entry_status_lines(notes: &[String]) -> Vec<String> {
         } else if stand_in {
             "fix: set the stock so that an Arc entry can start in the air outside it, or a smaller stepover"
         } else {
+            // 2D Adaptive plan F30: a planner note that changes the cut is a
+            // line, word for word; only its plain readings stay in the notes.
+            if camcraft_app::machining2d::changes_the_cut(n) {
+                out.push(n.clone());
+            }
             continue;
         };
         let body = n.strip_prefix("entry: ").unwrap_or(n);
@@ -363,6 +368,19 @@ mod top_stock_tests {
             camcraft_app::machining3d::SKIPPED_LEVELS
         );
         assert_eq!(super::entry_status_lines(std::slice::from_ref(&note)), vec![format!("warning: {note}")]);
+    }
+
+    /// 2D Adaptive plan F30: what the planner changed of the cut asked is a
+    /// line of the op page; a plain reading of the plan is not.
+    #[test]
+    fn a_narrowed_helix_a_lowered_pitch_and_runs_left_standing_are_lines() {
+        let notes = vec![
+            "entry: a helix of radius 2.000 does not fit the area - radius 1.200, the widest it holds with room to spiral out, used".to_owned(),
+            "adaptive: the helix pitch 4.000 mm is lowered to 0.908 mm".to_owned(),
+            "adaptive: 5 runs no floor link reaches are left standing".to_owned(),
+            "adaptive: spiral zone 1: 12 passes, 3 floor links between them".to_owned(),
+        ];
+        assert_eq!(super::entry_status_lines(&notes), notes[..3].to_vec());
     }
 
     /// #3884 pin 3: each stand-in entry that the ladder names is a warning

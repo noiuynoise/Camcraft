@@ -197,6 +197,8 @@ mod excess;
 mod fine_bore;
 mod air_descent;
 mod feed_link;
+mod lead_entry;
+mod role_owed;
 mod finish;
 mod first_traverse;
 mod first_traverse_posed;
@@ -294,7 +296,8 @@ pub use first_traverse_posed::{first_traverse_low_posed, posed_top, PosedTurn, P
 pub use live_traverse::{live_first_traverse, LiveHit, LiveSolids, LiveStart, LiveUnjudged};
 pub use nc_rapids::{StockRapidSection, simulate_and_check_rapids};
 pub use entry_advice::{AdvisedEntry, entry_advice};
-pub use types::{FallbackCause, FixturePart, Mode, VerifyContext, Warning};
+pub use types::{FallbackCause, FixturePart, Mode, LoadPlace, VerifyContext, Warning};
+pub use feed_link::LINK_SIDE_FILM;
 #[doc(hidden)]
 pub use crossing::{crossed_pairs, crossed_pairs_all};
 pub use laws::CROSSING_TOUCH;

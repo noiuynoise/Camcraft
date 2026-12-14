@@ -9,7 +9,7 @@
 //! Gate map (M4.4): covers app::fixture, sim::fixture, app::operation (fixture_route,
 //! generate, job), app::posting, sim::verify.
 
-use camcraft_app::cl::{Move, MoveKind, Toolpath};
+use camcraft_app::cl::{Move, MoveKind, MoveRole, RoleSpan, Toolpath};
 use camcraft_app::commands::{
     ActivateSetup, AddTool, CreateOperation, CreateSetup, GenerateOperation, History, ImportModel, SetSetupMachine, SetStock,
     TagFixture,
@@ -298,6 +298,16 @@ fn a_stay_down_rapid_link_becomes_retract_traverse_plunge() {
     let got: Vec<_> = t.moves.iter().map(|m| (m.kind, m.from, m.to)).collect();
     assert_eq!(got, want);
     assert_eq!(t.notes.len(), 1, "{:?}", t.notes);
+    assert!(t.roles.is_empty(), "a path that states no roles gains none");
+    // Roles ride along: laws V1 to V3 judge a routed path as they did the laid one.
+    let stated = Toolpath {
+        roles: vec![RoleSpan { first: 0, last: 0, role: MoveRole::FloorLink }, RoleSpan { first: 1, last: 1, role: MoveRole::AwayLink }, RoleSpan { first: 2, last: 2, role: MoveRole::Cut }],
+        ..stay_down()
+    };
+    let routed = plan_links(stated, &steel, |q| gate(q, steel.boxes)).expect("routable");
+    let roles: Vec<_> = (0..routed.moves.len()).map(|i| routed.role_of(i)).collect();
+    let away = Some(MoveRole::AwayLink);
+    assert_eq!(roles, [Some(MoveRole::FloorLink), away, away, away, Some(MoveRole::Cut)]);
 
     // The same run clear of the bolt (moved off its line) is untouched.
     let far = vec![("Bolt".to_string(), FixtureBox { min: p(-3.0, 30.0, 0.0), max: p(3.0, 36.0, 30.0) })];

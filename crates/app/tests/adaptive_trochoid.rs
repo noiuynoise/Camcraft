@@ -467,7 +467,7 @@ fn cleanup_engagement_warning_names_the_feed_through_the_peak() {
         ..Default::default()
     };
     let w = operation::cleanup_engagement_warning(&synth).expect("warning promoted from note");
-    assert_eq!(w, Warning::EngagementExceeded { at: 4, measured_deg: 102.5, limit_deg: 90.0 });
+    assert_eq!(w, Warning::EngagementExceeded { at: 4, measured_deg: 102.5, limit_deg: 90.0, place: None });
     assert!(!w.blocks_post(), "tool-load warning must remain advisory");
     let text = w.to_string();
     assert!(text.contains("102.5 deg") && text.contains("90.0 deg") && text.contains("move 4"), "{text}");
@@ -493,7 +493,7 @@ fn an_over_limit_cleanup_warns_on_its_own_move_through_the_real_generator() {
     h.execute(&world, GenerateOperation::new(&world, "A1").expect("generates at the 90 deg default"));
     let e = model::find_by_name(&world, "A1").expect("op");
     let c = model::toolpath_of(&world, &e).expect("cached");
-    let Some(&Warning::EngagementExceeded { at, measured_deg, limit_deg }) =
+    let Some(&Warning::EngagementExceeded { at, measured_deg, limit_deg, place: None }) =
         c.warnings.iter().find(|w| matches!(w, Warning::EngagementExceeded { .. }))
     else {
         panic!("no EngagementExceeded: warnings={:?} notes={:?}", c.warnings, c.path.notes);

@@ -363,10 +363,10 @@ mod lift_tests;
 #[cfg(test)]
 mod troch_tests;
 #[cfg(test)]
-mod air_zones_tests;
+pub(super) mod air_zones_tests;
 #[cfg(test)]
 mod air_zones_dump;
 #[cfg(test)]
-mod air_zones_fixtures;
+pub(super) mod air_zones_fixtures;
 #[cfg(test)]
 mod air_zones_pins;

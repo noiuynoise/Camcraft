@@ -259,7 +259,7 @@ fn an_over_limit_cleanup_level_warns_on_its_own_move() {
     h.execute(&world, GenerateOperation::new(&world, "R1").expect("generates"));
     let e = model::find_by_name(&world, "R1").expect("op");
     let c = model::toolpath_of(&world, &e).expect("cached path");
-    let Some(&Warning::EngagementExceeded { at, measured_deg, limit_deg }) =
+    let Some(&Warning::EngagementExceeded { at, measured_deg, limit_deg, place: None }) =
         c.warnings.iter().find(|w| matches!(w, Warning::EngagementExceeded { .. }))
     else {
         panic!("no EngagementExceeded: warnings={:?} notes={:?}", c.warnings, c.path.notes);

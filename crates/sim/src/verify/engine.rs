@@ -142,6 +142,7 @@ pub fn verify_bodies_with_prior<'a>(
     warns.extend(rapid_warns);
 
     // (d1) Feed links through standing stock (V1) - [`super::feed_link`].
+    super::role_owed::role_owed(path, cx, &mut warns);
     super::feed_link::feed_link(path, cx, &rest, &cutter, &mut warns);
 
     // (d1b) A descent stated in air that meets stock (V3) -

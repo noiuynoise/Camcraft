@@ -190,7 +190,7 @@ fn schedule(out: &mut Lifted, mut pieces: Vec<Piece>, center: &Region, s: &LiftS
                 let mut ready: Vec<usize> = (0..pieces.len()).filter(|&j| !done[j] && deps[j].iter().all(|&i| done[i])).collect();
                 ready.sort_by(|&a, &b| dist(at, pieces[a].pts[0]).total_cmp(&dist(at, pieces[b].pts[0])).then(a.cmp(&b)));
                 let Some(&first) = ready.first() else { break };
-                let law = LinkLaw { ras: &out.ras, center, links: &out.links, swept: &out.swept, r: s.r, rim: s.rim, step: s.step, bite: s.bite, orbit: s.orbit };
+                let law = LinkLaw { ras: &out.ras, center, links: &out.links, swept: &out.swept, stock: None, r: s.r, rim: s.rim, step: s.step, bite: s.bite, orbit: s.orbit };
                 let mut pick = ready.iter().take(TRIES).find_map(|&j| law.find(at, &tail, &pieces[j], None).map(|r| (j, r)));
                 // Else the walk's own order: its next piece (always ready),
                 // ridden on to through the spiral's own air where it runs

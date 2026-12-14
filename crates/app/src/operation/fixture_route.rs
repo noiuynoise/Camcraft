@@ -44,7 +44,7 @@
 //!   C, an arc rapid, a canned cycle, a thread or probe record keeps
 //!   today's report-only verdict. A run inside a compensated span too.
 
-use crate::cl::{is_vertical, lattice, Move, MoveKind, Toolpath};
+use crate::cl::{is_vertical, lattice, Move, MoveKind, MoveRole, RoleSpan, Toolpath};
 use crate::fixture::{band_hits_box, FixtureBox};
 use crate::geometry::Point3;
 use crate::machining2d::GenError;
@@ -236,6 +236,18 @@ fn splice(mut path: Toolpath, swaps: Vec<(usize, usize, Vec<Move>)>) -> Toolpath
         return path;
     }
     let old = std::mem::take(&mut path.moves);
+    // What each move is for rides along: every feed keeps its role, and a
+    // re-laid link is what it was, an away link. Dropped, the link and
+    // descent laws (V1 to V3) would have nothing to judge.
+    let stated = !path.roles.is_empty();
+    let mut roles: Vec<RoleSpan> = Vec::new();
+    let mut say = |at: usize, n: usize, role: Option<MoveRole>| {
+        let Some(role) = role.filter(|_| n > 0) else { return };
+        match roles.last_mut() {
+            Some(s) if s.role == role && s.last + 1 == at => s.last += n,
+            _ => roles.push(RoleSpan { first: at, last: at + n - 1, role }),
+        }
+    };
     let mut index = vec![0usize; old.len()];
     let mut moves = Vec::with_capacity(old.len() + 2 * swaps.len());
     let mut swaps = swaps.into_iter().peekable();
@@ -249,6 +261,7 @@ fn splice(mut path: Toolpath, swaps: Vec<(usize, usize, Vec<Move>)>) -> Toolpath
                 for slot in index.iter_mut().take(j + 1).skip(i) {
                     *slot = moves.len();
                 }
+                say(moves.len(), new.len(), stated.then_some(MoveRole::AwayLink));
                 moves.extend(new);
             }
             k = j + 1;
@@ -256,6 +269,7 @@ fn splice(mut path: Toolpath, swaps: Vec<(usize, usize, Vec<Move>)>) -> Toolpath
         }
         if let (Some(slot), Some(m)) = (index.get_mut(k), old.get(k)) {
             *slot = moves.len();
+            say(moves.len(), 1, path.role_of(k));
             moves.push(*m);
         }
         k += 1;
@@ -265,6 +279,6 @@ fn splice(mut path: Toolpath, swaps: Vec<(usize, usize, Vec<Move>)>) -> Toolpath
         c.last = index.get(c.last).copied().unwrap_or(c.last);
     }
     path.moves = moves;
-    path.roles.clear(); // moves were dropped: a wrong role is worse than none
+    path.roles = roles;
     path
 }

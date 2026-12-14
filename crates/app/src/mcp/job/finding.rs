@@ -40,6 +40,12 @@ pub(in crate::mcp) fn finding(op: &str, w: &Warning) -> Value {
         Warning::StandInDive { at, .. } => ("stand_in_dive", *at),
         Warning::EngagementExceeded { at, .. } => ("engagement_exceeded", *at),
         Warning::AreaLeftUncut { at, .. } => ("area_left_uncut", *at),
+        Warning::StockLeftUncut { at, .. } => ("stock_left_uncut", *at),
+        Warning::LevelNotMeasured { at, .. } => ("level_not_measured", *at),
+        Warning::LeadOverLoad { at, .. } => ("lead_over_load", *at),
+        Warning::MoveRoleMissing { at, .. } => ("move_role_missing", *at),
+        Warning::CutTooDeep { at, .. } => ("cut_too_deep", *at),
+        Warning::AutoDescentPastStock { at } => ("auto_descent_past_stock", *at),
     };
     json!({
         "op": op,

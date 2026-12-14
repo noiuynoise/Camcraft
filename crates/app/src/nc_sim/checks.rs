@@ -55,7 +55,9 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::StockChamferGouge { at }
         | Warning::StockDeburrGouge { at }
         | Warning::FeedLinkInStock { at, .. }
-        | Warning::AirDescentHitsStock { at, .. } => (K::Gouge, *at),
+        | Warning::AirDescentHitsStock { at, .. }
+        | Warning::LeadOverLoad { at, .. }
+        | Warning::MoveRoleMissing { at, .. } => (K::Gouge, *at),
         Warning::RapidInPart { at } => (K::RapidInPart, *at),
         Warning::ShankHit { at, .. } | Warning::HolderHit { at, .. } | Warning::SweepHit { at, .. } => (K::Body, *at),
         Warning::FixtureHit { at, .. } | Warning::FirstTraverseUnderTable { at, .. } => (K::Fixture, *at),
@@ -80,7 +82,11 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::PlungeIntoStock { at }
         | Warning::StandInDive { at, .. }
         | Warning::EngagementExceeded { at, .. }
-        | Warning::AreaLeftUncut { at, .. } => (K::Path, *at),
+        | Warning::AreaLeftUncut { at, .. }
+        | Warning::StockLeftUncut { at, .. }
+        | Warning::LevelNotMeasured { at, .. }
+        | Warning::CutTooDeep { at, .. }
+        | Warning::AutoDescentPastStock { at } => (K::Path, *at),
     }
 }
 

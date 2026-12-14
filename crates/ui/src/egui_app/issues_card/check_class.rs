@@ -33,6 +33,8 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::RapidInStock { .. }
         | Warning::FeedLinkInStock { .. }
         | Warning::AirDescentHitsStock { .. }
+        | Warning::LeadOverLoad { .. }
+        | Warning::MoveRoleMissing { .. }
         | Warning::RapidInPart { .. }
         | Warning::CenterCutPlunge { .. }
         | Warning::FirstTraverseLow { fixture: false, .. }
@@ -62,7 +64,11 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::PlungeIntoStock { .. }
         | Warning::StandInDive { .. }
         | Warning::EngagementExceeded { .. }
-        | Warning::AreaLeftUncut { .. } => CheckClass::Advisory,
+        | Warning::AreaLeftUncut { .. }
+        | Warning::StockLeftUncut { .. }
+        | Warning::LevelNotMeasured { .. }
+        | Warning::CutTooDeep { .. }
+        | Warning::AutoDescentPastStock { .. } => CheckClass::Advisory,
     }
 }
 
@@ -101,12 +107,18 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::EntryNotRecommended { at: 0, entry: AdvisedEntry::Plunge, inside: true },
         Warning::EntryStandIn { at: 0, entries: 1 },
         Warning::PlungeIntoStock { at: 0 },
-        Warning::EngagementExceeded { at: 0, measured_deg: 120.0, limit_deg: 90.0 },
+        Warning::EngagementExceeded { at: 0, measured_deg: 120.0, limit_deg: 90.0, place: None },
         Warning::StandInDive { at: 0, dives: 1 },
         Warning::RapidNotJudged { at: 0 },
         Warning::FeedLinkInStock { at: 0, mm: 1.0 },
         Warning::AirDescentHitsStock { at: 0, mm: 1.0 },
+        Warning::LeadOverLoad { at: 0, load: 0.5, limit: 0.15 },
+        Warning::MoveRoleMissing { at: 0, count: 1 },
+        Warning::CutTooDeep { at: 0, depth_mm: 5.0, limit_mm: 2.5 },
         Warning::AreaLeftUncut { at: 0, x_mm: 20.0, y_mm: 25.4, z_mm: 0.0, width_mm: Some(5.105), tool_mm: 10.0, leave_mm: 0.0 },
+        Warning::StockLeftUncut { at: 0, x_mm: 1.0, y_mm: 2.0, z_mm: 0.0, area_mm2: 4.0, share: 0.01, tool_mm: 10.0 },
+        Warning::LevelNotMeasured { at: 0, load: true, work: 2, most: 1 },
+        Warning::AutoDescentPastStock { at: 0 },
     ]
 }
 
@@ -153,6 +165,12 @@ mod tests {
             Warning::AreaLeftUncut { .. } => 31,
             Warning::FeedLinkInStock { .. } => 32,
             Warning::AirDescentHitsStock { .. } => 33,
+            Warning::LeadOverLoad { .. } => 37,
+            Warning::MoveRoleMissing { .. } => 38,
+            Warning::CutTooDeep { .. } => 39,
+            Warning::StockLeftUncut { .. } => 34,
+            Warning::LevelNotMeasured { .. } => 35,
+            Warning::AutoDescentPastStock { .. } => 36,
         }
     }
 

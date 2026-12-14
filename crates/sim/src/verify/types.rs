@@ -177,6 +177,12 @@ pub struct VerifyContext<'a> {
     /// which is also the budget moves are read into chords at and must
     /// not shrink with the model.
     pub model_excess: f64,
+    /// The side cut, ae/D, a move stated as a `Lead` may take at the
+    /// cutting height (law V1). `None`: a lead may meet no stock at all.
+    pub lead_load: Option<f64>,
+    /// The operation states the role of every feed move (2D Adaptive): one
+    /// without a role holds the post, since laws V1 to V3 cannot judge it.
+    pub roles_owed: bool,
     /// Every reduced source was made coarse only by its file tolerance.
     /// False, including an absent record, keeps the strict law.
     pub file_tolerance: bool,
@@ -253,6 +259,8 @@ impl Default for VerifyContext<'_> {
             spindle: None,
             model_excess: 0.0,
             file_tolerance: false,
+            lead_load: None,
+            roles_owed: false,
             rims: &[],
             rim_top_z: None,
             lathe_axis: None,
@@ -300,4 +308,4 @@ pub enum FallbackCause {
     PassStart,
 }
 
-pub use super::warning::Warning;
+pub use super::warning::{LoadPlace, Warning};

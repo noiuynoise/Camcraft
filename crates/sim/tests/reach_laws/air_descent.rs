@@ -116,3 +116,23 @@ fn air_plunge_into_a_cleared_column_is_clean() {
     let w = judged(moves, vec![span(0, 0, MoveRole::Cut), span(1, 1, AIR)]);
     assert!(w.is_empty(), "{w:?}");
 }
+
+/// A vertical arc posted as short sloped lines, level at `x` and running to -X.
+fn landing(x: f64) -> Vec<Move> {
+    let at = |k: usize| {
+        let a = std::f64::consts::FRAC_PI_2 * k as f64 / 12.0;
+        (x + a.cos(), 0.0, 11.0 - a.sin())
+    };
+    std::iter::once(feed((x + 1.0, 0.0, 30.0), at(0))).chain((0..12).map(|k| feed(at(k), at(k + 1)))).collect()
+}
+
+/// The disc reaches the block's edge (X 15) only where the arc runs under it:
+/// each sloped line is judged at its own place and height.
+#[test]
+fn a_sloped_landing_is_judged_where_it_goes() {
+    let w = judged(landing(20.5), vec![span(0, 12, AIR)]);
+    assert!(w.is_empty(), "in the air: {w:?}");
+    let w = judged(landing(19.5), vec![span(0, 12, AIR)]);
+    assert!(!w.is_empty() && w.iter().all(Warning::blocks_post), "{w:?}");
+    assert!(w.iter().all(|w| matches!(w, Warning::AirDescentHitsStock { at, .. } if *at > 1)), "the stem is clear: {w:?}");
+}

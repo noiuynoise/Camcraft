@@ -76,9 +76,17 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             Warning::FeedLinkInStock { .. } => (235, false),
             // V3: an in-air descent that meets stock - holds the post.
             Warning::AirDescentHitsStock { .. } => (236, false),
+            Warning::LeadOverLoad { .. } => (240, false),
+            Warning::MoveRoleMissing { .. } => (241, false),
+            Warning::CutTooDeep { .. } => (242, false),
             // #6102: a piece a zone plan left uncut - advisory; each piece
             // is its own line (never folded: each names its own piece).
             Warning::AreaLeftUncut { .. } => (234, false),
+            // 2D Adaptive plan F27, F29, D10: the posted level's readings
+            // and Auto's descent past the stock - advisory, own lines.
+            Warning::StockLeftUncut { .. } => (237, false),
+            Warning::LevelNotMeasured { .. } => (238, false),
+            Warning::AutoDescentPastStock { .. } => (239, false),
             // A lathe holder's rub (#369) splits part from stock too.
             Warning::HolderHit { part, .. } => (212 + *part as u8, false),
         }
@@ -95,6 +103,9 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::RapidInStock { at }
             | Warning::FeedLinkInStock { at, .. }
             | Warning::AirDescentHitsStock { at, .. }
+            | Warning::LeadOverLoad { at, .. }
+            | Warning::MoveRoleMissing { at, .. }
+            | Warning::CutTooDeep { at, .. }
             | Warning::RapidNotJudged { at }
             | Warning::CenterCutPlunge { at }
             | Warning::RapidInPart { at }
@@ -118,7 +129,10 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::PlungeIntoStock { at }
             | Warning::StandInDive { at, .. }
             | Warning::EngagementExceeded { at, .. }
-            | Warning::AreaLeftUncut { at, .. } => *at,
+            | Warning::AreaLeftUncut { at, .. }
+            | Warning::StockLeftUncut { at, .. }
+            | Warning::LevelNotMeasured { at, .. }
+            | Warning::AutoDescentPastStock { at } => *at,
         }
     }
     let mut lines: Vec<(String, Option<usize>)> = Vec::new();

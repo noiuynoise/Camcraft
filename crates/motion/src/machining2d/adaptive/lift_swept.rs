@@ -15,7 +15,8 @@
 
 use std::collections::HashMap;
 
-use crate::geo2d::Point2;
+use crate::geo2d::{Point2, Region};
+use crate::verify::LINK_SIDE_FILM;
 
 use super::lift_split::seg_dist;
 
@@ -88,14 +89,21 @@ impl Swept {
         }
     }
 
-    /// Is a cut segment within `lim` (at most `r`) of `q`?
-    fn near(&self, q: Point2, lim: f64) -> bool {
+    /// Is a cut segment within `lim` (at most `r`) of `q`? `hint`: the last
+    /// segment that was, tried first.
+    fn near(&self, q: Point2, lim: f64, hint: &mut usize) -> bool {
+        let hit = |i: usize| self.segs.get(i).is_some_and(|s| seg_dist(q, s.0, s.1) <= lim);
+        if hit(*hint) {
+            return true;
+        }
         let (bx, by) = (self.bucket(q.x), self.bucket(q.y));
         (-1..=1).any(|dx| {
             (-1..=1).any(|dy| {
                 self.grid
                     .get(&(bx.saturating_add(dx), by.saturating_add(dy)))
-                    .is_some_and(|ids| ids.iter().any(|&i| self.segs.get(i as usize).is_some_and(|s| seg_dist(q, s.0, s.1) <= lim)))
+                    .and_then(|ids| ids.iter().map(|&i| i as usize).find(|&i| hit(i)))
+                    .inspect(|&i| *hint = i)
+                    .is_some()
             })
         })
     }
@@ -103,27 +111,52 @@ impl Swept {
     /// Is the whole disc of radius `rad` at `c` cut already - every
     /// point of it within `r - FIT` of a cut segment? Proved, or `false`.
     pub(super) fn covers(&self, c: Point2, rad: f64) -> bool {
+        self.proved(c, c, rad, None)
+    }
+
+    /// May a floor link run from `a` to `b`? Every point of its swept disc,
+    /// less [`LINK_SIDE_FILM`], is cut already or off `stock`: the one
+    /// definition of a clear link, the verifier's law V1 reads the same film.
+    pub(super) fn link_clear(&self, a: Point2, b: Point2, stock: &Region) -> bool {
+        self.proved(a, b, self.r - LINK_SIDE_FILM, Some(stock))
+    }
+
+    /// Is each point of the capsule of radius `rad` about `a -> b` within
+    /// `r - FIT` of a cut segment, or off `stock` (`None`: all is stock)?
+    fn proved(&self, a: Point2, b: Point2, rad: f64, stock: Option<&Region>) -> bool {
         let lim = self.r - FIT;
-        if !(c.x.is_finite() && c.y.is_finite() && rad.is_finite() && rad >= 0.0 && lim > 0.0) {
+        if !(a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite() && rad.is_finite() && rad >= 0.0 && lim > 0.0) {
             return false;
         }
-        let mut open = vec![(c, rad.max(0.5 * MIN_SIDE))];
+        // Squares of side `2 rad` along the axis, each split where it must.
+        let half = rad.max(0.5 * MIN_SIDE);
+        let len = (b.x - a.x).hypot(b.y - a.y);
+        let n = (len / half).ceil().max(1.0);
+        if n > MAX_SQUARES as f64 {
+            return false;
+        }
+        let at = |t: f64| Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        let mut open: Vec<(Point2, f64)> = if len <= 0.0 { vec![(a, half)] } else { (0..=n as usize).map(|k| (at(k as f64 / n), 1.5 * half)).collect() };
         let mut spent = 0usize;
+        let mut hint = 0usize;
         while let Some((p, half)) = open.pop() {
             spent += 1;
             if spent > MAX_SQUARES {
                 return false;
             }
-            // Wholly off the disc: nothing of it to prove.
-            let off = ((p.x - c.x).abs() - half).max(0.0).hypot(((p.y - c.y).abs() - half).max(0.0));
-            if off > rad {
-                continue;
-            }
             let diag = half * std::f64::consts::SQRT_2;
-            if lim > diag && self.near(p, lim - diag) {
+            // Wholly off the capsule: nothing of it to prove.
+            let off = seg_dist(p, a, b);
+            if off - diag > rad || (lim > diag && self.near(p, lim - diag, &mut hint)) {
                 continue;
             }
-            if 2.0 * half <= MIN_SIDE {
+            let air = stock.map(|s| (!s.contains(p), edge_dist(s, p)));
+            if air.is_some_and(|(out, d)| out && d >= diag) {
+                continue;
+            }
+            // Its centre is a witness: in the capsule, in stock, not cut.
+            let witness = off <= rad && air.is_none_or(|(out, _)| !out) && !self.near(p, lim, &mut hint);
+            if witness || 2.0 * half <= MIN_SIDE {
                 return false;
             }
             let q = 0.5 * half;
@@ -133,6 +166,17 @@ impl Swept {
         }
         true
     }
+}
+
+/// The distance from `p` to the boundary of `g`.
+fn edge_dist(g: &Region, p: Point2) -> f64 {
+    g.loops()
+        .iter()
+        .flat_map(|l| {
+            let q = l.points();
+            (0..q.len()).map(move |i| (q[i], q[(i + 1) % q.len()]))
+        })
+        .fold(f64::INFINITY, |d, (a, b)| d.min(seg_dist(p, a, b)))
 }
 
 #[cfg(test)]
@@ -203,7 +247,7 @@ mod tests {
         // ... the swept stock does not, and the return is refused.
         assert!(!swept.covers(land, r - EDGE));
         let bite = crate::load::deg_at_rim(0.005, 10.0, rim);
-        let law = |swept| LinkLaw { ras: &ras, center: &center, links: &[], swept, r, rim, step: 0.5, bite, orbit: (p(0.0, 0.0), 0.0) };
+        let law = |swept| LinkLaw { ras: &ras, center: &center, links: &[], swept, stock: None, r, rim, step: 0.5, bite, orbit: (p(0.0, 0.0), 0.0) };
         assert_eq!(law(&swept).high(&piece), None, "a rapid onto the wall strip");
         // The strip cut (the lap at y = 9 walked): the same return stands.
         let mut after = swept.clone();
@@ -251,7 +295,7 @@ mod tests {
             center: &center,
             links: &[],
             swept: &swept,
-            r,
+            stock: None, r,
             rim,
             step: 0.5,
             bite: crate::load::deg_at_rim(0.005, 10.0, rim),

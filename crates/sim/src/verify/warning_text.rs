@@ -154,6 +154,20 @@ impl core::fmt::Display for Warning {
                 "the feed link at move {at} runs through standing stock ({mm:.3} mm deep): the post is refused - \
                  lift the link clear of the stock, or cut that stock first"
             ),
+            Warning::MoveRoleMissing { at, count } => write!(
+                f,
+                "{count} feed moves, the first at move {at}, do not say what they are for, so their links and descents cannot be checked: this is a fault in CamCraft, not in your settings"
+            ),
+            Warning::CutTooDeep { at, depth_mm, limit_mm } => write!(
+                f,
+                "move {at} cuts {depth_mm:.3} mm deep at once, more than the {limit_mm:.3} mm of a planned level - check the stepdown and the simulation (this finding does not hold the post)"
+            ),
+            Warning::LeadOverLoad { at, load, limit } => write!(
+                f,
+                "lead move {at} cuts {:.1}% of the tool diameter, above the {:.1}% allowed: it does not ease into the cut",
+                load * 100.0,
+                limit * 100.0
+            ),
             Warning::AirDescentHitsStock { at, mm } => write!(
                 f,
                 "the descent at move {at} was planned in free air but meets standing stock ({mm:.3} mm deep): the post \
@@ -177,7 +191,30 @@ impl core::fmt::Display for Warning {
                  from move {at}: Arc is recommended, because it enters from the air outside the stock where it fits \
                  (the post is not held: the cut is verified)"
             ),
-            Warning::EngagementExceeded { at, measured_deg, limit_deg } => write!(
+            Warning::EngagementExceeded { at, measured_deg, limit_deg, place: Some(p) } => write!(
+                f,
+                "the posted level cuts {:.1}% of the tool diameter ({measured_deg:.1} deg) at ({:.3}, {:.3}), move {at}, above the {:.1}% \
+                 ({limit_deg:.1} deg) asked - reduce the optimal load or the feed (the post is not held: the risk is the tool load)",
+                p.load * 100.0, p.x_mm, p.y_mm, p.limit * 100.0
+            ),
+            Warning::StockLeftUncut { at, x_mm, y_mm, z_mm, area_mm2, share, tool_mm } => write!(
+                f,
+                "left uncut: {area_mm2:.2} mm2 ({:.2}%) of the stock that the {tool_mm:.3} mm tool can reach stays on each level, the largest \
+                 piece near ({x_mm:.3}, {y_mm:.3}) at Z{z_mm:.3} - cut it with a finishing or rest operation (the first cut is move {at}; \
+                 this finding does not hold the post)",
+                share * 100.0
+            ),
+            Warning::LevelNotMeasured { load, work, most, .. } => {
+                let what = if *load { "tool load" } else { "stock left uncut" };
+                let why = if *most == 0 { "its geometry could not be read back".to_owned() } else { format!("it takes {work} steps, over the {most} allowed") };
+                write!(f, "the {what} of the posted level was not measured: {why} - check the simulation (this finding does not hold the post)")
+            }
+            Warning::AutoDescentPastStock { at } => write!(
+                f,
+                "Pass starts at Auto goes down in the air past the open edge of the stock, from move {at}: clamps and fixtures there are not \
+                 modelled, so check that the air is clear, or choose Inside (this finding does not hold the post)"
+            ),
+            Warning::EngagementExceeded { at, measured_deg, limit_deg, place: None } => write!(
                 f,
                 "clean-up engagement measured {measured_deg:.1} deg from move {at}, above the {limit_deg:.1} deg limit - \
                  reduce optimal load or increase the engagement limit (the post is not held: the risk is the tool load)"
@@ -202,7 +239,35 @@ impl core::fmt::Display for Warning {
 
 #[cfg(test)]
 mod tests {
+    use super::super::LoadPlace;
     use super::Warning;
+
+    /// 2D Adaptive plan F27-F29, D10: each reading names its place and its
+    /// figures, does not hold the post, and an older file's engagement
+    /// finding (no place) still reads.
+    #[test]
+    fn the_posted_level_readings_are_advisory_and_name_their_figures() {
+        let place = Some(LoadPlace { x_mm: 1.0, y_mm: -2.5, load: 0.231, limit: 0.146 });
+        let over = Warning::EngagementExceeded { at: 7, measured_deg: 57.4, limit_deg: 45.0, place };
+        let left = Warning::StockLeftUncut { at: 2, x_mm: -16.0, y_mm: -9.0, z_mm: 7.5, area_mm2: 36.0, share: 0.0101, tool_mm: 10.0 };
+        let unread = Warning::LevelNotMeasured { at: 2, load: true, work: 200_001, most: 150_000 };
+        let air = Warning::AutoDescentPastStock { at: 1 };
+        for (w, said) in [
+            (over, &["23.1% of the tool diameter", "(1.000, -2.500)", "14.6%"][..]),
+            (left, &["36.00 mm2 (1.01%)", "(-16.000, -9.000) at Z7.500"][..]),
+            (unread, &["tool load", "was not measured", "200001", "150000"][..]),
+            (Warning::LevelNotMeasured { at: 0, load: false, work: 0, most: 0 }, &["stock left", "was not measured", "geometry"][..]),
+            (air, &["past the open edge of the stock", "not modelled"][..]),
+        ] {
+            let t = w.to_string();
+            assert!(said.iter().all(|s| t.contains(s)), "{t}");
+            assert!(!w.blocks_post(), "{t}");
+            let back = serde_json::to_string(&w).and_then(|j| serde_json::from_str::<Warning>(&j));
+            assert_eq!(back.ok(), Some(w));
+        }
+        let old = serde_json::from_str::<Warning>(r#"{"engagement_exceeded":{"at":4,"measured_deg":102.5,"limit_deg":90.0}}"#);
+        assert_eq!(old.ok(), Some(Warning::EngagementExceeded { at: 4, measured_deg: 102.5, limit_deg: 90.0, place: None }));
+    }
 
     /// #6102: a piece left uncut names its place, Z, width and the tool,
     /// says no legal cutter position of the zone plan reaches it, so the operation is incomplete there, and does not hold the post.

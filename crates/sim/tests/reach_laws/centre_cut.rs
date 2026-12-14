@@ -100,3 +100,22 @@ fn a_ramped_descent_is_not_this_laws() {
     ];
     assert!(judged(moves, Some(false)).is_empty());
 }
+
+/// A stem straight down at `x`, then a vertical arc of radius 1 posted as
+/// short sloped lines, level at Z 10 and running to -X (decision DD6).
+fn stem_and_arc(x: f64) -> Vec<Move> {
+    let p = |k: usize| {
+        let a = std::f64::consts::FRAC_PI_2 * k as f64 / 12.0;
+        (x + a.cos(), 0.0, 11.0 - a.sin())
+    };
+    std::iter::once(at(MoveKind::Feed, (x + 1.0, 0.0, 30.0), p(0))).chain((0..12).map(|k| at(MoveKind::Feed, p(k), p(k + 1)))).collect()
+}
+
+/// In the air neither the stem nor the arc is a plunge into solid; over the
+/// block the stem is one, and the sloped lines are not named as plunges.
+#[test]
+fn a_vertical_arc_is_a_plunge_only_where_its_stem_meets_stock() {
+    assert!(judged(stem_and_arc(25.0), Some(false)).is_empty());
+    let w = judged(stem_and_arc(0.0), Some(false));
+    assert!(matches!(w[..], [Warning::CenterCutPlunge { at: 0 }]), "{w:?}");
+}

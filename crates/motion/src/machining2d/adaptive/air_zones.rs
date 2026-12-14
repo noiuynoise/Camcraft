@@ -67,6 +67,7 @@ pub(super) struct Links<'a> {
     band: Region,
     legs: Vec<Vec<Leg>>,
     swept: Swept,
+    stock: &'a Region,
     bite: f64,
     orbit: (Point2, f64),
     /// The walks posted: the crossing law's.
@@ -94,7 +95,7 @@ impl FloorRouter<Stock> for Links<'_> {
                 return None;
             }
         }
-        let law = LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit };
+        let law = LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, stock: Some(self.stock), r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit };
         let p = Piece { pts: pass.to_vec(), lead: lead.to_vec(), tail: Vec::new(), fine: None };
         let wide = std::cell::OnceCell::new();
         // The routed return's cells keep a margin of grid cells off the
@@ -150,6 +151,7 @@ impl FloorRouter<Stock> for Links<'_> {
 
     fn keep(&mut self, walk: &[Point2]) {
         self.kept.add(walk);
+        self.swept.cut(walk);
     }
 }
 
@@ -234,7 +236,7 @@ pub(super) fn air_zones_with(area: &Region, stock: &Region, ask: &Ask, #[cfg(tes
     let ras0 = ras.clone();
     let mut st = Stock { ras, r, rim, step };
     let band = map.keep.offset(ask.leave + ROUTE_MARGIN_CELLS * ras0.h).map_err(|e| e.to_string())?;
-    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), bite, orbit: (Point2::default(), 0.0), kept: Kept::default(), misses: std::cell::Cell::new(0), landed: 0, #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
+    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), stock, bite, orbit: (Point2::default(), 0.0), kept: Kept::default(), misses: std::cell::Cell::new(0), landed: 0, #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
     let plan = zones::plan(&map, ask, &mut st, &mut links).map_err(|e| e.to_string())?;
     let travel = travel(&ras0, &plan.walks, &plan.joins, (r, rim, step, bite));
     // The gates' own reading: the walks on a fresh stock.

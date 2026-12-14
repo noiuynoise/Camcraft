@@ -15,6 +15,7 @@
 //! stand the law down with law (d)'s words: the XY column is not their
 //! geometry. An arc move is marched along its own chords.
 
+use super::lead_entry::{self, BadLead};
 use super::probe::Cutter;
 use super::rapids::footprint;
 use super::rest::Rest;
@@ -28,11 +29,23 @@ use crate::geo2d::Point2;
 /// cannot see it): the thickness the 2D Adaptive planner itself leaves.
 pub(super) const FEED_LINK_FILM: f64 = 0.02;
 
+/// How far, mm, the posted cuts and links may stand off the planned ones,
+/// past the gouge tolerance this law reads an arc's chords within: the
+/// adaptive arc fit (2.5 um) and the sagitta a link's own arc is marched at
+/// ([`ARC_TOL`], 5 um).
+pub(super) const LINK_FIT: f64 = 0.0025 + ARC_TOL;
+
+/// The film of stock, mm, a feed link may skim SIDEWAYS: the gouge tolerance
+/// (10 um) and [`LINK_FIT`]. A sum of reading errors, not a load: a thicker
+/// film is a cut. The planner proves its links clear by the same figure
+/// (`adaptive::lift_swept`), so both hold one definition of a clear link.
+pub const LINK_SIDE_FILM: f64 = 0.01 + LINK_FIT;
+
 /// The march step floor and the station cap, as law (d)'s.
 const MIN_STEP: f64 = 0.01;
 const MAX_STATIONS: usize = 1 << 18;
 /// Arc chord sagitta, mm: well under [`FEED_LINK_FILM`].
-const ARC_TOL: f64 = 0.005;
+pub(super) const ARC_TOL: f64 = 0.005;
 
 /// (V1) Feed links through standing stock, one finding per move.
 pub(super) fn feed_link(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutter: &Cutter, warns: &mut Vec<Warning>) {
@@ -45,7 +58,20 @@ pub(super) fn feed_link(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutter
         {
             continue;
         }
-        if let Some(mm) = worst_in_stock(m, i, cx, rest, cutter) {
+        // A level lead may cut within the load asked (`lead_entry`); one
+        // that changes Z, or with no load stated, may meet no stock.
+        if let (Some(MoveRole::Lead), Some(limit), true) = (path.role_of(i), cx.lead_load, lead_entry::level(m, cx)) {
+            match lead_entry::judge(path, i, cx, rest, cutter, limit) {
+                Some(BadLead::Over(load)) => warns.push(Warning::LeadOverLoad { at: i, load, limit }),
+                Some(BadLead::StartsInStock) => {
+                    let mm = worst_in_stock(m, i, cx, rest, cutter, LINK_FIT).unwrap_or(0.0);
+                    warns.push(Warning::FeedLinkInStock { at: i, mm });
+                }
+                None => {}
+            }
+            continue;
+        }
+        if let Some(mm) = worst_in_stock(m, i, cx, rest, cutter, LINK_FIT) {
             warns.push(Warning::FeedLinkInStock { at: i, mm });
         }
     }
@@ -55,10 +81,11 @@ pub(super) fn feed_link(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutter
 /// at which the disc footprint stands in stock the cuts before it left
 /// past [`FEED_LINK_FILM`], or `None`. A NaN or an unmarchable move
 /// convicts. An arc is marched along its own chords (`Move::segments3`):
-/// a link arc can bulge into stock its chord misses.
-pub(super) fn worst_in_stock(m: &Move, i: usize, cx: &VerifyContext, rest: &Rest, cutter: &Cutter) -> Option<f64> {
+/// a link arc can bulge into stock its chord misses. `side`: what the
+/// footprint is drawn in past the gouge tolerance.
+pub(super) fn worst_in_stock(m: &Move, i: usize, cx: &VerifyContext, rest: &Rest, cutter: &Cutter, side: f64) -> Option<f64> {
     // #904: the footprint gives a coarse model's excess back.
-    let d = cx.tool.radius - cx.tightened(cx.gouge_tol);
+    let d = cx.tool.radius - cx.tightened(cx.gouge_tol) - side;
     let step = if d.is_finite() && d > 0.0 { (d / 8.0).max(MIN_STEP) } else { MIN_STEP };
     let mut stations = 0usize;
     let mut worst: Option<f64> = None;

@@ -682,7 +682,7 @@ mod warning_fold_tests {
     fn engagement_exceeded_surfaces_as_advisory_status_line_and_keeps_own_group() {
         let w = [
             Warning::PlungeIntoStock { at: 2 },
-            Warning::EngagementExceeded { at: 9, measured_deg: 102.5, limit_deg: 90.0 },
+            Warning::EngagementExceeded { at: 9, measured_deg: 102.5, limit_deg: 90.0, place: None },
         ];
         assert!(!w[1].blocks_post());
         let located = super::fold_warnings_located(&w);
