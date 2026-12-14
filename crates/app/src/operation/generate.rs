@@ -1317,7 +1317,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // Trochoidal method has its own Return; the Spiral's height is
             // not read there, and that is said below.
             let trochoidal_method = *method == machining2d::AdaptiveMethod::Trochoidal;
-            lk.tune = crate::links::AdaptiveTune { microlift: tune.microlift.filter(|_| !trochoidal_method), ..*tune };
+            lk.tune = crate::links::AdaptiveTune { microlift: tune.microlift.filter(|_| !trochoidal_method), stay_down: lk.max_stay_down, ..*tune };
             let mut pp = PocketParams {
                 links: lk,
                 tool_diameter: d,

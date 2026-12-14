@@ -4,7 +4,9 @@
 //! stand on the last of its lead: walked, it is cut like any stock); onto a
 //! chord or a few past the start, which leaves material standing, so never
 //! past all the run cuts; and last the link over the retract plane onto the
-//! same spots. A run is left uncut only where none of them is proved. Our
+//! same spots. Where links lift over what stands in their way (the default,
+//! `WhenBlocked::Lift`), each spot is tried low and then over the top before
+//! the next. A run is left uncut only where none of them is proved. Our
 //! own design.
 
 use crate::geo2d::Point2;
@@ -31,6 +33,10 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         if let Some(link) = self.router.link(self.stock, at, &self.tail, lead, pts) {
             return Some((pts.to_vec(), link));
         }
+        let lifts = self.router.lifts_first();
+        if lifts && let Some(link) = self.router.over(self.stock, at, lead, pts) {
+            return Some((pts.to_vec(), link));
+        }
         // The air of the chords landed past joins the lead: a run past a
         // dropped chord may start where no link lands.
         let past = (1..pts.len().saturating_sub(1).min(LAND_TRIES)).take_while(|&j| !cutting || self.cuts(&pts[j..])).map(|j| (chain(lead, &pts[..=j]), pts[j..].to_vec()));
@@ -39,6 +45,12 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             if let Some(link) = self.router.link(self.stock, at, &self.tail, lead, run) {
                 return Some((run.clone(), link));
             }
+            if lifts && let Some(link) = self.router.over(self.stock, at, lead, run) {
+                return Some((run.clone(), link));
+            }
+        }
+        if lifts {
+            return None;
         }
         std::iter::once((lead.to_vec(), pts.to_vec())).chain(spots).find_map(|(lead, run)| self.router.over(self.stock, at, &lead, &run).map(|link| (run, link)))
     }

@@ -82,6 +82,8 @@ pub(super) struct LinkLaw<'a> {
     pub orbit: (Point2, f64),
     /// The least lift of a return (mm): the first of [`lifts`].
     pub lift: f64,
+    /// The longest return low over the floor (mm, in XY); 0 is no limit.
+    pub reach: f64,
 }
 
 /// A piece's down ramps, in the order they are tried: down the last
@@ -164,6 +166,11 @@ impl LinkLaw<'_> {
         self.legal_xy(a, ret) && !crosses_itself(&lg) && !crosses_any(&lg, self.links)
     }
 
+    /// Is the low return no longer than the operation lets one stay down?
+    fn within(&self, a: Point2, ret: &Return) -> bool {
+        self.reach <= 0.0 || legs(a, ret).iter().map(|l| dist(l.0, l.1)).sum::<f64>() <= self.reach + 1e-9
+    }
+
     /// [`Self::legal`] but for the crossing law: everything the lift
     /// height does not change.
     fn legal_xy(&self, a: Point2, ret: &Return) -> bool {
@@ -214,7 +221,7 @@ impl LinkLaw<'_> {
                     None => Vec::new(),
                 };
                 let mut ret = Return { lift: self.lift, high: false, up: up.clone(), via, down };
-                if !self.legal_xy(a, &ret) {
+                if !self.within(a, &ret) || !self.legal_xy(a, &ret) {
                     continue;
                 }
                 for lift in lifts(self.lift) {

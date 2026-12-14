@@ -140,6 +140,12 @@ pub trait FloorRouter<O> {
     /// make a kept vertex a rounding off a chord of `walk` its vertex.
     fn uncrossed(&self, walk: &mut Vec<Point2>) -> Vec<(usize, usize)>;
 
+    /// Is a start no straight link reaches taken over the top before any
+    /// other landing of the run is tried?
+    fn lifts_first(&self) -> bool {
+        false
+    }
+
     /// Keep the posted `walk`: no later walk may cross it.
     fn keep(&mut self, walk: &[Point2]);
 }

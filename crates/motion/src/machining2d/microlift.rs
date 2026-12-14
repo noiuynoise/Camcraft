@@ -12,7 +12,7 @@
 //! clearing (Otkur & Lazoglu 2007, Int. J. Mach. Tools Manuf. 47). The
 //! ramp's run is ours.
 
-use crate::adaptive_tune::{DEFAULT_FLOOR_LIFT, LIFT_RUNGS};
+use crate::adaptive_tune::{DEFAULT_FLOOR_LIFT, LIFT_RUNGS, WhenBlocked};
 use crate::cl::{MoveKind, MoveRole, PathBuilder, lattice};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
@@ -114,7 +114,10 @@ fn land(out: &mut [(Point2, f64)], e: Point2) {
 /// the next pass's start on plane `z`.
 pub(super) fn link(b: &mut PathBuilder, ret: &Return, z: f64, mat_top: f64, m: &Motion) {
     let hz = crate::fed_retract::switch_z(&m.links.approach, mat_top, m.hop_z);
-    link_at_retract(b, ret, z, m.hop_z, m.feed, hz, (m.links.approach.retract_feed, LIFT_RUNGS * m.links.tune.lift()));
+    // A link that lifts over the stock in its way crosses at the clearance
+    // height; one the search found no way round for, at the retract plane.
+    let over = if m.links.tune.blocked == WhenBlocked::Lift { m.clearance_z.max(m.hop_z) } else { m.hop_z };
+    link_at_retract(b, ret, z, over, m.feed, hz, (m.links.approach.retract_feed, LIFT_RUNGS * m.links.tune.lift()));
 }
 
 fn push_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, feed: f64, high: bool, ret_lift: (f64, Option<f64>)) {

@@ -189,7 +189,8 @@ pub(super) fn plan_level(
         helix_radius: p.helix_radius,
         optimal_load: p.optimal_load,
         blend_turns: false,
-        links: p.links,
+        // The 3D ladder's links keep to their routes round the stock.
+        links: crate::links::Links { tune: crate::links::AdaptiveTune { blocked: crate::adaptive_tune::WhenBlocked::Around, ..p.links.tune }, ..p.links },
     };
     if seam.is_some()
         && let Some(why) = narrowed_helix(center, &pp)

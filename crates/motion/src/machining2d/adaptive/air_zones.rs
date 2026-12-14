@@ -6,6 +6,7 @@
 //! `zones` (kernel-portable); this module maps it onto walks and joins
 //! and reads it the way the old planner's gates read a plan. Ours.
 
+use crate::adaptive_tune::{AdaptiveTune, WhenBlocked};
 use crate::geo2d::{Loop, Point2, Region};
 use crate::load::{deg_at_rim, load_at_rim};
 
@@ -106,8 +107,9 @@ pub(super) struct Links<'a> {
     solid: Vec<bool>,
     bite: f64,
     orbit: (Point2, f64),
-    /// The least lift of a return (mm).
-    lift: f64,
+    /// The least lift of a return, the longest low one, and its way where
+    /// stock stands in it.
+    tune: AdaptiveTune,
     /// The walks posted: the crossing law's.
     kept: Kept,
     /// The routed returns searched for in vain ([`ROUTE_MISSES_MAX`]).
@@ -133,7 +135,7 @@ impl Links<'_> {
     }
 
     fn law<'b>(&'b self, s: &'b Stock) -> LinkLaw<'b> {
-        LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, stock: Some(self.stock), r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit, lift: self.lift }
+        LinkLaw { ras: &s.ras, center: self.center, links: &self.legs, swept: &self.swept, stock: Some(self.stock), r: s.r, rim: s.rim, step: s.step, bite: self.bite, orbit: self.orbit, lift: self.tune.lift(), reach: self.tune.stay_down }
     }
 }
 
@@ -171,10 +173,11 @@ impl FloorRouter<Stock> for Links<'_> {
         // walls (the cells are read off a stock with the walls widened),
         // so they are legal centres exactly; its legs are proved on the
         // stock itself.
-        let spent = self.spent();
+        // No route is searched for where a blocked link lifts over, nor past
+        // the budget: only straight links are tried.
+        let spent = self.tune.blocked == WhenBlocked::Lift || self.spent();
         let find = |tail: &[Point2], p: &Piece| {
             law.find(from, tail, p, None).or_else(|| {
-                // Past the budget only straight links are tried.
                 if spent {
                     return None;
                 }
@@ -212,8 +215,12 @@ impl FloorRouter<Stock> for Links<'_> {
         let p = landing(lead, pass);
         let ret = self.law(s).over(&p, self.stock)?;
         self.legs.push(legs(*ret.down.first()?, &ret));
-        self.unsearched += usize::from(self.spent());
+        self.unsearched += usize::from(self.tune.blocked == WhenBlocked::Around && self.spent());
         Some(ret)
+    }
+
+    fn lifts_first(&self) -> bool {
+        self.tune.blocked == WhenBlocked::Lift
     }
 
     fn entered(&mut self, spot: Point2, helix_r: f64) {
@@ -314,12 +321,15 @@ pub(super) fn air_zones_with(area: &Region, stock: &Region, ask: &Ask, #[cfg(tes
     let merge = ask.tune.min_radius.map_or(0.0, |rho| (0.25 * rho).min(0.5 * step));
     let mut st = Stock { ras, r, rim, step, merge };
     let band = map.keep.offset(ask.leave + ROUTE_MARGIN_CELLS * ras0.h).map_err(|e| e.to_string())?;
-    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), stock, solid: solid_cells(&ras0), bite, orbit: (Point2::default(), 0.0), lift: ask.tune.lift(), kept: Kept::default(), misses: std::cell::Cell::new(0), landed: 0, unsearched: 0, #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
+    let mut links = Links { center: &map.legal, band, legs: Vec::new(), swept: Swept::new(r), stock, solid: solid_cells(&ras0), bite, orbit: (Point2::default(), 0.0), tune: ask.tune, kept: Kept::default(), misses: std::cell::Cell::new(0), landed: 0, unsearched: 0, #[cfg(test)] refuse, #[cfg(test)] calls: 0 };
     let plan = zones::plan(&map, ask, &mut st, &mut links).map_err(|e| e.to_string())?;
     let mut notes = plan.notes;
     let highs = plan.joins.iter().flatten().filter(|j| j.high).count();
     if highs > 0 {
-        notes.push(format!("{highs} returns go over the retract plane, where no lifted one runs clear of the stock"));
+        notes.push(match ask.tune.blocked {
+            WhenBlocked::Lift => format!("{highs} links lift to the clearance height, where stock stands in the straight way or it is over the stay-down distance"),
+            WhenBlocked::Around => format!("{highs} returns go over the retract plane, where no lifted one runs clear of the stock"),
+        });
     }
     if links.unsearched > 0 {
         notes.push(format!("{} of them with no route searched for: {} searches through the cleared floor had found none", links.unsearched, links.misses.get()));

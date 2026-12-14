@@ -7,6 +7,7 @@
 //! trochoidal and adaptive milling (Otkur & Lazoglu 2007, Int. J. Mach.
 //! Tools Manuf. 47) taken above the floor. Ours; no vendor material.
 
+use crate::adaptive_tune::{AdaptiveTune, WhenBlocked};
 use crate::geo2d::{Point2, Region};
 use crate::machining2d::slots::chord_clears;
 
@@ -36,7 +37,8 @@ pub(super) struct Joined {
 /// the tool centre kept in `center`: `None` for the first pass and where
 /// no return is legal (a retract hop). A return over the retract plane
 /// lands only where the passes before it swept (`lift_swept`).
-pub(super) fn air_joins((ras0, stock): (&Raster, &Region), passes: &[Vec<Point2>], center: &Region, (r, rim, step, bite): Read, lift: f64) -> Joined {
+pub(super) fn air_joins((ras0, stock): (&Raster, &Region), passes: &[Vec<Point2>], center: &Region, (r, rim, step, bite): Read, tune: &AdaptiveTune) -> Joined {
+    let lift = tune.lift();
     let mut ras = ras0.clone();
     let mut swept = Swept::new(r);
     let mut links = Vec::new();
@@ -54,11 +56,12 @@ pub(super) fn air_joins((ras0, stock): (&Raster, &Region), passes: &[Vec<Point2>
         let from = k.checked_sub(1).and_then(|j| passes.get(j)).and_then(|p| p.last()).copied();
         let join = match from {
             Some(a) if pass.len() >= 2 => {
-                let law = LinkLaw { ras: &ras, center, links: &links, swept: &swept, stock: Some(stock), r, rim, step, bite, orbit: (a, 0.0), lift };
+                let law = LinkLaw { ras: &ras, center, links: &links, swept: &swept, stock: Some(stock), r, rim, step, bite, orbit: (a, 0.0), lift, reach: tune.stay_down };
+                let over = |p: &Piece| if tune.blocked == WhenBlocked::Lift { law.over(p, stock) } else { None };
                 // Else the lead re-read on the stock as it stands: where
                 // its end grazes, the graze joins the pass (walked and
                 // read below like any cut) and the return lands on air.
-                law.find(a, &[], &piece, None).or_else(|| law.high(&piece)).or_else(|| grown(&law, a, &mut piece, &mut kept, k)).map(|ret| (legs(a, &ret), ret))
+                law.find(a, &[], &piece, None).or_else(|| law.high(&piece)).or_else(|| over(&piece)).or_else(|| grown(&law, a, &mut piece, &mut kept, k)).map(|ret| (legs(a, &ret), ret))
             }
             _ => None,
         };

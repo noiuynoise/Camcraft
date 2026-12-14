@@ -1,8 +1,7 @@
 //! The settings of 2D Adaptive that belong to no one planner (2D Adaptive
 //! plan A8, A9: F18, F33, F34): the smallest radius a cutting walk may
 //! turn at, the lift of a floor link and the feed of the links that cut
-//! nothing. Each unset is the path every earlier file cut, byte
-//! for byte. Provenance: our own design; a lifted, faster return is the
+//! nothing; and the way of a link that has stock in its way. Provenance: our own design; a lifted, faster return is the
 //! non-cutting loop of trochoidal milling (Otkur & Lazoglu 2007, Int. J.
 //! Mach. Tools Manuf. 47).
 
@@ -25,6 +24,19 @@ pub const LIFT_RUNGS: f64 = 5.0;
 /// posted words (0.001 mm) no longer draw an arc.
 pub const MIN_CUTTING_RADIUS: f64 = 0.02;
 
+/// What a link does where stock or the part stands in the straight way low
+/// over the floor.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WhenBlocked {
+    /// Up to the clearance height, straight across, and down onto the lead.
+    /// No way round is searched for.
+    #[default]
+    Lift,
+    /// Round the stock low over the cleared floor where a way is found, else
+    /// over the retract plane.
+    Around,
+}
+
 /// 2D Adaptive's settings over every strategy; see the module.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AdaptiveTune {
@@ -38,11 +50,16 @@ pub struct AdaptiveTune {
     /// The feed of the links between walks (mm/min): their rise, their
     /// route and their plain landing ramp. `None` is the cut feed.
     pub link_feed: Option<f64>,
+    /// The way of a link that has stock or the part in its straight way.
+    pub blocked: WhenBlocked,
+    /// The longest link low over the floor (mm, in XY); 0 is no limit. Not a
+    /// setting of its own: generation copies `Links::max_stay_down` here.
+    pub stay_down: f64,
 }
 
 impl AdaptiveTune {
-    /// Nothing set: every earlier file.
-    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None };
+    /// Nothing set.
+    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None, blocked: WhenBlocked::Lift, stay_down: 0.0 };
 
     /// The lift of a floor link (mm).
     #[must_use]
@@ -143,7 +160,7 @@ mod tests {
             says(AdaptiveTune { microlift: Some(v), ..AdaptiveTune::NONE }, "microlift height");
             says(AdaptiveTune { link_feed: Some(v), ..AdaptiveTune::NONE }, "link feed");
         }
-        let t = AdaptiveTune { min_radius: Some(2.0), microlift: Some(1.0), link_feed: Some(3000.0) };
+        let t = AdaptiveTune { min_radius: Some(2.0), microlift: Some(1.0), link_feed: Some(3000.0), ..AdaptiveTune::NONE };
         assert_eq!(t.refusal(), None);
         assert_eq!(t.lift_refusal(5.0), None, "five rungs just fit");
         assert!(t.lift_refusal(4.9).is_some_and(|w| w.contains("at most 0.980 mm")));

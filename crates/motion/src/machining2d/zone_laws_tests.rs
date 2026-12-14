@@ -4,6 +4,8 @@
 
 use super::adaptive::{air_zones_fixtures::{Fixture, sheet_fixtures}, air_zones_tests::{poly, rect}};
 use super::adaptive_troch::AdaptiveTrochParams;
+use crate::adaptive_tune::WhenBlocked;
+
 use super::{CornerRelief, PassStart, PocketParams, PocketStrategy, StartSide, adaptive_op_spiral, adaptive_op_trochoidal, zone_verify_region};
 use crate::cl::{MoveKind, MoveRole, Toolpath};
 use crate::entry::Entry3D;
@@ -32,7 +34,7 @@ fn params(load: f64) -> PocketParams {
         helix_radius: 2.0,
         optimal_load: load,
         blend_turns: false,
-        links: crate::links::Links::PLANAR,
+        links: crate::links::Links { tune: crate::links::AdaptiveTune { blocked: if std::env::var("AROUND").is_ok() { WhenBlocked::Around } else { WhenBlocked::Lift }, ..crate::links::AdaptiveTune::NONE }, ..crate::links::Links::PLANAR },
     }
 }
 
@@ -210,4 +212,117 @@ fn trace_films() {
             });
         }
     });
+}
+
+/// The zone plan of `f` from the air, posted as Outside posts it, whatever
+/// the plans before it in the operation's order would take.
+fn zoned(f: &Fixture) -> Result<(Toolpath, Region), String> {
+    zoned_as(f, &params(f.load))
+}
+
+/// [`zoned`] with the parameters `p`.
+fn zoned_as(f: &Fixture, p: &PocketParams) -> Result<(Toolpath, Region), String> {
+    let side = StartSide { start: PassStart::Outside, stock: Some(f.stock.clone()), around_part: false };
+    let (planned, open) = super::pocket_air_seat::air_seeded(&f.area, p, &side, super::pocket_air_seat::AIR_SEEDED).map_err(|e| e.to_string())?.ok_or("no air side")??;
+    let seam = crate::machining3d::LevelSeam::default();
+    let path = super::pocket_over::pocket_over_planned(&f.area, &open, p, Vec::new(), false, &[], &[], &side, &seam, Some((planned, open.clone()))).map_err(|e| e.to_string())?;
+    let region = zone_verify_region(f.area.clone(), Some(&f.stock), true, R, 0.0).map_err(|e| e.to_string())?;
+    Ok((path, region))
+}
+
+/// The links of a posted path by kind (straight low, over the top, routed
+/// low) with their lengths in space, and the path's time at the estimate's 6 m/min rapid.
+fn links_of(path: &Toolpath) -> ([(usize, f64); 3], f64) {
+    let len = |m: &crate::cl::Move| m.chords(1e-3).iter().map(|(a, b)| (b.x - a.x).hypot(b.y - a.y)).sum::<f64>().hypot(m.to.z - m.from.z);
+    let secs = path.moves.iter().map(|m| 60.0 * len(m) / if m.kind == MoveKind::Rapid { 6000.0 } else { m.feed.unwrap_or(6000.0) }).sum();
+    let cut: Vec<bool> = { let mut c = vec![false; path.moves.len()]; for s in path.roles.iter().filter(|s| matches!(s.role, crate::cl::MoveRole::Cut)) { for x in c.iter_mut().take(s.last + 1).skip(s.first) { *x = true; } } c };
+    let mut out = [(0usize, 0.0f64); 3];
+    let mut i = 0;
+    while i < cut.len() {
+        if cut[i] { i += 1; continue; }
+        let a = i;
+        while i < cut.len() && !cut[i] { i += 1; }
+        let run = &path.moves[a..i];
+        if a == 0 || i == cut.len() || (run[0].from.z - run[run.len() - 1].to.z).abs() > 1e-6 { continue; }
+        let top = run.iter().map(|m| m.to.z).fold(f64::NEG_INFINITY, f64::max);
+        let level = run.iter().filter(|m| (m.from.z - top).abs() < 1e-6 && (m.to.z - top).abs() < 1e-6).count();
+        let k = if run.iter().any(|m| m.kind == MoveKind::Rapid) { 1 } else if level > 1 { 2 } else { 0 };
+        out[k].0 += 1;
+        out[k].1 += run.iter().map(len).sum::<f64>();
+    }
+    (out, secs)
+}
+
+/// Stock in the way of a link: by default it lifts to the clearance height,
+/// not the retract plane under it, and no way round is searched for; asked to
+/// go around, it is routed low, and what finds no way crosses at the retract
+/// plane. Both are clean.
+#[test]
+fn a_blocked_link_lifts_to_the_clearance_height_or_goes_around() {
+    let Some(f) = sheet_fixtures().into_iter().find(|f| f.id == "N") else { panic!("no N") };
+    let retract = TOP + 2.0;
+    let made = |blocked: WhenBlocked| {
+        let mut p = PocketParams { retract_z: Some(retract), ..params(f.load) };
+        p.links.tune = crate::links::AdaptiveTune { blocked, ..crate::links::AdaptiveTune::NONE };
+        let (path, region) = zoned_as(&f, &p).unwrap_or_else(|e| panic!("{blocked:?}: {e}"));
+        let bad: Vec<_> = judged(&path, &region, &f.stock).into_iter().filter(Warning::blocks_post).collect();
+        assert!(bad.is_empty(), "{blocked:?}: {bad:?}");
+        path
+    };
+    // The rapids across inside the level ladder, by their height.
+    let across = |path: &Toolpath, z: f64| path.moves.iter().filter(|m| m.kind == MoveKind::Rapid && m.from.z == m.to.z && (m.from.z - z).abs() < 1e-6 && (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 1e-6).count();
+    let over = made(WhenBlocked::Lift);
+    let (kinds, _) = links_of(&over);
+    assert!(kinds[1].0 > 0 && kinds[2].0 == 0, "{kinds:?}");
+    assert_eq!(across(&over, retract), 0, "a blocked link crosses at the clearance height");
+    let around = made(WhenBlocked::Around);
+    let (kinds, _) = links_of(&around);
+    assert!(kinds[2].0 > 0, "{kinds:?}");
+}
+
+/// The operation's stay-down distance bounds each link low over the floor; a
+/// longer one lifts over.
+#[test]
+fn no_low_link_is_longer_than_the_stay_down_distance() {
+    let Some(f) = sheet_fixtures().into_iter().find(|f| f.id == "A") else { panic!("no A") };
+    let made = |stay_down: f64| {
+        let mut p = params(f.load);
+        p.links.tune = crate::links::AdaptiveTune { stay_down, ..crate::links::AdaptiveTune::NONE };
+        let (path, _) = zoned_as(&f, &p).unwrap_or_else(|e| panic!("{stay_down}: {e}"));
+        links_of(&path).0
+    };
+    let (free, short) = (made(0.0), made(8.0));
+    assert!(free[0].0 > 0 && free[0].1 / free[0].0 as f64 > 8.0, "A has long low links: {free:?}");
+    assert!(short[0].0 < free[0].0 && short[1].0 > free[1].0, "{free:?} then {short:?}");
+    // The lift and the landing add under a millimetre to the length in XY.
+    assert!(short[0].1 <= 9.0 * short[0].0 as f64, "{short:?}");
+}
+
+/// Per fixture: plan time, links by kind, time, what is left, the verdicts.
+#[test]
+#[ignore = "readings"]
+fn link_table() {
+    let only = std::env::var("ONLY").unwrap_or_default();
+    for f in acc().into_iter().chain(parts()).chain(sheet_fixtures()).filter(|f| only.split(',').any(|o| o == f.id)) {
+        let t0 = std::time::Instant::now();
+        let (kind, made) = match zoned(&f) {
+            Ok(x) => ("zones", Ok(x)),
+            Err(why) => { println!("LINKS {}: no zone plan: {why}", f.id); ("operation", posted(&f, PassStart::Auto).map(|(p, r, _)| (p, r))) }
+        };
+        let t = t0.elapsed().as_secs_f64();
+        match made {
+            Err(e) => println!("LINKS {}: REFUSED {e}", f.id),
+            Ok((path, region)) => {
+                let w = judged(&path, &region, &f.stock);
+                let v1 = w.iter().filter(|w| matches!(w, Warning::FeedLinkInStock { .. })).count();
+                let (k, secs) = links_of(&path);
+                let mut z: Vec<i64> = path.moves.iter().filter(|m| m.kind == MoveKind::Feed && m.from.z == m.to.z).map(|m| (m.to.z * 1e4).round() as i64).collect();
+                z.sort_unstable();
+                z.dedup();
+                println!("LINKS {}|{kind}|plan {t:.1}|low {} {:.0}|over {} {:.0}|routed {} {:.0}|secs {secs:.0}|V1 {v1}|blocks {}|moves {}|planes {}", f.id, k[0].0, k[0].1, k[1].0, k[1].1, k[2].0, k[2].1, w.iter().filter(|w| w.blocks_post()).count(), path.moves.len(), z.len());
+                for x in w.iter().filter(|w| w.blocks_post()).take(3) { println!("   BLOCK {x:?}"); }
+                for n in &path.notes { println!("   note {}: {n}", f.id); }
+            }
+        }
+    }
 }

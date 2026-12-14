@@ -33,6 +33,7 @@
 //! `lift_coarse`, so the two readings differ by stock, never by the
 //! chords). Ours; the schedule, the pads and the lift are our choices.
 
+use crate::adaptive_tune::{AdaptiveTune, WhenBlocked};
 use crate::geo2d::{Point2, Region};
 
 use super::front::{densify, dist, len};
@@ -85,8 +86,9 @@ pub(super) struct LiftSpec {
     /// The entry's helix (center, radius; 0 for a plunge): every level's
     /// descent sweeps its circle, so no return may cross it.
     pub orbit: (Point2, f64),
-    /// The least lift of a return over the floor (mm).
-    pub lift: f64,
+    /// The least lift of a return over the floor (mm), the longest low one,
+    /// and its way where stock stands in it.
+    pub tune: AdaptiveTune,
 }
 
 /// The lifted plan: the pieces in cutting order, how each is reached - a
@@ -197,7 +199,7 @@ fn schedule(out: &mut Lifted, mut pieces: Vec<Piece>, center: &Region, s: &LiftS
                 let mut ready: Vec<usize> = (0..pieces.len()).filter(|&j| !done[j] && deps[j].iter().all(|&i| done[i])).collect();
                 ready.sort_by(|&a, &b| dist(at, pieces[a].pts[0]).total_cmp(&dist(at, pieces[b].pts[0])).then(a.cmp(&b)));
                 let Some(&first) = ready.first() else { break };
-                let law = LinkLaw { ras: &out.ras, center, links: &out.links, swept: &out.swept, stock: Some(&out.stock), r: s.r, rim: s.rim, step: s.step, bite: s.bite, orbit: s.orbit, lift: s.lift };
+                let law = LinkLaw { ras: &out.ras, center, links: &out.links, swept: &out.swept, stock: Some(&out.stock), r: s.r, rim: s.rim, step: s.step, bite: s.bite, orbit: s.orbit, lift: s.tune.lift(), reach: s.tune.stay_down };
                 let mut pick = ready.iter().take(TRIES).find_map(|&j| law.find(at, &tail, &pieces[j], None).map(|r| (j, r)));
                 // Else the walk's own order: its next piece (always ready),
                 // ridden on to through the spiral's own air where it runs
@@ -206,7 +208,8 @@ fn schedule(out: &mut Lifted, mut pieces: Vec<Piece>, center: &Region, s: &LiftS
                 let low = ready.iter().copied().min().unwrap_or(first);
                 let rode = if pick.is_none() { ride(at, &tail, &pieces[low]).map(|r| (low, r)) } else { None };
                 if pick.is_none() && rode.is_none() {
-                    pick = law.high(&pieces[low]).map(|r| (low, r));
+                    let over = || if s.tune.blocked == WhenBlocked::Lift { law.over(&pieces[low], &out.stock) } else { None };
+                    pick = law.high(&pieces[low]).or_else(over).map(|r| (low, r));
                     if pick.is_some() {
                         out.highs += 1;
                     }
@@ -221,7 +224,7 @@ fn schedule(out: &mut Lifted, mut pieces: Vec<Piece>, center: &Region, s: &LiftS
                         out.highs += 1;
                     }
                 }
-                if pick.is_none() && rode.is_none() {
+                if s.tune.blocked == WhenBlocked::Around && pick.is_none() && rode.is_none() {
                     let onto = |map: &[f64]| law.find(at, &tail, &pieces[low], Some(map)).map(|r| (low, r));
                     pick = onto(&proved_map(out.ras.clone(), &out.swept, &out.solid)).or_else(|| onto(&free_map(&out.ras)));
                 }
@@ -298,7 +301,7 @@ impl Planner<'_> {
             return Ok(None);
         }
         let laps = (self.laps_from.saturating_sub(1), self.fin_from.saturating_sub(1));
-        let s = LiftSpec { r: self.s.r, rim: self.rim, step: self.step, bite: self.bite, bound: self.bound, laps, orbit: (self.s.seed, self.s.helix_r), lift: self.s.tune.lift() };
+        let s = LiftSpec { r: self.s.r, rim: self.rim, step: self.step, bite: self.bite, bound: self.bound, laps, orbit: (self.s.seed, self.s.helix_r), tune: self.s.tune };
         let Some(l) = lift(&self.walk, (ras0, stock), self.center, &s)? else { return Ok(None) };
         if l.hops > HOP_CAP {
             // Over the hop budget: posted as lifted so the pocket's budget

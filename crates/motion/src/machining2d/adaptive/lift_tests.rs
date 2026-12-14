@@ -38,7 +38,7 @@ static NO_SWEEP: std::sync::LazyLock<super::lift_swept::Swept> = std::sync::Lazy
 
 fn law<'a>(ras: &'a Raster, center: &'a Region, links: &'a [Vec<super::lift_link::Leg>], orbit: (Point2, f64)) -> LinkLaw<'a> {
     let rim = crate::quality::rim_for(10.0, 0.1);
-    LinkLaw { ras, center, links, swept: &NO_SWEEP, stock: None, r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), orbit, lift: super::lift::MICROLIFT }
+    LinkLaw { ras, center, links, swept: &NO_SWEEP, stock: None, r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), orbit, lift: super::lift::MICROLIFT, reach: 0.0 }
 }
 
 fn ret(lift: f64, down: Point2) -> Return {
@@ -140,7 +140,7 @@ fn quarter_bite() -> (Raster, Vec<Point2>, LiftSpec) {
         (a0..=a1).map(|k| (k as f64).to_radians()).map(|a| Point2::new(30.0 + rad * a.cos(), 20.0 + rad * a.sin())).collect()
     };
     ras.walk(&ring(11.0, 0, 360), 5.0, rim, 0.5);
-    let spec = LiftSpec { r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), bound: 90.0, laps: (0, 0), orbit: (Point2::new(0.0, 0.0), 0.0), lift: super::lift::MICROLIFT };
+    let spec = LiftSpec { r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), bound: 90.0, laps: (0, 0), orbit: (Point2::new(0.0, 0.0), 0.0), tune: crate::adaptive_tune::AdaptiveTune::NONE };
     (ras, ring(12.0, 200, 290), spec)
 }
 
