@@ -57,11 +57,6 @@ impl Barrier {
         }
         keys(a, b).any(|k| self.cells.get(&k).is_some_and(|v| v.iter().any(|&i| self.segs.get(i).is_some_and(|&(c, d)| crosses(a, b, c, d)))))
     }
-
-    /// Does any chord of `pts` cross a kept chord (its own chords not read)?
-    pub fn crosses_walk(&self, pts: &[Point2]) -> bool {
-        pts.windows(2).any(|s| self.crosses(s[0], s[1]))
-    }
 }
 
 /// The index of the first chord of `pts` that crosses a chord of `bars` or

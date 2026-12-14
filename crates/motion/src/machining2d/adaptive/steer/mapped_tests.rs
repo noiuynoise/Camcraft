@@ -179,7 +179,11 @@ pub(super) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<M
                     return Err(format!("the link onto walk {wi} runs ({:.3},{:.3})->({:.3},{:.3}), not from the last walk's end to the start", la.x, la.y, lb.x, lb.y));
                 }
                 let kind = if rule == Rule::OverLow && l.kind == LinkKind::Over { LinkKind::Floor } else { l.kind };
-                (vec![a, b], false, kind)
+                // Every leg at the floor is posted (a pass's head rides the
+                // link: steer-crossings), the over's own legs as the straight.
+                let floor: Vec<Point2> = l.legs.iter().filter(|g| g.za == 0.0 && g.zb == 0.0 && dist(g.a, g.b) > 1e-12).map(|g| g.b).collect();
+                let poly = if kind == LinkKind::Floor { std::iter::once(a).chain(floor).collect() } else { vec![a, b] };
+                (poly, false, kind)
             }
         };
         if poly.first().is_some_and(|&f| dist(f, a) > 1e-6) || poly.last().is_some_and(|&t| dist(t, b) > 1e-6) {
@@ -211,6 +215,25 @@ pub(super) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<M
                     return Err(format!("walk {i} has no heading"));
                 }
                 let d0 = Point2::new(b.x - 3.0 * lift * (c.x - b.x) / len, b.y - 3.0 * lift * (c.y - b.y) / len);
+                // An over link that carries a pass's head comes down at the
+                // start and rides the head to the cut (all lifted).
+                let tail: Vec<Point2> = match &items[i].back {
+                    None => into[items[i].origin.0].map_or(Vec::new(), |l| {
+                        let skip = if l.kind == LinkKind::Over { 3 } else { 1 };
+                        let legs: Vec<&super::link::Leg> = l.legs.iter().skip(skip).filter(|g| g.za == 0.0 && g.zb == 0.0).collect();
+                        legs.first().map_or(Vec::new(), |f| std::iter::once(f.a).chain(legs.iter().map(|g| g.b)).collect())
+                    }),
+                    Some(_) => Vec::new(),
+                };
+                if tail.len() >= 2 {
+                    ramps.extend(segs(&tail));
+                    let via = match (kind, by_tail) {
+                        (LinkKind::Over, _) => Via::Over,
+                        (_, true) => Via::TailHigh,
+                        _ => Via::FloorHigh,
+                    };
+                    (Return { lift, high: true, up: vec![], via: vec![], down: tail }, via)
+                } else {
                 ramps.push((d0, b));
                 let via = match (kind, by_tail, back) {
                     (_, _, true) => Via::BackHigh,
@@ -219,6 +242,7 @@ pub(super) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<M
                     _ => Via::FloorHigh,
                 };
                 (Return { lift, high: true, up: vec![], via: vec![], down: vec![d0, b] }, via)
+                }
             }
         };
         joins.push(Some(ret));

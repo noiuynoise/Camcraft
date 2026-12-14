@@ -36,6 +36,10 @@ const SHORT_ROW: usize = 3;
 /// A minimum cutting radius that closes at least this share (%) of the
 /// stock in the area to the tool is named first in the notes.
 const CLOSED_NOTE: f64 = 1.0;
+/// Where a loop's cut meets the cut before it on their shared edge run,
+/// this many chords (and mm) at most join the lifted way back before it.
+const MOVE_CHORDS: usize = 2;
+const MOVE_LEN: f64 = 0.4;
 /// No loops are tried again within this many radii of where they failed.
 const LOOP_BAN_PER_R: f64 = 1.0;
 
@@ -143,6 +147,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
     // The kept walks: no later step crosses one (the verifier's law (a)).
     let mut barrier = Barrier::default();
     let mut loops_crossed = 0usize;
+    let mut moved_chords = 0usize;
     let mut heads = 0usize;
     loop {
         // Plain passes cannot clear here: loops down the lane, where one is.
@@ -171,49 +176,56 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
                     // before it joins the lifted way back before it (the
                     // first loop's, the link onto the walk, landing clear).
                     let lp = trimmed_heads(lp, &l, |p| st.grid.clear(p, p, r - st.grid.h));
-                    let l = match st.walk(&lp.pts, law.limit) {
-                        Some(l) if l.len() + 1 == lp.pts.len() => l,
-                        _ => return Err("the loops read over the limit when walked again".to_string()),
-                    };
-                    // The cuts (not the lifted ways back) cross no kept walk
-                    // and no cut of the walk's own.
-                    let cuts = cut_spans(&lp.pts, &lp.spans);
-                    if std::env::var_os("LOOP_TRACE").is_some() {
-                        let mut own = Barrier::default();
-                        let mut start = 0usize;
-                        let mut lines = Vec::new();
-                        for (k, c) in cuts.iter().enumerate() {
-                            let n = c.len() - 1;
-                            let last = (0..n).rev().find(|&i| barrier.crosses(c[i], c[i + 1]) || own.crosses(c[i], c[i + 1]));
-                            let lc = &l[start..start + n];
-                            let bite = lc.iter().position(|&x| x >= 0.5 * law.target);
-                            let most = last.map(|i| lc[..=i].iter().copied().fold(0.0, f64::max));
-                            if last.is_some() {
-                                lines.push(format!("cut {k}/{} n {n}: last cross {last:?} bite {bite:?} most-to-cross {most:.4?} kept {}", cuts.len(), last.is_some_and(|i| barrier.crosses(c[i], c[i + 1]))));
-                            }
-                            own.add(c);
-                            start = lp.spans.get(k).map_or(start, |s| s.1);
-                        }
-                        eprintln!("LOOPS {} cuts, {} with crossings", cuts.len(), lines.len());
-                        for x in lines.iter().take(400) {
-                            eprintln!("  {x}");
-                        }
-                    }
+                    // Each loop starts on the edge run of the loop before and
+                    // meets its cut there, before it bites: those chords (at
+                    // most [`MOVE_CHORDS`], [`MOVE_LEN`] mm) join the lifted
+                    // way back before it. Else, or where a cut still crosses
+                    // a kept walk or another cut, the loops are refused here.
+                    let mut lp = lp;
                     let mut own = Barrier::default();
-                    for c in &cuts {
+                    let mut start = 0usize;
+                    for k in 0..lp.spans.len() {
+                        let cut_end = lp.spans[k].0;
+                        let Some(c) = lp.pts.get(start..=cut_end).filter(|c| c.len() >= 2) else {
+                            return Err("a loop's cut has no chord".to_string());
+                        };
+                        let last = (0..c.len() - 1).rev().find(|&i| barrier.crosses(c[i], c[i + 1]) || own.crosses(c[i], c[i + 1]));
+                        if let Some(i) = last {
+                            let moved: f64 = c[..=i + 1].windows(2).map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y)).sum();
+                            if k == 0 || i + 1 > MOVE_CHORDS || moved > MOVE_LEN + 1e-9 || start + i + 2 > cut_end {
+                                loops_crossed += 1;
+                                return Err("the loops' cuts cross a kept walk or each other".to_string());
+                            }
+                            start += i + 1;
+                            if let Some(prev) = lp.spans.get_mut(k - 1) {
+                                prev.1 = start;
+                            }
+                            moved_chords += i + 1;
+                        }
+                        let c = &lp.pts[start..=cut_end];
                         if first_crossing(&[&barrier, &own], c).is_some() {
                             loops_crossed += 1;
                             return Err("the loops' cuts cross a kept walk or each other".to_string());
                         }
                         own.add(c);
+                        start = lp.spans[k].1;
                     }
+                    // Walked again, the cuts only: a way back is lifted and
+                    // cuts nothing, so the stock under it stands in the grid.
                     let first = lp.pts.first().copied().ok_or_else(|| "no points".to_string())?;
                     st.grid.undo(mark);
                     let into = link::link(st.grid, &hard, r, tool, first);
-                    match st.walk(&lp.pts, law.limit) {
-                        Some(_) => Ok((lp, l, into)),
-                        None => Err("the loops read over the limit when walked again".to_string()),
+                    let mut l = vec![0.0; lp.pts.len().saturating_sub(1)];
+                    let mut start = 0usize;
+                    for &(cut_end, back_end) in &lp.spans {
+                        let read = lp.pts.get(start..=cut_end).and_then(|c| st.walk(c, law.limit));
+                        match (read, l.get_mut(start..cut_end)) {
+                            (Some(x), Some(dst)) if x.len() == dst.len() => dst.copy_from_slice(&x),
+                            _ => return Err("the loops read over the limit when walked again".to_string()),
+                        }
+                        start = back_end;
                     }
+                    Ok((lp, l, into))
                 });
                 match walked {
                     Ok((lp, l, into)) => {
@@ -324,18 +336,45 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         // A start stands behind the last track: on its way in the pass
         // crosses it, and may graze a sliver left along it. Once it cuts
         // ([`path`]'s ON_RUN), the steering keeps it off the kept walks and
-        // itself, so each crossing chord lies in that head. The pass begins
-        // after the last of them: the head is dropped (a graze in it stays
-        // for a later pass; the walk re-reads the load on what stands), and
-        // the link goes to where the pass then begins. After an entry by a
-        // helix or plunge the pass must begin at the entry: it ends before
-        // its first crossing instead.
+        // itself, so each crossing chord lies in that head. The cut begins
+        // after the last of them; the head, start to there, is carried by
+        // the link as more legs at the floor (posted lifted, like a loop's
+        // way back), so the link still lands at the start, clear of the
+        // stock. A head that meets stock (as a floor link reads it) leaves
+        // the start barren. After an entry by a helix or plunge the pass must begin at
+        // the entry: it ends before its first crossing instead.
         let parts = split(&barrier, &raw.pts);
         let split_any = parts.len() > 1;
         let parts: Vec<(usize, Vec<Point2>)> = if entered { parts.into_iter().take(1).collect() } else { parts.into_iter().last().into_iter().collect() };
-        // A link lands where the pass begins: only where the cutter there
-        // meets no standing stock, as at a start (else that start is barren).
-        let parts: Vec<(usize, Vec<Point2>)> = parts.into_iter().filter(|(i, p)| p.len() >= 2 && (*i == 0 || st.grid.clear(p[0], p[0], r - st.grid.h))).collect();
+        let mut head: Vec<Point2> = Vec::new();
+        let parts: Vec<(usize, Vec<Point2>)> = parts
+            .into_iter()
+            .filter(|(i, p)| {
+                if p.len() < 2 {
+                    return false;
+                }
+                if *i == 0 {
+                    return true;
+                }
+                let Some(h) = raw.pts.get(..=*i) else { return false };
+                // As a floor link is read (`link::link`): its capsule, the
+                // feed-link film inside the radius, meets no standing stock.
+                // And the link, tool to start to there, crosses nothing of
+                // its own.
+                let air = h.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.h.min(link::SIDE_FILM)))
+                    && first_crossing(&[], &std::iter::once(tool).chain(h.iter().copied()).collect::<Vec<_>>()).is_none();
+                if air {
+                    head = h.to_vec();
+                }
+                air
+            })
+            .collect();
+        let into = into.map(|mut l| {
+            for w in head.windows(2) {
+                l.legs.push(link::Leg { a: w[0], za: 0.0, b: w[1], zb: 0.0 });
+            }
+            l
+        });
         // Each piece: the most smoothing rounds that cross nothing (smoothing
         // moves points by microns, the scale two tracks along one edge are
         // apart), walked under the limit; else its raw path up to its first
@@ -344,7 +383,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         let mut got: Vec<(Vec<Point2>, Vec<f64>, Option<Link>)> = Vec::new();
         let mut from = tool;
         for (i, piece) in &parts {
-            let into = if *i == 0 { into.clone() } else { (!walks.is_empty() || !got.is_empty()).then(|| link::link(st.grid, &hard, r, from, piece[0])) };
+            let into = if *i == 0 || !head.is_empty() { into.clone() } else { (!walks.is_empty() || !got.is_empty()).then(|| link::link(st.grid, &hard, r, from, piece[0])) };
             let at = st.grid.mark();
             let pts = (0..=3).rev().map(|k| smoothed_holding(piece, law.turn, k)).find(|p| first_crossing(&[&barrier, &done], p).is_none());
             let walked = pts.and_then(|p| st.walk(&p, law.limit).map(|l| (p, l)));
@@ -467,7 +506,10 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         notes.push(format!("{over_limit} passes read over the limit (a fault of the driver)"));
     }
     if heads > 0 {
-        notes.push(format!("{heads} passes crossed a kept walk or themselves on their way in: begun after the last crossing, the head dropped"));
+        notes.push(format!("{heads} passes crossed a kept walk or themselves on their way in: cut from after the last crossing, the head carried by the link"));
+    }
+    if moved_chords > 0 {
+        notes.push(format!("{moved_chords} chords where a loop's cut began on the edge run of the loop before joined its lifted way back"));
     }
     if loops_crossed > 0 {
         notes.push(format!("loops were refused {loops_crossed} times as they crossed a kept walk"));
