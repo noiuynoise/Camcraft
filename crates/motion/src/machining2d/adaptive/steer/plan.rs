@@ -15,7 +15,7 @@ use super::grid::{Grid, cell_for};
 use super::link::{self, Entry, Feature, Link, LinkKind, Want};
 use super::loops;
 use super::overlap::Cutter;
-use super::path::{End, INSET, Law, Steer, smoothed_holding};
+use super::path::{End, INSET, Law, RADIUS_TOL, Steer, min_radius, smoothed_holding};
 
 /// The steering turn (mm) where no minimum cutting radius is asked: the
 /// sharpest gate 2 ran at.
@@ -346,6 +346,27 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         let parts = split(&barrier, &raw.pts);
         let split_any = parts.len() > 1;
         let parts: Vec<(usize, Vec<Point2>)> = if entered { parts.into_iter().take(1).collect() } else { parts.into_iter().last().into_iter().collect() };
+        // The cut begins where its last crossing chord meets the track it
+        // crosses (X, a hair past it): the head lands on that track's
+        // centre, in the cleared floor, and the cut from there touches it
+        // at X only.
+        let parts: Vec<(usize, Vec<Point2>)> = parts
+            .into_iter()
+            .map(|(i, mut p)| {
+                if i > 0 && !entered {
+                    if let Some(x) = cross_point(&barrier, &raw.pts, i) {
+                        p.insert(0, x);
+                        // X a hair before a point reads as a turn tighter
+                        // than the radius there: the cut goes on from X to
+                        // the next point that holds it.
+                        while p.len() >= 3 && p.get(..3).is_some_and(|q| min_radius(q) < law.turn - RADIUS_TOL) {
+                            p.remove(1);
+                        }
+                    }
+                }
+                (i, p)
+            })
+            .collect();
         let mut head: Vec<Point2> = Vec::new();
         let parts: Vec<(usize, Vec<Point2>)> = parts
             .into_iter()
@@ -356,7 +377,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
                 if *i == 0 {
                     return true;
                 }
-                let Some(h) = raw.pts.get(..=*i) else { return false };
+                let Some(h) = raw.pts.get(..*i).map(|h| h.iter().copied().chain(p.first().copied()).collect::<Vec<_>>()) else { return false };
                 // As a floor link is read (`link::link`): its capsule, the
                 // feed-link film inside the radius, meets no standing stock.
                 // And the link, tool to start to there, crosses nothing of
@@ -364,7 +385,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
                 let air = h.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.h.min(link::SIDE_FILM)))
                     && first_crossing(&[], &std::iter::once(tool).chain(h.iter().copied()).collect::<Vec<_>>()).is_none();
                 if air {
-                    head = h.to_vec();
+                    head = h;
                 }
                 air
             })
@@ -563,6 +584,19 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
 
 /// `pts` split at each chord that crosses a kept walk or an earlier chord
 /// of `pts` (the chord dropped), as (index of the first point, points).
+/// The point a hair past where raw chord `i - 1` last crosses the barrier
+/// or an earlier (not neighbouring) chord of `pts`, or `None` when it is
+/// within a touch of point `i`.
+fn cross_point(barrier: &Barrier, pts: &[Point2], i: usize) -> Option<Point2> {
+    const PAST: f64 = 1e-7;
+    let (&a, &b) = (pts.get(i.checked_sub(1)?)?, pts.get(i)?);
+    let own = pts.get(..i.saturating_sub(1))?.windows(2).filter_map(|w| super::barrier::hit(a, b, w[0], w[1]));
+    let t = barrier.last_hit(a, b).into_iter().chain(own).fold(None, |m: Option<f64>, t| Some(m.map_or(t, |m| m.max(t))))?;
+    let len = (b.x - a.x).hypot(b.y - a.y);
+    let t = t + PAST / len.max(f64::MIN_POSITIVE);
+    (len * (1.0 - t) > 10.0 * PAST && t.is_finite()).then(|| Point2::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)))
+}
+
 fn split(barrier: &Barrier, pts: &[Point2]) -> Vec<(usize, Vec<Point2>)> {
     let mut out = Vec::new();
     let mut kept = Barrier::default();

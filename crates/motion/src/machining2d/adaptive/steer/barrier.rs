@@ -57,6 +57,31 @@ impl Barrier {
         }
         keys(a, b).any(|k| self.cells.get(&k).is_some_and(|v| v.iter().any(|&i| self.segs.get(i).is_some_and(|&(c, d)| crosses(a, b, c, d)))))
     }
+
+    /// The largest parameter `t` along `ab` at which it crosses a kept
+    /// chord, or `None`.
+    pub fn last_hit(&self, a: Point2, b: Point2) -> Option<f64> {
+        if !(finite(a) && finite(b)) {
+            return None;
+        }
+        keys(a, b)
+            .filter_map(|k| self.cells.get(&k))
+            .flatten()
+            .filter_map(|&i| self.segs.get(i))
+            .filter_map(|&(c, d)| hit(a, b, c, d))
+            .fold(None, |m: Option<f64>, t| Some(m.map_or(t, |m| m.max(t))))
+    }
+}
+
+/// Where `ab` properly crosses `cd`, as the parameter along `ab`.
+pub(super) fn hit(a: Point2, b: Point2, c: Point2, d: Point2) -> Option<f64> {
+    if !crosses(a, b, c, d) {
+        return None;
+    }
+    let (ux, uy, vx, vy) = (b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y);
+    let den = ux * vy - uy * vx;
+    let t = ((c.x - a.x) * vy - (c.y - a.y) * vx) / den;
+    (den != 0.0 && t.is_finite()).then_some(t.clamp(0.0, 1.0))
 }
 
 /// The index of the first chord of `pts` that crosses a chord of `bars` or
