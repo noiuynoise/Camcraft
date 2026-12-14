@@ -161,7 +161,7 @@ mod tests {
             Warning::AirDescentHitsStock { .. } => 33,
             Warning::SetupStockAssumed { .. } => 35,
             Warning::CornerLeft { .. } => 34,
-            Warning::StockDeclared { .. } => 35,
+            Warning::StockDeclared { .. } => 36,
         }
     }
 
