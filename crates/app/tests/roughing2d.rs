@@ -157,6 +157,7 @@ fn adaptive(eng: f64) -> OpParams {
         corner_relief: Default::default(),
         pass_start: Default::default(),
         picks: Default::default(),
+        loops: Default::default(),
     }
 }
 

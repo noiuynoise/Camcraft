@@ -123,6 +123,8 @@ pub(super) fn settle(entities: &mut [EntityDto], from: u32) -> Vec<String> {
             tilt,
             pass_start: PassStartDto::Auto,
             picks,
+            loop_sides: Vec::new(),
+            stock_contour: Vec::new(),
         };
         // Adaptive2D uses its own kind tag in the generation stamp digest.
         op.stamp = None;

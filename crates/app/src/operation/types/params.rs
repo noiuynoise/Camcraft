@@ -302,6 +302,10 @@ pub enum OpParams {
         /// byte for byte; the Trochoidal method refuses the other two.
         pass_start: crate::machining2d::PassStart,
         picks: crate::path_picks::PathPicks,
+        /// The machined side of each picked loop, and the stock contour
+        /// that a loop set to Outside clears out to. The default is every
+        /// earlier file: each loop Inside.
+        loops: super::loop_side::AdaptiveLoops,
     },
     /// 2D Offset pocket roughing, style A (M2.4 A): concentric rings
     /// from the boundary inward at the roughing stepover - the pocket's

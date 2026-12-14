@@ -242,6 +242,8 @@ pub use sketch_memo::{
 mod contour_sketch;
 mod contour_sketch_open;
 mod contour_chain_rows;
+mod loop_rows;
+pub(crate) use loop_rows::reconcile as reconcile_loop_rows;
 pub(crate) use contour_chain_rows::{reconcile_chain_rows, side_edit_sane, side_pick_sane};
 mod chamfer_edge_z;
 mod chamfer_sketch;

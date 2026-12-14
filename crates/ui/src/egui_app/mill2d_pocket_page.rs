@@ -133,6 +133,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             corner_relief,
             tilt,
             pass_start, picks: _,
+            loops: _, // the Geometry page has them, with the picks
         } => roughing2d_pane(
             ui,
             world,
