@@ -133,6 +133,10 @@ pub(super) fn close(label: &str, chain: &[Point2], side: StockSide, stock: &Regi
             r
         }
     };
+    let ring = drop_collinear(ring);
+    if crosses(&ring) {
+        return Err(refuse(label, "crosses itself once its ends are run on to the stock outline, so its side is ambiguous"));
+    }
     let region = Loop::new(ring)
         .and_then(|l| Region::new(vec![l]))
         .map_err(|e| refuse(label, &format!("crosses itself once its ends are run on to the stock outline, so its side is ambiguous ({e})")))?;
@@ -140,6 +144,47 @@ pub(super) fn close(label: &str, chain: &[Point2], side: StockSide, stock: &Regi
         return Err(refuse(label, "encloses no area on that side"));
     }
     Ok(region)
+}
+
+/// The ring without the points that lie on the line of their neighbours
+/// (a hit on an outline edge, a chain's straight run): the triangulation
+/// of the stock prism wants corners only.
+fn drop_collinear(ring: Vec<Point2>) -> Vec<Point2> {
+    let n = ring.len();
+    let keep = |k: usize| {
+        let (a, b, c) = (ring[(k + n - 1) % n], ring[k], ring[(k + 1) % n]);
+        let (u, v) = (minus(b, a), minus(c, b));
+        let tiny = HIT_TOL * (u.x.hypot(u.y) + v.x.hypot(v.y));
+        cross(u, v).abs() > tiny || (u.x * v.x + u.y * v.y) < 0.0
+    };
+    let kept: Vec<Point2> = (0..n).filter(|&k| keep(k)).map(|k| ring[k]).collect();
+    if kept.len() >= 3 { kept } else { ring }
+}
+
+/// Do two sides of the ring that are not neighbours meet or cross?
+fn crosses(ring: &[Point2]) -> bool {
+    let n = ring.len();
+    let side = |k: usize| (ring[k], ring[(k + 1) % n]);
+    let orient = |a: Point2, b: Point2, c: Point2| cross(minus(b, a), minus(c, a));
+    let on = |a: Point2, b: Point2, p: Point2| {
+        p.x >= a.x.min(b.x) - HIT_TOL && p.x <= a.x.max(b.x) + HIT_TOL && p.y >= a.y.min(b.y) - HIT_TOL && p.y <= a.y.max(b.y) + HIT_TOL
+    };
+    for i in 0..n {
+        let (a, b) = side(i);
+        for j in i + 2..n {
+            if i == 0 && j == n - 1 {
+                continue;
+            }
+            let (c, d) = side(j);
+            let (o1, o2, o3, o4) = (orient(a, b, c), orient(a, b, d), orient(c, d, a), orient(c, d, b));
+            let proper = o1 * o2 < 0.0 && o3 * o4 < 0.0;
+            let touch = (o1.abs() <= HIT_TOL && on(a, b, c)) || (o2.abs() <= HIT_TOL && on(a, b, d)) || (o3.abs() <= HIT_TOL && on(c, d, a)) || (o4.abs() <= HIT_TOL && on(c, d, b));
+            if proper || touch {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// Runs that meet end to end, joined into the one chain they make.

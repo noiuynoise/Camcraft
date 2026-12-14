@@ -12,11 +12,11 @@ use camcraft_app::geometry::{Point3, cube, feature};
 use camcraft_app::operation::{self, AdaptiveLoops, FeatureSel, GeoSel, OpType, SrcRef, StockContour, retype_params};
 use egui::accesskit::Role;
 
-const OP: &str = "Round";
+pub(super) const OP: &str = "Round";
 
 /// A 30 mm block in a 60 mm stock, and a 2D Adaptive on the four edges of
 /// its top rim, open on its Geometry tab.
-fn page() -> Harness<'static, ShellUi> {
+pub(super) fn page() -> Harness<'static, ShellUi> {
     let mut h = Harness::builder().with_size(Vec2::new(1400.0, 1200.0)).build_ui_state(frame, ShellUi::seeded());
     h.run_steps(2);
     let st = &mut h.state_mut().state;
@@ -44,7 +44,7 @@ fn page() -> Harness<'static, ShellUi> {
     h
 }
 
-fn saved(h: &Harness<'static, ShellUi>) -> (usize, AdaptiveLoops) {
+pub(super) fn saved(h: &Harness<'static, ShellUi>) -> (usize, AdaptiveLoops) {
     let st = &h.state().state;
     let op = camcraft_app::model::find_by_name(&st.world, OP)
         .and_then(|e| camcraft_app::model::operation_of(&st.world, &e))
@@ -59,11 +59,11 @@ fn saved(h: &Harness<'static, ShellUi>) -> (usize, AdaptiveLoops) {
     }
 }
 
-fn toggles(h: &Harness<'static, ShellUi>, side: &str) -> usize {
+pub(super) fn toggles(h: &Harness<'static, ShellUi>, side: &str) -> usize {
     h.query_all_by(|n| n.role() == Role::Button && n.label().as_deref() == Some(side)).count()
 }
 
-fn click_first(h: &mut Harness<'static, ShellUi>, side: &str) {
+pub(super) fn click_first(h: &mut Harness<'static, ShellUi>, side: &str) {
     let node = h.query_all_by(|n| n.role() == Role::Button && n.label().as_deref() == Some(side)).next().expect("a toggle");
     node.click();
     h.run_steps(3);

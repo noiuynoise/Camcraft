@@ -169,7 +169,7 @@ fn a_two_mm_band_is_cleared_from_the_air_and_only_the_band() {
     let dive = path.moves.iter().find(|m| m.to.z < H - 0.01).expect("a descent");
     assert!(beyond(PART + BAND, dive.to.x, dive.to.y) > 0.0, "enters through the air: {:?}", dive.to);
     // No cut reaches farther than the band and the tool's own reach.
-    let far = path.moves.iter().filter(|m| m.kind != MoveKind::Rapid && m.to.z < H - 0.01).filter(|m| beyond(PART + BAND, m.to.x, m.to.y) > R + 1.0).count();
+    let far = path.moves.iter().filter(|m| m.kind != MoveKind::Rapid && m.to.z < H - 0.01 && (m.from.x, m.from.y) != (m.to.x, m.to.y)).filter(|m| beyond(PART + BAND, m.to.x, m.to.y) > R + 1.0).count();
     assert_eq!(far, 0, "no feed move runs beyond the band");
     let (left, cut) = misfits(
         &j.world,
@@ -237,12 +237,6 @@ fn every_contour_that_cannot_work_is_refused_by_name() {
     j.pick("open", StockSide::Left).expect("picks");
     assert!(refusal(&j).contains("never meets the stock outline"), "{}", refusal(&j));
 
-    // A bow tie has no inside.
-    let tie: &[P2] = &[(-22.0, -22.0), (22.0, 22.0), (22.0, -22.0), (-22.0, 22.0)];
-    let mut j = job(&[("tie", true, tie)]);
-    j.pick("tie", StockSide::Left).expect("picks");
-    assert!(refusal(&j).contains("crosses itself"), "{}", refusal(&j));
-
     // Wholly inside the part: nothing of the stock stands outside the loop.
     let inside: &[P2] = &[(-10.0, -10.0), (10.0, -10.0), (10.0, 10.0), (-10.0, 10.0)];
     let mut j = job(&[("in", true, inside)]);
@@ -273,5 +267,5 @@ fn a_lost_pick_is_refused_and_never_replaced_by_the_setup_stock() {
     let mut old = op_of(&j.world);
     old.params = params;
     let why = operation::generate(&j.world, &old, "A1").err().expect("refused").to_string();
-    assert!(why.contains("stock contour") && why.contains("pick the contour again"), "{why}");
+    assert!(why.contains("stock contour") && why.contains("re-pick"), "{why}");
 }

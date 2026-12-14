@@ -90,7 +90,7 @@ fn raw(world: &World, setup: Option<&str>, params: &OpParams, picks: &[GeoSel], 
     let mut runs: Vec<GeoSel> = Vec::new();
     for g in picks {
         if sketch(g) {
-            for (_, is_closed, pts) in super::area_sketch::chains_of(world, g, params)? {
+            for (_, is_closed, pts) in super::area_sketch::chains_of(world, g, params).map_err(|e| GenError::Invalid(format!("stock contour {label}: {}", words(&e))))? {
                 if is_closed {
                     closed.push(Loop::new(pts)?);
                 } else {
