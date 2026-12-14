@@ -11,7 +11,7 @@ Three ways made the steered cut walks cross (verify law (a)):
 ## Fix
 - `barrier.rs` (new): the kept cut spans and the pass's own earlier chords, read with `guard::crosses` (the same predicate as the verifier). Steering (`path.rs`) turns away from them once the pass cuts, which is after `ON_RUN` = 5 fresh biting steps.
 - Passes (`plan.rs`):
-  - The cut begins at **X**, where the last crossing chord meets the track it crosses, 1e-7 mm past it.
+  - The cut begins at **X**, where the last crossing chord meets the track it crosses, 1e-7 mm past it. X is on the planned chord, not on the posted (arc-fitted) one. The posted crossing pairs are 0 in all 16 cases, but the margin is now 1e-7 mm where a15ef89e1 had a whole chord. Re-check this if the way links are posted changes.
   - The head (start to X) is carried by the link as extra floor legs. Its ramp lands at X, on the crossed track's centre in cleared floor.
   - The head must be clear the way a floor link is (r - film), and must not cross itself. Otherwise the start is barren.
   - A point just after X that would read under the minimum radius is dropped.
@@ -31,7 +31,7 @@ Three ways made the steered cut walks cross (verify law (a)):
 | T r2 | .039, 18, .153, 2926/84, 9.8 | .054, 29, .153, 2930/702, 13.4 |
 | Q r2 | 91.42, 24, .151, 167/518, 3.5 | 91.45, 23, .151, 159/471, 3.1 |
 
-Over links (mapped): ACC-2 5/7, S 5/2, T 9/7, Q 1/1 (r0/r2).
+Over links (r0/r2): before ACC-2 4/5, S 1/2, T 0/0, Q 0/2; now ACC-2 5/7, S 5/2, T 9/7, Q 1/1. Link mm grew most on T (43 -> 636 at r0) and S r0 (88 -> 387).
 
 ## mapped_counts (MAPPED_ENTRY=helix, 16 cases)
 | | before | now |
@@ -44,6 +44,6 @@ The previous head a15ef89e1 cut from after the crossing chord. It left T r0 at 1
 ## Tests (`cargo test --release --locked -p camcraft-motion --lib -- adaptive::steer`)
 13 passed, 2 failed. The cross pin, fine_tests, radius_tests and the other gate3 tests pass.
 - `plan_tests::laps_of_a_c_turn_back_at_the_floor`: asserts at most 3 over links on T r0, and it gets 9. Ending a pass early plus a link (the brief's preference) adds over links.
-- `gate3_tests::t_round_trips_with_its_hole_and_is_cleared`: T r0 left 0.051 % (< 0.1, passes), but 1 island of 0.53 mm2 where 0 is asserted. Not traced.
+- `gate3_tests::t_round_trips_with_its_hole_and_is_cleared`: T r0 left 0.051 % (< 0.1, passes), but 1 island of 0.53 mm2 where 0 is asserted. The same island (0.5288 mm2) is on both X builds, with and without the radius trim, so it comes from the X-split. a15ef89e1 failed this test on left % instead. Not traced further.
 
 Both are decisions for the parent: loosen neither test here.
