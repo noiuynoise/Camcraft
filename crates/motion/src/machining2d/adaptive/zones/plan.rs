@@ -41,6 +41,7 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
         inner: map.legal.offset(-INNER)?,
         holds: Region::empty(),
         nholds: 0,
+        slots: Vec::new(),
         unlinked: 0,
         depth: ask.step,
         walks: Vec::new(),
@@ -57,6 +58,15 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
     let zones = map.zones();
     let mut kinds: Vec<WalkKind> = Vec::new();
     let (mut todo, mut n) = ((0..zones.len()).collect::<Vec<_>>(), 0usize);
+    // A neck's lane first, where it runs in straight from the air: the
+    // passes of the zone before it would stand across its mouth.
+    let mut laned = vec![false; zones.len()];
+    for (i, &(troch, z)) in zones.iter().enumerate() {
+        if troch {
+            laned[i] = shop.lanes(z, true, true, "trochoidal zone ahead of the passes")?;
+        }
+    }
+    kinds.resize(shop.walks.len(), WalkKind::Lane);
     while !todo.is_empty() {
         let cleared = map.air.union(&map.reach.difference(&shop.standing)?)?.offset(0.05)?;
         let mut best: Option<(f64, bool, usize)> = None;
@@ -79,7 +89,9 @@ pub fn plan<O: LoadOracle, F: FloorRouter<O>>(map: &Map, ask: &Ask, stock: &mut 
             // cleared space is not planned.
             return refuse(format!("cannot reach {label} from cleared space ({open:.1} mm of its side open)"));
         }
-        shop.lanes(zones[i].1, troch, &label)?;
+        if !laned[i] {
+            shop.lanes(zones[i].1, troch, false, &label)?;
+        }
         kinds.resize(shop.walks.len(), WalkKind::Lane);
         shop.clear(zones[i].1, &label)?;
         kinds.resize(shop.walks.len(), if troch { WalkKind::Neck } else { WalkKind::Spiral });

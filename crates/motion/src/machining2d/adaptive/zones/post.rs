@@ -62,7 +62,12 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         let mut links = 0;
         // The runs whose chords cross no posted walk; the air between
         // them rides the links.
-        let runs = self.router.uncrossed(&mut pts);
+        let mut runs = self.router.uncrossed(&mut pts);
+        // A run cut off by a crossing that reads no stock is air too.
+        if runs.len() > 1 && !self.walks.is_empty() {
+            let mut fork = self.stock.clone();
+            runs.retain(|&(a, b)| fork.walk(&pts[a..=b]).iter().any(|m| m.0 > self.ask.bite));
+        }
         let n = runs.len();
         for (k, &(a, b)) in runs.iter().enumerate() {
             let run = &pts[a..=b];
