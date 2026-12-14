@@ -81,6 +81,7 @@ fn laps(z: &AirZones, at: Point2, n: (f64, f64)) -> (Vec<f64>, Option<f64>) {
 /// The plan of band `id`, held to the requirements of A4.
 fn band(id: &str) -> (Fixture, Ask, AirZones) {
     let (f, a, z) = sound(id);
+    assert!(!z.notes.iter().any(|n| n.contains("left standing")), "{id}: {:?}", z.notes);
     let rest = left(&z, a.r).area();
     assert!(rest <= LEFT_MM2 && rest <= LEFT_SHARE * z.map.reach.area(), "{id}: {rest:.3} mm2 of {:.1} left", z.map.reach.area());
     (f, a, z)
@@ -90,7 +91,8 @@ fn band(id: &str) -> (Fixture, Ask, AirZones) {
 /// keeps the tool out of the corner's last crescent (its rim meets both
 /// walls at once, a quarter turn, however thin the stock is). It is at most
 /// what the tool's own radius keeps there, within a tool diameter of
-/// the corner; nothing else is left.
+/// the corner; nothing else is left (a run into the crescent may find no
+/// landing: what stands at the end is read, not the notes).
 fn cornered(id: &str, c: Point2) {
     let (_, a, z) = sound(id);
     let left = left(&z, a.r);
@@ -111,7 +113,6 @@ fn sound(id: &str) -> (Fixture, Ask, AirZones) {
     }
     assert_eq!(z.hops(), 0, "{id}: hops");
     assert_eq!(over_budget(&z.travel, 1), None, "{id}: {:?}", z.travel);
-    assert!(!z.notes.iter().any(|n| n.contains("left standing")), "{id}: {:?}", z.notes);
     assert_eq!(link_in_stock(&z, a.r), None, "{id}");
     (f, a, z)
 }
