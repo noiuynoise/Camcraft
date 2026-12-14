@@ -281,7 +281,8 @@ pub enum OpParams {
         /// loop width).
         troch: crate::machining2d::AdaptiveTrochParams,
         /// The settings over every planner of the kind (2D Adaptive plan
-        /// A9): the Spiral's microlift height and the link feed. Generation
+        /// A8, A9): the minimum cutting radius, the Spiral's microlift
+        /// height and the link feed. Generation
         /// lays them over its own copy of the links. Unset is every
         /// earlier file.
         tune: crate::links::AdaptiveTune,

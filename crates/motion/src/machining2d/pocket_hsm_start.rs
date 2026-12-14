@@ -13,6 +13,7 @@ use super::level_rings::ring_plan;
 use super::pass_start::{PassStart, StartSide, pass_start_fallbacks, uncounted};
 use super::pocket::{PocketParams, PocketStrategy};
 use super::adaptive::first_crossing;
+use super::min_turn::{center_corner_notes, opened, too_tight};
 use super::pocket_hsm::{EntryRoom, HSM_REST_MAX, Planned, RINGS_FALLBACK, adaptive_ordered, hsm_passes, over_budget};
 
 /// The Adaptive pocket's passes under `side`. `side.stock` is the stock
@@ -69,7 +70,23 @@ pub(crate) fn adaptive_passes_from(
 /// arguments): the plan, or why it is refused. With `air_only` a plan
 /// returned has every piece planned from the air.
 pub(super) fn hsm_judged(center: &Region, p: &PocketParams, stock: Option<&Region>, air_only: bool, seat: Option<EntryRoom>) -> Result<Result<Planned, String>, GenError> {
-    let (passes, notes, rest, room, joins, travel, refused) = hsm_passes(center, p, stock, air_only, seat)?;
+    // Plan A8: no pass turns tighter than the minimum cutting radius. The
+    // #1950 air rings are cut straight into from the air, so an air start
+    // is the zone plan's; the growth plan runs on the opened centres.
+    let rounded = match p.links.tune.min_radius {
+        Some(_) if air_only => return Ok(Err(super::pocket_hsm::NO_AIR_START.to_owned())),
+        Some(rho) => Some((opened(center, rho)?, rho)),
+        None => None,
+    };
+    let (passes, mut notes, rest, room, joins, travel, refused) = hsm_passes(rounded.as_ref().map_or(center, |c| &c.0), p, stock, air_only, seat)?;
+    if let Some((open, rho)) = &rounded
+        && refused.is_none()
+    {
+        if let Some(why) = too_tight(&passes, *rho) {
+            return Ok(Err(why));
+        }
+        notes.extend(center_corner_notes(center, open, p, *rho)?);
+    }
     // A plan that would cross itself is never posted (the verifier's
     // crossing law, asked of the plan first); one refused past its
     // planning budget (issue #13) has no passes to judge.
@@ -116,7 +133,10 @@ fn rings(
         "adaptive: Pass starts at {} - the HSM plan {why}{RINGS_FALLBACK}{what} in that order instead",
         side.start.label()
     );
-    let (passes, ring_notes) = ring_plan(region, center, p, s, side)?;
+    let (passes, ring_notes) = match super::min_rings::instead(center, p, side.start == PassStart::Outside)? {
+        Some(rounded) => rounded,
+        None => ring_plan(region, center, p, s, side)?,
+    };
     Ok((passes, area_notes(note, ring_notes), s, None, Vec::new()))
 }
 

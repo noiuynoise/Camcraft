@@ -60,6 +60,17 @@ pub fn area_left_uncut(path: &Toolpath) -> Vec<Warning> {
         .collect()
 }
 
+/// Plan A8: each corner the minimum cutting radius leaves standing - one
+/// advisory warning a corner, with its place and its share, for a rest pass.
+#[must_use]
+pub fn corners_left(path: &Toolpath) -> Vec<Warning> {
+    let at = path.moves.iter().position(|m| m.kind != crate::cl::MoveKind::Rapid).unwrap_or(0);
+    crate::machining2d::corners_left(&path.notes)
+        .into_iter()
+        .map(|c| Warning::CornerLeft { at, x_mm: c.x, y_mm: c.y, z_mm: c.z, area_mm2: c.area, share_pct: c.share, radius_mm: c.radius })
+        .collect()
+}
+
 /// #3748: the start-side pass whose user selected a Helix, Ramp or Plunge
 /// lead-in where the Arc entry from the air applies - one advisory
 /// warning that names the selected type, the recommended Arc and the
@@ -1319,7 +1330,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 blend_radius: *blend_radius,
             };
             pp.validate()?;
-            if let Some(why) = lk.tune.refusal().or_else(|| lk.tune.lift_refusal(pp.clearance_z - pp.top_z)) {
+            if let Some(why) = lk.tune.refusal().or_else(|| lk.tune.lift_refusal(pp.clearance_z - pp.top_z)).or_else(|| lk.tune.radius_refusal(0.5 * d)) {
                 return Err(GenError::Invalid(format!("2D Adaptive: {why}")));
             }
             let (relieved_region, zones) = super::corner_relief::check_op_relief(
@@ -1455,6 +1466,11 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 pp.links.approach.material_top = Some(m);
                 lk = pp.links;
                 (path, air) = adaptive(&pp)?;
+            }
+            // Plan A8 (F18): whatever road planned it, no cut of the finished
+            // path turns tighter than the minimum asked.
+            if let Some(why) = tune.min_radius.and_then(|rho| machining2d::min_radius_refusal(&path, rho)) {
+                return Err(GenError::Invalid(format!("2D Adaptive: {why}")).with_ghost(&path));
             }
             // Plan A9 (F34): the links at the link feed, on the finished path.
             lk.tune.feed_links(&mut path, *feed);
@@ -5073,6 +5089,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             warns.extend(strategy_fallback(&path));
             // #6102: pieces a zone plan left uncut - advisory, one each.
             warns.extend(area_left_uncut(&path));
+            // Plan A8: corners a minimum cutting radius leaves - advisory.
+            warns.extend(corners_left(&path));
             // #3849: trochoidal clean-up passes that still exceed the
             // engagement limit - advisory (verified path, load risk).
             warns.extend(cleanup_engagement_warning(&path));

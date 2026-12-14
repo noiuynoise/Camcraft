@@ -94,6 +94,14 @@ fn the_spiral_links_rise_by_the_microlift_height() {
     let same = on(Some(0.3));
     assert_eq!(format!("{:?}", plain.path), format!("{:?}", same.path), "0.3 mm is what Auto flies");
     let high = on(Some(0.8));
+    for (n, m) in [("plain", &plain), ("high", &high)] {
+        println!("DBG {n} notes {:?}", m.path.notes);
+        for s in &m.path.roles {
+            if matches!(s.role, MoveRole::FloorLink | MoveRole::AwayLink) {
+                println!("DBG {n} {:?} {:?}", s.role, m.path.moves[s.first..=s.last].iter().map(|m| (m.kind, m.to.x, m.to.y, m.to.z)).collect::<Vec<_>>());
+            }
+        }
+    }
     assert!(rungs(0.8, &lifts(&high.path)), "{:?}", lifts(&high.path));
     let posts = |m: &Made| m.warnings.iter().filter(|w| w.1).count();
     assert!(posts(&high) <= posts(&plain), "a higher lift holds no post the default does not: {:?}", high.warnings);
@@ -120,6 +128,7 @@ fn a_setting_that_means_nothing_is_refused_at_the_door_by_name() {
     for (tune, word) in [
         (AdaptiveTune { link_feed: Some(0.0), ..none }, "link feed must be a number above 0"),
         (AdaptiveTune { link_feed: Some(f64::NAN), ..none }, "link feed must be a number above 0"),
+        (AdaptiveTune { min_radius: Some(0.0), ..none }, "minimum cutting radius must be a number of at least 0.02 mm"),
         (AdaptiveTune { microlift: Some(-1.0), ..none }, "microlift height must be a number of at least 0.05 mm"),
         // Clearance 15 mm over the top: five rungs of 3.1 mm are past it.
         (AdaptiveTune { microlift: Some(3.1), ..none }, "at most 3.000 mm"),
@@ -127,7 +136,7 @@ fn a_setting_that_means_nothing_is_refused_at_the_door_by_name() {
         let why = edit(tune).expect_err("refused");
         assert!(why.contains(word), "{tune:?}: {why}");
     }
-    assert_eq!(edit(AdaptiveTune { microlift: Some(3.0), link_feed: Some(FAST), ..none }), Ok(()));
+    assert_eq!(edit(AdaptiveTune { microlift: Some(3.0), link_feed: Some(FAST), min_radius: Some(2.0) }), Ok(()));
     // An edit asks the same door.
     h.execute(&world, CreateOperation::new(&world, OP, tool_name(&f), l.src.clone(), l.params.clone()).expect("creates"));
     let bad = tuned(Lowered { src: l.src.clone(), params: l.params.clone(), area: l.area.clone() }, AdaptiveTune { link_feed: Some(-5.0), ..none });
@@ -140,13 +149,13 @@ fn the_file_holds_the_settings_only_when_set_and_the_stamp_reads_them() {
     let f = acc2();
     let (world, _h) = world_of(&f);
     let with = |tune| tuned(whole(AdaptiveMethod::Spiral).lower(&world, &f).expect("a road"), tune);
-    let keys = ["microlift_height", "link_feed"];
+    let keys = ["microlift_height", "link_feed", "min_cutting_radius"];
     let plain = with(AdaptiveTune::NONE);
     let json = project::params_to_json(&plain.params);
     assert!(keys.iter().all(|k| json["adaptive2_d"].get(k).is_none()), "{json}");
-    let set = with(AdaptiveTune { microlift: Some(0.8), link_feed: Some(FAST), ..AdaptiveTune::NONE });
+    let set = with(AdaptiveTune { min_radius: Some(2.0), microlift: Some(0.8), link_feed: Some(FAST) });
     let json = project::params_to_json(&set.params);
-    assert_eq!((&json["adaptive2_d"][keys[0]], &json["adaptive2_d"][keys[1]]), (&json!(0.8), &json!(FAST)));
+    assert_eq!((&json["adaptive2_d"][keys[0]], &json["adaptive2_d"][keys[1]], &json["adaptive2_d"][keys[2]]), (&json!(0.8), &json!(FAST), &json!(2.0)));
     assert_eq!(project::params_from_json(&json).expect("reads back"), set.params);
     let mut old = json;
     for k in keys {
@@ -155,6 +164,6 @@ fn the_file_holds_the_settings_only_when_set_and_the_stamp_reads_them() {
     assert_eq!(project::params_from_json(&old).expect("an older file reads"), plain.params);
     let stamp = |l: &Lowered| operation::current_stamp(&world, tool_name(&f), &l.src, &l.params, OP, None).expect("stamp");
     let one = |t| stamp(&with(t));
-    let all = [stamp(&plain), one(AdaptiveTune { microlift: Some(0.8), ..AdaptiveTune::NONE }), one(AdaptiveTune { link_feed: Some(0.8), ..AdaptiveTune::NONE })];
-    assert!(all[0] != all[1] && all[0] != all[2] && all[1] != all[2], "each setting moves the stamp its own way");
+    let all = [stamp(&plain), one(AdaptiveTune { microlift: Some(0.8), ..AdaptiveTune::NONE }), one(AdaptiveTune { link_feed: Some(0.8), ..AdaptiveTune::NONE }), one(AdaptiveTune { min_radius: Some(0.8), ..AdaptiveTune::NONE })];
+    assert!((0..4).all(|i| (0..i).all(|j| all[i] != all[j])), "each setting moves the stamp its own way");
 }

@@ -94,7 +94,9 @@ pub(crate) use zones::Ask as ZoneAsk;
 pub(crate) use zones::WINDOW_PER_R as ZONE_WINDOW_PER_R;
 pub(crate) use zones::Loops as ZoneLoops;
 pub(crate) use lift_link::Return;
-pub(crate) use loops::boundary_dist;
+pub(crate) use loops::{boundary_dist, nearest_on_boundary};
+#[cfg(test)]
+pub(crate) use air_zones_fixtures::fixture_maps;
 pub(crate) use medial::{Spine, spine as medial_spine};
 /// The plan's chord sagitta (`morph`): the finest tessellation the
 /// pocket family posts, which `quality` walks arcs at.
@@ -366,6 +368,8 @@ mod lift_tests;
 mod troch_tests;
 #[cfg(test)]
 mod air_zones_tests;
+#[cfg(test)]
+mod zones_round_tests;
 #[cfg(test)]
 mod air_zones_dump;
 #[cfg(test)]

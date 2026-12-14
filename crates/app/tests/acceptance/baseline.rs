@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::check::Check::{self, *};
 use super::fixture::{Asks, Fixture, acc5, all};
 use super::geom::{area, inside};
-use super::lower::{self, NO_CONTOUR, NO_LEAD_OUT, NO_LOOP_SIDE, NO_MIN_RADIUS, world_of};
+use super::lower::{self, NO_CONTOUR, NO_LEAD_OUT, NO_LOOP_SIDE, world_of};
 use super::probes::{Area, Probe};
 use super::report::{Judged, failing, judged, rows};
 use super::run::{Outcome, run, run_by};
@@ -48,7 +48,7 @@ fn the_product_has_no_field_for_these_yet() {
     let ask = |asks| why(&f.clone().asking(asks));
     assert_eq!(ask(Asks { lead_in: Some(3.0), ..Asks::default() }), None, "the arc entry has a field");
     assert_eq!(ask(Asks { lead_out: Some(3.0), ..Asks::default() }), Some(NO_LEAD_OUT));
-    assert_eq!(ask(Asks { min_radius: Some(2.0), ..Asks::default() }), Some(NO_MIN_RADIUS));
+    assert_eq!(ask(Asks { min_radius: Some(2.0), ..Asks::default() }), None, "the minimum radius has a field");
     assert_eq!(ask(Asks { link_feed: Some(3000.0), ..Asks::default() }), None, "the link feed has a field");
 }
 

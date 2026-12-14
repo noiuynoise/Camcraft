@@ -158,7 +158,7 @@ impl OpParams {
             OpParams::CenterPunch(p) => p.refusal(),
             OpParams::Pocket { corner_relief, .. }
             | OpParams::Offset2D { corner_relief, .. } => corner_relief.validate().err().map(|e| e.to_string()),
-            OpParams::Adaptive2D { method, troch, tune, corner_relief, pass_start, .. } => troch.refusal().or_else(|| tune.refusal()).or_else(|| {
+            OpParams::Adaptive2D { method, troch, tune, corner_relief, pass_start, blend_turns, blend_radius, .. } => troch.refusal().or_else(|| tune_refusal(tune, blend_radius.filter(|_| *blend_turns), corner_relief)).or_else(|| {
                 if let Some(why) = crate::machining2d::trochoidal_pass_start_refusal(*method, *pass_start) {
                     Some(why)
                 } else if *method == crate::machining2d::AdaptiveMethod::Trochoidal && !corner_relief.is_off() {
@@ -403,6 +403,8 @@ impl OpParams {
                 method,
                 troch,
                 tune,
+                blend_turns,
+                blend_radius,
                 corner_relief,
                 ..
             } => {
@@ -418,7 +420,7 @@ impl OpParams {
                     && pos(*helix_radius)
                     && crate::load::load_in_door(*optimal_load)
                     && troch.is_sane()
-                    && tune.refusal().is_none()
+                    && tune_refusal(tune, blend_radius.filter(|_| *blend_turns), corner_relief).is_none()
                     && corner_relief.validate().is_ok()
                     && !(*method == crate::machining2d::AdaptiveMethod::Trochoidal && !corner_relief.is_off())
             }
@@ -1619,4 +1621,14 @@ impl OpParams {
             )
         })
     }
+}
+
+/// Why 2D Adaptive's settings over its planners cannot be cut with the
+/// rest of the operation (plan A8, A9): each setting's own range, then
+/// the arcs it puts into a cut against the minimum cutting radius.
+fn tune_refusal(t: &crate::links::AdaptiveTune, blend: Option<f64>, relief: &crate::machining2d::CornerRelief) -> Option<String> {
+    t.refusal()
+        .or_else(|| blend.and_then(|r| t.arc_under_min_radius("corner arc", r)))
+        .or_else(|| (t.min_radius.is_some() && !relief.is_off()).then(|| "corner relief cuts a spur into each corner, which no minimum cutting radius allows - turn one of them off".into()))
+        .map(|why| format!("2D Adaptive: {why}"))
 }

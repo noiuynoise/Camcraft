@@ -20,6 +20,7 @@ mod medial;
 mod path;
 mod plan;
 mod post;
+mod round;
 mod troch;
 
 pub use map::Map;

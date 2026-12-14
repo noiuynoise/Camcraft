@@ -248,8 +248,9 @@ fn an_arc_is_owed_after_air_and_links_but_not_after_a_descent_in_stock() {
 #[test]
 fn min_radius_catches_a_tight_arc_and_a_sharp_corner() {
     let f = |r| Fixture { asks: Asks { min_radius: Some(r), ..fixture().asks }, ..fixture() };
-    assert!(matches!(verdict(&f(2.9), &made(&good()), Check::MinRadius), Verdict::Pass(_)));
-    fails(&f(3.3), &made(&good()), Check::MinRadius, "3.300 asked", &[]);
+    // The lap turns at 5 mm; its 3 mm leads have a radius of their own.
+    assert!(matches!(verdict(&f(4.9), &made(&good()), Check::MinRadius), Verdict::Pass(_)));
+    fails(&f(5.3), &made(&good()), Check::MinRadius, "5.300 asked", &[]);
     // The corner of the lap square: X15 Y15 is a legal centre, no radius.
     let mut s = good();
     s[SIDE].to.1 = 15.0;

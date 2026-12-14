@@ -10,6 +10,8 @@
 use crate::geo2d::{Loop, Point2, Region};
 
 use super::{Ask, ZoneError, refuse};
+use crate::machining2d::min_turn::{corners, fine};
+use crate::machining2d::opening::Opening;
 
 /// The window past the remove's bounds (in tool radii): room for the
 /// descent in the air and the links round the zones.
@@ -32,6 +34,12 @@ pub struct Map {
     pub air: Region,
     /// Cutter centres whose disc stays out of the keep (and its leave).
     pub legal: Region,
+    /// The stock in the corners the minimum cutting radius leaves.
+    pub corners: Region,
+    /// `legal` with the disc at each of its boundary points, where a
+    /// minimum cutting radius opened it: an arc of a smaller radius on that
+    /// boundary fits (decision DG).
+    pub round: Option<Opening>,
     /// The remove a legal disc reaches.
     pub reach: Region,
     /// The legal centres where a cut of the min-cut width fits (their
@@ -87,7 +95,19 @@ impl Map {
         let air = window.difference(stock)?;
         // Grown past the offset's arc tolerance: its chords cut inside
         // the true arcs, so the legal centres keep the tool radius.
-        let legal = window.difference(&keep.offset(r + ask.leave + ARC_MARGIN)?)?;
+        let plain = window.difference(&keep.offset(r + ask.leave + ARC_MARGIN)?)?;
+        // No pass may turn tighter than the minimum cutting radius: the
+        // centres are opened by it (plan A8), and the corners that gives
+        // up are no stock of this plan but named for a rest pass.
+        let (legal, corners, round) = match ask.tune.min_radius {
+            Some(rho) => {
+                let drawn = window.difference(&keep.offset_round(r + ask.leave + ARC_MARGIN, fine(rho))?)?;
+                let open = Opening::new(&drawn, rho, &plain)?;
+                let corners = corners(&plain, &open.area, &remove, r)?;
+                (open.area.clone(), corners, Some(open))
+            }
+            None => (plain, Region::empty(), None),
+        };
         let reach = remove.intersect(&legal.offset(r)?)?;
         // Spiral zones: where a disc of the min-cut width fits the legal
         // centres grown by the tool; the rest is necks and slivers.
@@ -110,7 +130,7 @@ impl Map {
             necks = necks.union(t)?;
         }
         let spiral = pieces(&reach.difference(&necks)?)?.into_iter().filter(|z| z.area() > MIN_ZONE).collect();
-        Ok(Map { keep, air, legal, reach, wide, spiral, troch })
+        Ok(Map { keep, air, legal, corners, round, reach, wide, spiral, troch })
     }
 
     /// Every zone, spiral first: (is a neck, zone).

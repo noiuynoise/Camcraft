@@ -112,6 +112,7 @@ fn the_link_feed_shows_for_both_methods_and_the_microlift_height_for_spiral() {
     let feeds = super::super::op_tabs::SECTIONS.iter().position(|s| *s == "Feeds").unwrap_or(0);
     let mut harness = passes_of(OpType::Adaptive2D);
     assert_eq!(harness.query_all_by_label("Microlift height").count(), 1, "Spiral shows Microlift height");
+    assert_eq!(harness.query_all_by_label("Minimum cutting radius").count(), 1, "Spiral shows the minimum radius");
     for trochoidal in [false, true] {
         if let OpParams::Adaptive2D { method, .. } = &mut harness.state_mut().state.op_ui.params {
             *method = if trochoidal { AdaptiveMethod::Trochoidal } else { AdaptiveMethod::Spiral };

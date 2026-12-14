@@ -14,10 +14,10 @@ pub(super) fn write_pass_start(s: crate::machining2d::PassStart, h: &mut std::ha
     }
 }
 
-/// 2D Adaptive's settings over its planners (plan A9): each written only
+/// 2D Adaptive's settings over its planners (plan A8, A9): each written only
 /// when set, so every earlier operation keeps its digest.
 pub(super) fn write_tune(t: &crate::links::AdaptiveTune, h: &mut std::hash::DefaultHasher) {
-    for (tag, v) in [(0xA7, t.microlift), (0xA8, t.link_feed)] {
+    for (tag, v) in [(0xA7, t.microlift), (0xA8, t.link_feed), (0xA9, t.min_radius)] {
         if let Some(v) = v {
             h.write_u8(tag);
             w(h, v);

@@ -136,11 +136,10 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         self.walks.last().and_then(|w| w.last()).copied()
     }
 
-    /// The stretches of the pass `depth` off the standing material with
-    /// fillet `fil`, that cut the zone material `m`.
-    fn stretches(&self, (near, bite): (&Region, &Region), depth: f64, fil: f64) -> Result<Vec<Stretch>, ZoneError> {
-        let r = self.ask.r;
-        let mut free = self.inner.difference(&self.standing.offset(r - depth)?)?;
+    /// The free centres of a pass: the legal centres less the standing
+    /// material grown by `grow`, less the spots held, opened by `fil`.
+    fn free(&self, grow: f64, fil: f64) -> Result<Region, ZoneError> {
+        let mut free = self.inner.difference(&self.standing.offset(grow)?)?;
         if !self.holds.is_empty() {
             free = free.difference(&self.holds)?;
         }
@@ -152,6 +151,17 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             // chords, and no two cross by a rounding.
             free = free.offset(-fil)?.offset(fil + SNAP)?.intersect(&free)?;
         }
+        Ok(free)
+    }
+
+    /// The stretches of the pass `depth` off the standing material with
+    /// fillet `fil`, that cut the zone material `m`.
+    fn stretches(&self, (near, bite): (&Region, &Region), depth: f64, fil: f64) -> Result<Vec<Stretch>, ZoneError> {
+        let r = self.ask.r;
+        let free = match self.ask.tune.min_radius {
+            Some(rho) => self.free_round(r - depth, fil, rho)?,
+            None => self.free(r - depth, fil)?,
+        };
         let mut out = Vec::new();
         for l in free.loops() {
             // Free on the left: the material on the right, climb.
@@ -222,11 +232,14 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             // turn that leaves the legal centres is not taken (the ring is
             // approached and linked instead).
             let turn = densify(&morph(p, ring, h), SEG);
-            if entry::within(&self.map.legal, &turn)? {
+            if entry::within(&self.map.legal, &turn)? && self.turn_holds(&turn) {
                 return Ok(Some((turn, true)));
             }
         }
         let Some(near) = near else { return Ok(None) };
+        if let Some(rho) = self.ask.tune.min_radius {
+            return Ok(self.approach_round(ring, h, near, rho)?.map(|w| (densify(&w, SEG), false)));
+        }
         let s0 = ring.param(h);
         let n = APPROACH_STARTS;
         for k in 0..n {
@@ -322,15 +335,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             let i = todo.remove(k);
             let Some((mut pts, on)) = self.walk_of(&sts[i], here, prev, near.as_ref())? else { continue };
             if self.spot.is_none() && t.entry.is_none() {
-                // The level's descent, in the air nearest this pass.
-                let Some((spot, start)) = entry::descent(&self.room, self.ask, pts[0]) else {
-                    return refuse("has no room for the descent in the air near its first pass");
-                };
-                if !entry::inside(&self.map.legal, start, pts[0])? {
-                    return refuse(format!("cannot lead in straight from the descent at ({:.2}, {:.2})", spot.x, spot.y));
-                }
-                pts.insert(0, start);
-                t.entry = Some(spot);
+                t.entry = Some(self.descend(&mut pts)?);
             }
             let marks = fork.walk(&pts);
             for &(load, at) in &marks {
@@ -429,7 +434,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 return refuse(format!("cannot hold the load near ({:.2}, {:.2}) after {MAX_HOLDS} held spots", at.x, at.y));
             }
             self.nholds += 1;
-            self.holds = self.holds.union(&Region::sweep(&[vec![at]], HOLD_PER_R * r)?)?;
+            self.holds = self.holds.union(&Region::sweep(&[vec![at]], (HOLD_PER_R * r).max(self.ask.tune.min_radius.unwrap_or(0.0)))?)?;
         }
     }
 }

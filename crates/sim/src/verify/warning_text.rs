@@ -177,6 +177,11 @@ impl core::fmt::Display for Warning {
                 "clean-up engagement measured {measured_deg:.1} deg from move {at}, above the {limit_deg:.1} deg limit - \
                  reduce optimal load or increase the engagement limit (the post is not held: the risk is the tool load)"
             ),
+            Warning::CornerLeft { at, x_mm, y_mm, z_mm, area_mm2, share_pct, radius_mm } => write!(
+                f,
+                "corner or neck stock left: {area_mm2:.2} mm2 ({share_pct:.2}% of the stock) at ({x_mm:.3}, {y_mm:.3}) at Z{z_mm:.3} stands behind the {radius_mm:.3} mm minimum cutting radius, \
+                 for a rest pass (the first cut is move {at}; this finding does not hold the post)"
+            ),
             Warning::AreaLeftUncut { at, x_mm, y_mm, z_mm, width_mm, tool_mm, leave_mm } => {
                 let needs = tool_mm + 2.0 * leave_mm.max(0.0);
                 let width = width_mm.map_or_else(|| "of a width not measured".to_owned(), |w| format!("{w:.3} mm wide"));

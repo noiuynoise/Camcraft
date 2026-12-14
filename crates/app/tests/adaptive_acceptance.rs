@@ -76,7 +76,7 @@ fn acc1_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop), then P4b (inside and outside in one operation)"]
 fn acc1_keeps_the_min_radius() {
     holds(&acc1().asking(TURN), RADIUS);
 }
@@ -124,7 +124,7 @@ fn acc2_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
 fn acc2_keeps_the_min_radius() {
     holds(&acc2().asking(TURN), RADIUS);
 }
@@ -172,7 +172,7 @@ fn acc3_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop), P5 (DA, selected stock contour) and A4 (band under D)"]
 fn acc3_keeps_the_min_radius() {
     holds(&acc3().asking(TURN), RADIUS);
 }
@@ -220,7 +220,7 @@ fn acc3b_2mm_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
 fn acc3b_2mm_keeps_the_min_radius() {
     holds(&acc3b2().asking(TURN), RADIUS);
 }
@@ -268,7 +268,7 @@ fn acc3b_3mm_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop) and A4 (band under D)"]
 fn acc3b_3mm_keeps_the_min_radius() {
     holds(&acc3b3().asking(TURN), RADIUS);
 }
@@ -316,7 +316,7 @@ fn acc4_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: S1 (A1-A3, machining side per loop), then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: S1 (A1-A3, machining side per loop)"]
 fn acc4_keeps_the_min_radius() {
     holds(&acc4().asking(TURN), RADIUS);
 }
@@ -364,7 +364,7 @@ fn acc5_leads_are_arcs() {
 }
 
 #[test]
-#[ignore = "ACC: P4b, then A8 (F18, minimum cutting radius)"]
+#[ignore = "ACC: P4b"]
 fn acc5_keeps_the_min_radius() {
     holds(&acc5().asking(TURN), RADIUS);
 }

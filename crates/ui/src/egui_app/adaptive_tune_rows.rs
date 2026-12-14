@@ -1,7 +1,7 @@
 //! 2D Adaptive's rows over every planner of the kind (2D Adaptive plan
-//! A9): the microlift height of the Spiral's links (the Trochoidal loops
-//! have their own Return) and the link feed. Provenance: our own page
-//! law; no vendor material.
+//! A8, A9): the minimum cutting radius, the microlift height of the
+//! Spiral's links (the Trochoidal loops have their own Return) and the link
+//! feed. Provenance: our own page law; no vendor material.
 
 use super::fields::*;
 use camcraft_app::links::AdaptiveTune;
@@ -11,8 +11,14 @@ use camcraft_app::machining2d::{AdaptiveMethod, AdaptiveTrochParams, DEFAULT_MIC
 /// Trochoidal settings and the settings over both.
 pub(super) type AdaptiveDraft<'a> = (&'a mut AdaptiveMethod, &'a mut AdaptiveTrochParams, &'a mut AdaptiveTune);
 
+/// The radius a new minimum starts at (mm): small enough for the common
+/// end mills.
+const RADIUS_SEED: f64 = 0.5;
+
 /// The Passes rows.
 pub(super) fn passes_rows(ui: &mut Ui, u: Unit, method: AdaptiveMethod, t: &mut AdaptiveTune) {
+    auto_opt(ui, "Minimum cutting radius", "None", &mut t.min_radius, "each planner's own corners", RADIUS_SEED, |ui, v| num(ui, u, v));
+    hint(ui, "no cut turns tighter than this, inside corners included; corners and necks it leaves are listed for a rest pass");
     if method == AdaptiveMethod::Spiral {
         auto_opt(ui, "Microlift height", "Auto", &mut t.microlift, "the 0.3 mm lift", DEFAULT_MICROLIFT, |ui, v| num(ui, u, v));
         hint(ui, "lift of the links over the cleared floor; links that cross step up to five times it");
