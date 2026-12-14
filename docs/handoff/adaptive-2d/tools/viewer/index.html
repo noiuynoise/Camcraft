@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Toolpath viewer, link fix</title>
+<meta name="claude:search" content="Interactive before-and-after viewer for 2D adaptive milling toolpaths on sample shapes, with and without a fix to the links between passes. Pick a shape, pan and zoom, step the tool along its path and watch yellow stock get cut away, then pin numbered notes on anything that looks wrong. Yellow and black workshop look. CAM backplot, NC viewer, toolpath simulator.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15181b);--ink:light-dark(#15191d,#eceff1);--soft:light-dark(#55606a,#a9b4bd);--line:light-dark(#d5dade,#363d44);--hover:light-dark(#f1f3f4,#20262b);
+--floor:light-dark(#f4f5f6,#1b2024);--part:light-dark(#9aa5ae,#66717a);--stock:light-dark(#ffcf33,#a87f0a);--unre:light-dark(#d99a00,#6f5200);--cut:light-dark(#0b4fb3,#6ab4ff);--clear:light-dark(#009a86,#3fd6c0);--link:light-dark(#b3009e,#ff85ec);--lead:light-dark(#e0301e,#ff6a58);--note:light-dark(#15191d,#fff);--noteink:light-dark(#fff,#15191d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,Arial,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/250px minmax(0,1fr) 330px;overflow:hidden}
+header{grid-column:1/-1;background:#ffcf33;color:#15191d;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:8px 16px;color-scheme:light}
+h1,h2{font-family:"Barlow Semi Condensed",Arial,sans-serif;margin:0;line-height:1.1}h1{font-size:26px}h2{font-size:21px}
+#sub{flex:1 1 200px}#vers{display:flex;flex-wrap:wrap;gap:4px}
+button,textarea{font:inherit;color:inherit}button{min-height:44px;padding:0 13px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600}
+button:hover{background:var(--hover)}button:focus-visible,input:focus-visible,textarea:focus-visible,canvas:focus-visible{outline:3px solid var(--cut);outline-offset:-3px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}header button{background:#ffcf33;border-color:#15191d;min-height:38px}header button:hover{background:#ffe07a}header button[aria-pressed=true]{background:#15191d;color:#fff}
+#list{overflow:auto;border-inline-end:1px solid var(--line)}
+#list button{display:grid;grid-template-columns:58px 1fr;gap:10px;align-items:center;width:100%;text-align:start;border:0;border-bottom:1px solid var(--line);padding:7px 10px;font-weight:500;font-size:14px;line-height:1.25}
+#list svg{width:58px;height:44px}#list small{display:block;color:var(--soft);font-size:13px}#list button[aria-pressed=true] small{color:inherit}
+main{display:grid;grid-template-rows:minmax(0,1fr) auto}
+#view{position:relative;background:var(--floor)}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#zoom{position:absolute;inset:10px 10px auto auto;display:grid;gap:4px}#zoom button{padding:0 12px}
+#msg{position:absolute;inset:auto 12px 12px;pointer-events:none;font-weight:600;margin:0}
+#bar{padding:8px 12px;border-top:1px solid var(--line)}#bar div{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+input[type=range]{width:100%;height:34px;margin:0;accent-color:var(--cut)}
+aside{overflow:auto;border-inline-start:1px solid var(--line);padding:14px 16px 40px}aside>*+*{margin-top:14px}
+dl{display:grid;grid-template-columns:auto 1fr;gap:3px 14px;margin:0}dt{color:var(--soft)}dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+#keys label{display:flex;gap:9px;align-items:center;min-height:34px;cursor:pointer}#keys i{width:26px;height:5px;flex:none}#keys input{width:18px;height:18px;margin:0}
+textarea{width:100%;min-height:84px;font-size:16px;padding:9px;background:var(--bg);border:1px solid var(--ink);display:block}
+#add{border:2px solid var(--ink);padding:12px}#add>*+*{margin-top:8px}
+#notes{list-style:none;padding:0}#notes li{display:grid;grid-template-columns:1fr auto;border-top:1px solid var(--line)}#notes li button{border:0;text-align:start;padding:8px 4px;font-weight:500;overflow-wrap:anywhere}#notes small{display:block;color:var(--soft)}
+p{margin:0}.soft,summary{color:var(--soft)}details p{margin-top:8px}[hidden]{display:none!important}
+@media(max-width:1000px){html,body{height:auto}body{display:block;overflow:visible}#list{display:flex;overflow-x:auto;border:0;border-bottom:1px solid var(--line)}#list button{flex:none;width:190px;border:0;border-inline-end:1px solid var(--line)}#view{height:min(62vh,620px)}main{display:block}aside{border:0;border-top:1px solid var(--line)}}
+</style></head><body>
+<header><h1>Toolpaths with the link fix</h1><span id="sub">Tap a spot on the path to see what it is or to leave a note.</span><div id="vers"></div></header>
+<nav id="list" aria-label="Sample shapes"></nav>
+<main><div id="view"><canvas id="cv" tabindex="0" aria-label="Toolpath drawing. Drag to move, scroll or pinch to zoom, tap to inspect."></canvas>
+<div id="zoom"><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button><button id="zf">Fit</button></div><p id="msg" role="status">Loading…</p></div>
+<div id="bar"><input type="range" id="pos" min="0" max="10000" value="10000" aria-label="Position along the toolpath">
+<div><button id="play">Play</button><button id="pp">Previous pass</button><button id="np">Next pass</button><button id="pv" aria-label="One point back">−1 point</button><button id="nv" aria-label="One point forward">+1 point</button><button id="rul" aria-pressed="false">Measure</button><span id="where" class="soft"></span></div></div></main>
+<aside><h2 id="name"></h2>
+<div id="add" hidden><p id="info"></p><textarea id="txt" placeholder="What looks wrong here?" aria-label="Note"></textarea><button id="save">Save note</button> <button id="go">Move tool here</button> <button id="cancel">Close</button></div>
+<div id="keys"></div><dl id="stats"></dl><p id="warn" class="soft"></p>
+<h2>Your notes</h2><p id="nstat" class="soft">Saved notes reach Claude; nothing to copy.</p><ol id="notes"></ol><button id="copy" hidden>Copy all notes</button>
+<details><summary>What isn't final in these paths</summary>
+<p>These are drawn from the link fix merged with the rest of the new planner code. Its final tests are still running. The view shows the path on the floor only, not the approach from above or feeds.</p>
+<p>The diamond touching the stock edge is left out. It completed before the merge but gets no path in this version, and that is being fixed.</p>
+<p>Still being worked on: pass spacing near the part, using spiral passes first and loops only where they can't go, sharp inside corners, arc leads, and plans that stop early with a minimum radius.</p></details></aside>
+<script>{
+const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d'),off=document.createElement('canvas'),o=off.getContext('2d');
+const VN={d:'With link fix',b:'Before',r2:'With fix, 2 mm minimum radius'},KN={cut:'Cutting pass',clear:'Pass over cleared floor',link:'Link between passes',lead:'Arc lead-in or lead-out'},TY=['cut','clear','link','lead'];
+let IX=[],B={},cur=null,ver='d',D=null,P=null,at=0,s=1,ox=0,oy=0,fitS=1,sel=null,ruler=null,playing=0,C={},notes=[],db=null,tok=0,dirty=false;
+const show={cut:1,clear:1,link:1,lead:1,later:1,load:0};
+const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const colours=()=>{const e=document.createElement('i');document.body.append(e);for(const k of['floor','part','stock','unre','cut','clear','link','lead','note','noteink','ink','soft','bg']){e.style.color=`var(--${k})`;C[k]=getComputedStyle(e).color}e.remove()};
+const draw=()=>{if(!dirty){dirty=true;requestAnimationFrame(()=>{dirty=false;paint()})}};
+const X=x=>x*s+ox,Y=y=>oy-y*s;
+const trace=(c,polys)=>{c.beginPath();for(const p of polys)for(const l of p){l.forEach((q,i)=>i?c.lineTo(X(q[0]),Y(q[1])):c.moveTo(X(q[0]),Y(q[1])));c.closePath()}};
+function flat(d){const x=[],y=[],z=[],t=[],k=[],l=[],S=[0],st=[];
+ d.moves.forEach(m=>{const n=m.p.length;st.push({i:x.length,t:m.t,k:m.k});for(let i=0;i<n;i++){const q=m.p[i];if(i===0&&x.length){const j=x.length-1;S.push(S[j]);t.push(-1);k.push(m.k);l.push(null)}else if(i){const j=x.length-1;S.push(S[j]+Math.hypot(q[0]-x[j],q[1]-y[j]));t.push(m.f?m.f[i-1]:m.t);k.push(m.k);l.push(m.l?m.l[i-1]:null)}x.push(q[0]);y.push(q[1]);z.push(q[2]||0)}});
+ return{x,y,z,t,k,l,S,st,len:S[S.length-1]||0,n:x.length}}
+const seg=v=>{let a=0,b=P.n-1;while(b-a>1){const m=a+b>>1;P.S[m]<=v?a=m:b=m}return a};
+const tool=()=>{if(!P||!P.n)return null;if(P.n<2)return{x:P.x[0],y:P.y[0],z:0,i:0};const i=seg(at),L=P.S[i+1]-P.S[i],f=L?Math.min(1,(at-P.S[i])/L):1;return{x:P.x[i]+f*(P.x[i+1]-P.x[i]),y:P.y[i]+f*(P.y[i+1]-P.y[i]),z:P.z[i]+f*(P.z[i+1]-P.z[i]),i}};
+function heat(v){const m=D.stats&&D.stats.limit||.16,f=Math.max(0,Math.min(1,v/m));return `hsl(${215-215*f} 85% ${document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme:dark)').matches)?62:42}%)`}
+function paint(){
+ const w=cv.width,h=cv.height,dp=devicePixelRatio||1;g.setTransform(1,0,0,1,0,0);g.fillStyle=C.floor;g.fillRect(0,0,w,h);if(!D)return;g.setTransform(dp,0,0,dp,0,0);
+ if(off.width!==w||off.height!==h){off.width=w;off.height=h}
+ const T=tool();o.setTransform(1,0,0,1,0,0);o.globalCompositeOperation='source-over';o.clearRect(0,0,w,h);o.setTransform(dp,0,0,dp,0,0);o.fillStyle=C.stock;trace(o,D.stock);o.fill('evenodd');
+ if(T&&P.n>1){o.globalCompositeOperation='destination-out';o.lineWidth=2*D.r*s;o.lineCap=o.lineJoin='round';o.beginPath();let pen=false;for(let i=0;i<=T.i&&i<P.n-1;i++){const ok=P.t[i]>=0&&P.t[i]!==2;if(!ok){pen=false;continue}if(!pen){o.moveTo(X(P.x[i]),Y(P.y[i]));pen=true}if(i<T.i)o.lineTo(X(P.x[i+1]),Y(P.y[i+1]));else o.lineTo(X(T.x),Y(T.y))}o.stroke()}
+ g.setTransform(1,0,0,1,0,0);g.drawImage(off,0,0);g.setTransform(dp,0,0,dp,0,0);
+ g.fillStyle=C.part;trace(g,D.keep);g.fill('evenodd');
+ if(D.unreach.length){g.globalAlpha=.6;g.fillStyle=C.unre;trace(g,D.unreach);g.fill('evenodd');g.globalAlpha=1}
+ g.lineCap='butt';g.lineJoin='round';
+ const strokes=(a,b,alpha)=>{g.globalAlpha=alpha;let i=a;while(i<b){const t=P.t[i];if(t<0||!show[TY[t]]){i++;continue}const col=show.load&&P.l[i]!=null&&t<2?heat(P.l[i]):C[TY[t]];g.beginPath();g.moveTo(X(P.x[i]),Y(P.y[i]));let j=i;while(j<b&&P.t[j]===t&&(show.load&&t<2&&P.l[j]!=null?heat(P.l[j]):C[TY[t]])===col){const e=j===T.i&&b===T.i+1&&alpha===1;g.lineTo(X(e?T.x:P.x[j+1]),Y(e?T.y:P.y[j+1]));j++}g.strokeStyle=col;g.lineWidth=t===3?3:t===2?1.4:t===1?1.6:2;g.setLineDash(t===2?[6,4]:[]);g.stroke();i=j}g.setLineDash([]);g.globalAlpha=1};
+ if(T&&P.n>1){if(show.later&&at<P.len)strokes(T.i,P.n-1,.22);strokes(0,Math.min(T.i+1,P.n-1),1);
+  if(s*.1>2.2){g.fillStyle=C.ink;for(let i=0;i<=T.i;i++){const a=X(P.x[i]),b=Y(P.y[i]);if(a>0&&b>0&&a<w&&b<h)g.fillRect(a-1.5,b-1.5,3,3)}}
+  g.strokeStyle=C.ink;g.lineWidth=1.5;g.setLineDash([5,4]);g.beginPath();g.arc(X(T.x),Y(T.y),D.r*s,0,7);g.stroke();g.setLineDash([]);g.fillStyle=C.ink;g.beginPath();g.arc(X(T.x),Y(T.y),4,0,7);g.fill()}
+ notes.filter(n=>n.shape===cur.id&&n.ver===ver).forEach(n=>{const a=X(n.x),b=Y(n.y);g.fillStyle=C.note;g.beginPath();g.arc(a,b-16,12,0,7);g.moveTo(a-6,b-7);g.lineTo(a,b);g.lineTo(a+6,b-7);g.fill();g.fillStyle=C.noteink;g.font='600 13px Barlow,Arial';g.textAlign='center';g.fillText(notes.indexOf(n)+1,a,b-11.5);g.textAlign='start'});
+ if(sel){g.strokeStyle=C.lead;g.lineWidth=2.5;g.beginPath();g.arc(X(sel.x),Y(sel.y),9,0,7);g.stroke()}
+ if(ruler&&ruler.length){g.strokeStyle=g.fillStyle=C.lead;g.lineWidth=2;g.beginPath();ruler.forEach((q,i)=>{g.moveTo(X(q[0])+4,Y(q[1]));g.arc(X(q[0]),Y(q[1]),4,0,7)});if(ruler[1]){g.moveTo(X(ruler[0][0]),Y(ruler[0][1]));g.lineTo(X(ruler[1][0]),Y(ruler[1][1]))}g.stroke()}
+ const vw=w/dp,nice=[.01,.02,.05,.1,.2,.5,1,2,5,10,20,50].find(v=>v*s>60)||50;g.fillStyle=C.ink;g.fillRect(12,14,nice*s,3);g.font='600 14px Barlow,Arial';g.fillText(nice+' mm',12,34);
+}
+const size=()=>{const r=$('view').getBoundingClientRect(),dp=devicePixelRatio||1;const W=Math.round(r.width*dp),H=Math.round(r.height*dp);if(cv.width!==W||cv.height!==H){const keep=cv.width?[(cv.width/dp/2-ox)/s,(oy-cv.height/dp/2)/s]:null;cv.width=W;cv.height=H;if(keep&&D){ox=r.width/2-keep[0]*s;oy=r.height/2+keep[1]*s}}draw()};
+const fit=()=>{const b=D.box,dp=devicePixelRatio||1,w=cv.width/dp,h=cv.height/dp;s=fitS=Math.min(w/(b[2]-b[0]),h/(b[3]-b[1]))*.93;ox=w/2-(b[0]+b[2])/2*s;oy=h/2+(b[1]+b[3])/2*s;draw()};
+const zoom=(f,x,y)=>{const n=Math.max(fitS*.5,Math.min(fitS*4000,s*f));ox=x-(x-ox)*n/s;oy=y-(y-oy)*n/s;s=n;draw()};
+const mid=()=>{const r=cv.getBoundingClientRect();return[r.width/2,r.height/2]};
+const label=i=>{const t=P.t[i];return t<0?'':KN[TY[t]]+' '+(t===2?`to pass ${P.k[i]+1}`:`${P.k[i]+1} of ${D.passes}`)};
+function setAt(v,keep){at=Math.max(0,Math.min(P.len,v));if(!keep)$('pos').value=P.len?at/P.len*1e4:0;const T=tool();let i=T?Math.min(T.i,P.n-2):-1;if(i>=0&&P.t[i]<0)i=Math.min(i+1,P.n-2);$('where').textContent=i<0?'':`${label(i)} · ${at.toFixed(1)} of ${P.len.toFixed(0)} mm${T.z>.0005?` · ${T.z.toFixed(2)} mm above floor`:''}`;draw()}
+function inspect(px,py){const x=(px-ox)/s,y=(oy-py)/s;
+ if(ruler){if(ruler.length>1)ruler=[];let q=[x,y],b=9/s;for(let i=0;i<P.n;i++){const d=Math.hypot(P.x[i]-x,P.y[i]-y);if(d<b){b=d;q=[P.x[i],P.y[i]]}}ruler.push(q);$('msg').textContent=ruler[1]?`${Math.hypot(ruler[1][0]-ruler[0][0],ruler[1][1]-ruler[0][1]).toFixed(3)} mm`:'Tap the second point.';return draw()}
+ let best=16/s,hit=null;for(let i=0;i<P.n-1;i++){const t=P.t[i];if(t<0||!show[TY[t]])continue;if(!show.later&&P.S[i]>at)break;const ax=P.x[i],ay=P.y[i],dx=P.x[i+1]-ax,dy=P.y[i+1]-ay,q=dx*dx+dy*dy,f=q?Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/q)):0,d=Math.hypot(ax+f*dx-x,ay+f*dy-y)+(P.S[i]>at?4/s:0);if(d<best){best=d;hit={x:ax+f*dx,y:ay+f*dy,i,v:P.S[i]+f*(P.S[i+1]-P.S[i]),z:P.z[i]+f*(P.z[i+1]-P.z[i])}}}
+ sel=hit||{x,y,i:-1,v:null};let t=`X ${sel.x.toFixed(3)}  Y ${sel.y.toFixed(3)}`;if(hit){t=label(hit.i)+` · ${t}`;if(P.l[hit.i]!=null)t+=` · tool load ${(P.l[hit.i]*100).toFixed(1)}% of its diameter`;if(hit.z>.0005)t+=` · ${hit.z.toFixed(2)} mm above the floor`}else t='Not on the path · '+t;
+ $('info').textContent=t;sel.what=t;$('go').hidden=!hit;$('add').hidden=false;draw()}
+const ptr=new Map();let moved=0;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.offsetX,e.offsetY]);if(ptr.size===1)moved=0});
+cv.addEventListener('pointermove',e=>{const p=ptr.get(e.pointerId);if(!p)return;const q=[e.offsetX,e.offsetY];if(ptr.size===1){moved+=Math.hypot(q[0]-p[0],q[1]-p[1]);if(moved>5){ox+=q[0]-p[0];oy+=q[1]-p[1];draw()}}else{moved=99;const b=[...ptr].find(v=>v[0]!==e.pointerId)[1],d0=Math.hypot(p[0]-b[0],p[1]-b[1]),d1=Math.hypot(q[0]-b[0],q[1]-b[1]);ox+=(q[0]-p[0])/2;oy+=(q[1]-p[1])/2;if(d0>5)zoom(d1/d0,(q[0]+b[0])/2,(q[1]+b[1])/2)}ptr.set(e.pointerId,q)});
+cv.addEventListener('pointerup',e=>{if(ptr.size===1&&moved<=5&&D)inspect(e.offsetX,e.offsetY);ptr.delete(e.pointerId)});cv.addEventListener('pointercancel',e=>ptr.delete(e.pointerId));
+cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*(e.deltaMode?.05:.0016)),e.offsetX,e.offsetY)},{passive:false});
+const step=d=>{const T=tool();if(!T)return;let i=d>0?seg(at)+1:seg(at);if(d<0&&P.S[i]>=at-1e-9)i--;while(i>0&&i<P.n-1&&Math.abs(P.S[i]-at)<1e-9)i+=d;setAt(P.S[Math.max(0,Math.min(P.n-1,i))])};
+const pass=d=>{const a=P.st.filter(m=>m.t<2).map(m=>P.S[m.i]);const v=d>0?a.find(q=>q>at+1e-6):a.filter(q=>q<at-1e-6).pop();setAt(v==null?(d>0?P.len:0):v)};
+const stop=()=>{playing=0;$('play').textContent='Play'};
+$('play').onclick=()=>{if(playing)return stop();if(at>=P.len)setAt(0);playing=performance.now();$('play').textContent='Pause';const rate=Math.max(15,P.len/40);const f=t=>{if(!playing)return;const dt=Math.max(0,t-playing)/1000;playing=t;setAt(at+dt*Math.min(rate,rate*Math.max(.05,fitS/s*2)));at>=P.len?stop():requestAnimationFrame(f)};requestAnimationFrame(f)};
+$('pos').oninput=e=>{stop();setAt(e.target.value/1e4*P.len,true)};$('pp').onclick=()=>pass(-1);$('np').onclick=()=>pass(1);$('pv').onclick=()=>step(-1);$('nv').onclick=()=>step(1);
+$('zi').onclick=()=>zoom(1.6,...mid());$('zo').onclick=()=>zoom(1/1.6,...mid());$('zf').onclick=fit;
+$('rul').onclick=()=>{ruler=ruler?null:[];$('rul').setAttribute('aria-pressed',!!ruler);$('msg').textContent=ruler?'Tap two points to measure. Points on the path snap.':'';draw()};
+$('cancel').onclick=()=>{sel=null;$('add').hidden=true;draw()};$('go').onclick=()=>{stop();setAt(sel.v)};
+addEventListener('keydown',e=>{if(/TEXTAREA|INPUT|BUTTON/.test(e.target.tagName)||!P)return;const k={ArrowRight:()=>step(1),ArrowLeft:()=>step(-1),ArrowUp:()=>pass(1),ArrowDown:()=>pass(-1),' ':()=>$('play').click()}[e.key];if(k){e.preventDefault();k()}});
+const order=()=>notes.sort((a,b)=>a.at<b.at?-1:1);
+function listNotes(){order();$('notes').replaceChildren(...notes.map((n,i)=>{const li=document.createElement('li'),b=document.createElement('button'),sm=document.createElement('small'),x=document.createElement('button');b.textContent=`${i+1}. ${n.text}`;const c=IX.find(c=>c.id===n.shape);sm.textContent=`${c?c.name:n.shape}, ${VN[n.ver]||n.ver}`;b.append(sm);b.onclick=async()=>{await open(n.shape,n.ver);if(n.v!=null)setAt(n.v);s=n.s||s;const m=mid();ox=m[0]-n.x*s;oy=m[1]+n.y*s;draw();$('view').scrollIntoView({block:'nearest'})};x.textContent='Delete';x.onclick=async()=>{try{if(db)await db.doc('notes/'+n.id).delete();notes=notes.filter(q=>q.id!==n.id);ls.set('lf-notes',notes);listNotes()}catch{$('nstat').textContent='That note could not be deleted. Try again.'}};li.append(b,x);return li}));$('copy').hidden=!notes.length;draw()}
+$('save').onclick=async()=>{const text=$('txt').value.trim();if(!text||!sel)return $('txt').focus();const n={id:'n'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),shape:cur.id,ver,x:+sel.x.toFixed(4),y:+sel.y.toFixed(4),v:sel.v,s,pass:sel.i<0?null:P.k[sel.i]+1,what:sel.what,text,at:new Date().toISOString()};$('save').disabled=true;
+ try{if(db){await db.doc('notes/'+n.id).set(n);$('nstat').textContent='Saved. Claude can read your notes.'}else $('nstat').textContent='Saved in this browser only. Use "Copy all notes" to send them to Claude.';if(!notes.some(q=>q.id===n.id))notes.push(n);ls.set('lf-notes',notes);$('txt').value='';sel=null;$('add').hidden=true;listNotes()}catch{$('nstat').textContent='The note was not saved. Your text is still in the box; try again.'}$('save').disabled=false};
+$('copy').onclick=async()=>{const t=notes.map((n,i)=>`${i+1}. [${n.shape} / ${VN[n.ver]}] ${n.what}\n   ${n.text}`).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{$('copy').textContent='Copy was blocked'}setTimeout(()=>$('copy').textContent='Copy all notes',1800)};
+$('keys').innerHTML=TY.map(k=>`<label data-k="${k}"><input type="checkbox" id="k-${k}" checked><i style="background:var(--${k})"></i>${KN[k]}</label>`).join('')+'<label><input type="checkbox" id="k-later" checked><i style="background:var(--line)"></i>Path still to come</label><label><input type="checkbox" id="k-load"><i style="background:linear-gradient(90deg,hsl(215 85% 50%),hsl(100 85% 45%),hsl(0 85% 50%))"></i>Colour passes by tool load</label>';
+for(const k in show)$('k-'+k).onchange=e=>{show[k]=e.target.checked?1:0;draw()};
+async function open(id,v){const c=IX.find(q=>q.id===id);if(!c)return;stop();const my=++tok;if(!c.v[v])v=c.v[ver]?ver:Object.keys(c.v)[0];$('msg').textContent='Loading…';let d;try{const[f,n]=c.v[v];d=(await(B[f]||=fetch(`b${f}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).catch(e=>{delete B[f];throw e})))[n]}catch{if(my===tok)$('msg').textContent='This shape did not load. Tap it again.';return}if(my!==tok)return;
+ const same=cur&&cur.id===id;cur=c;ver=v;D=d;P=flat(d);sel=null;if(ruler)ruler=[];$('add').hidden=true;$('msg').textContent=d.refused?'No toolpath: the planner refused this shape.':'';$('name').textContent=c.name;
+ $('vers').replaceChildren(...Object.keys(c.v).map(k=>{const b=document.createElement('button');b.textContent=VN[k];b.setAttribute('aria-pressed',k===v);b.onclick=()=>open(id,k);return b}));
+ for(const b of $('list').children){const on=b.dataset.id===id;b.setAttribute('aria-pressed',on);if(on&&!same){const l=$('list'),q=b.getBoundingClientRect(),a=l.getBoundingClientRect();if(q.top<a.top||q.bottom>a.bottom)l.scrollTop+=q.top-a.top-a.height/3;if(q.left<a.left||q.right>a.right)l.scrollLeft+=q.left-a.left-20}}
+ const st=d.stats,row=[];if(st){const pc=q=>(q*100).toFixed(1)+'%';row.push(['Passes',d.passes]);if(st.worst!=null)row.push(['Highest tool load',`${pc(st.worst)} (limit ${pc(st.limit)})`],['Stock left',st.rest_pct.toFixed(2)+'%'],['Cutting',Math.round(st.cut_len)+' mm'],['Over cleared floor',Math.round(st.air_len)+' mm'],['Links',Math.round(st.link_len)+' mm']);if(d.missed!=null)row.push(['Leads that did not fit',d.missed])}
+ $('stats').replaceChildren(...row.flatMap(([a,b])=>{const t=document.createElement('dt'),e=document.createElement('dd');t.textContent=a;e.textContent=b;return[t,e]}));
+ $('warn').textContent=d.refused?'Reason given: '+d.refused+'. In the app, the older method is used instead.':[d.early,...(d.notes||[])].filter(Boolean).join(' ');document.querySelector('[data-k=lead]').hidden=v!=='a';document.querySelector('label:has(#k-load)').hidden=v==='a'||!!d.refused;
+ for(const b of['play','pp','np','pv','nv','pos'])$(b).disabled=!P.n;if(!same)fit();setAt(P.len);ls.set('lf-last',[id,v]);if(location.hash.slice(1)!==c.slug)history.replaceState(null,'','#'+c.slug)}
+const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+colours();const ro=new ResizeObserver(size);ro.observe($('view'));
+const recolour=()=>{colours();draw()};new MutationObserver(recolour).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme:dark)').addEventListener('change',recolour);
+addEventListener('hashchange',()=>{const c=IX.find(c=>'#'+c.slug===location.hash);if(c&&c!==cur)open(c.id,ver)});
+fetch('shapes.json').then(r=>r.json()).then(ix=>{IX=ix;$('list').innerHTML=ix.map(c=>`<button data-id="${esc(c.id)}"><svg viewBox="${esc(c.vb)}" aria-hidden="true"><path fill="var(--stock)" fill-rule="evenodd" d="${esc(c.st)}"/><path fill="var(--part)" fill-rule="evenodd" d="${esc(c.kp)}"/></svg><span>${esc(c.name)}<small>${esc(c.sum)}</small></span></button>`).join('');for(const b of $('list').children)b.onclick=()=>open(b.dataset.id,ver);size();
+ const l=ls.get('lf-last')||[],h=ix.find(c=>'#'+c.slug===location.hash);notes=ls.get('lf-notes')||[];listNotes();return open(h?h.id:ix.some(c=>c.id===l[0])?l[0]:ix[0].id,l[1]||'d')}).catch(()=>{$('msg').textContent='The shapes did not load. Reload the page to try again.'});
+(async()=>{const d=window.claude&&await window.claude.use('db').catch(()=>null);if(!d){$('nstat').textContent='Notes stay in this browser. Use "Copy all notes" to send them to Claude.';return}db=d;
+ db.collection('notes').onSnapshot(q=>{if(q.metadata&&q.metadata.fromCache&&!q.docs.length)return;notes=q.docs.map(x=>x.data()).filter(n=>n&&n.id&&n.text);ls.set('lf-notes',notes);listNotes()},()=>{$('nstat').textContent='Saved notes could not be loaded. New ones may not reach Claude.'})})();
+}</script></body></html>

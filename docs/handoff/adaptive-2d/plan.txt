@@ -1,0 +1,749 @@
+
+CamCraft 2D Adaptive: feature set, design and migration plan
+CamCraft 2D Adaptive: feature set, design and migration plan
+0. Amendments, 2026-12-13 (these override the text below)
+Added after a review against the tester's requirements U1-U6. Where an amendment (A1-A16) or a tester decision (DA-DC) disagrees with sections 1-6, the amendment is the plan. Sections 1-6 are unchanged from the original.
+Reviewed: adaptive-2d-plan.html (planning document, 2026-12-13). Review date: 2026-12-13.
+Basis: the plan text, and runs of today's build (p1-2d-bugs + p3-verify merged) from the previous
+session. Those runs are a baseline of today's build only; they do not show what the finished plan does.
+U1-U6 are the tester's requirements (the plan's own R1-R13 are risks).
+Verdict
+The plan, built as written, does not yet deliver the tester's workflow or the test part.
+The path engine it describes is the right one. What is missing is the selection workflow, a
+decision on trusted stock contours, and exit tests that look like the tester's part.
+# | 
+Requirement | 
+In the plan | 
+Verdict | 
+U1 | 
+Pick part loops; each loop has a machining side that can be flipped (inside / outside) | 
+No row. F52 and D2 flip the stock side of a stock-contour chain. F1 calls part geometry "Present" | 
+Gap | 
+U2 | 
+An outside loop clears out to the stock with no extra setting, entering through air | 
+F13 / F13b, partial. Not tied to a loop pick. No exit test of this shape | 
+Engine partly there, workflow missing | 
+U3 | 
+Rest machining from a stock contour the tester selects, not from simulation | 
+F3 gives the selection. D11 and the verifier can veto it against simulated or setup stock | 
+Selection present; the safety veto needs a decision | 
+U4 | 
+Minimum cutting radius | 
+F18, P6, no exit test, "inside corners" only | 
+Present, under-specified, last | 
+U5 | 
+Arc lead-in and arc lead-out, both required | 
+Lead-in F42 in P2. Lead-out F43 is "Nice", P6, no exit test | 
+Lead-out under-prioritised | 
+U6 | 
+Faster feed on non-cutting moves (nice to have) | 
+F34, P6 | 
+Fine | 
+Findings
+Loop side is missing (U1). Baseline: a side on a model edge chain is refused ("side and
+   reverse require a sketch_chain id"); a face pick cuts only inside the face.
+Outside clearing is not the default (U2). It needs the stock outline added by hand. On a part
+   with no holes that workaround is refused ("the part fills the whole selection").
+The existing outside setting turns the air plan off. "Containment: Outside" on a clearing
+   operation sets around_band (boundary.rs:120-123), and around_band, like a rest pass, disables
+   the air plan (generate.rs:1365). Baseline: every Containment-Outside run on the ring and the
+   octagon was refused or fell back to Offset rings. The plan lists this under F13 ("off for bands,
+   rest") and names no phase that lifts it. The route that does work is the stock outline as an
+   include boundary with Pass starts at Outside (zone plan from the air on a simple band).
+Stock thinner than about 4 mm all round fails (U3). Baseline, Pass starts at Outside, 10 mm
+   tool: setup stock 4 mm or more per side plans from the air; 2 or 3 mm per side fails with "narrower
+   than the tool". The plan names no fix.
+   Existing fixtures: G is a boss with a 20-25 mm band; M has 4 mm on one side only.
+The verifier can veto a selected contour (U3). The veto bites when the project has no earlier
+   operation that removed the outside, or one that disagrees with the contour. Section 3.4: the verifier always reads the
+   real setup stock and never the selection. D11(a) accepts a smaller contour only when simulation of
+   earlier operations agrees; D11(b) turns the contour edge into a wall. With neither, V1, V3 and
+   (d) rapids-in-stock would all refuse the post.
+Arc lead-in in closed pockets is unspecified (U5). Section 3.5 puts the arc on the first walk
+   of every level and D7(a) refuses when it does not fit. The plan does not say what happens after a
+   helix in material. An operation with an inside and an outside loop must not be refused for it.
+No exit test is the tester's scenario. Fixtures are A-U zone shapes. Nothing asserts on a
+   picked loop, a rest band, lead-out, minimum radius or link feed.
+Order. Every tester requirement except arc lead-in lands in P5 or P6, after the P4 refactor.
+Amendments for the orchestrator
+A1. New feature row and phase: machining side per picked loop. A pick of a model edge loop, sketch
+    loop or face boundary stores side: Inside | Outside, with a flip toggle and preview arrow, and
+    the same field over MCP. Mixed sides in one operation. Change F1 to "Partial".
+A2. Region of an Outside loop: remove = stock contour - inside of the loop; the stock contour
+    defaults to the setup stock outline (F2). No boundary to add. A part with no holes works.
+A3. A loop with side Outside replaces "Containment: Outside" for Adaptive and must plan from the air.
+    Name the phase that lifts the around_band and rest gates on the air plan, or state why one
+    stays. A selected stock contour must not turn the air plan off.
+A4. New named case: a band of width w < D round a keep region, open to air on its outer side, is cut
+    from the air in laps at or under the target load. Not refused as "narrower than the tool".
+A5. Replace D11 and F5 by the tester's decision DA (below). The plan must then name, for the coverage refusal and
+    for every stock-reading law (V1, V3, (d), (d2)), which stock it reads.
+A6. Section 3.5: say that the arc is owed where a walk starts from air or cleared floor; after a
+    helix or ramp in material no arc is owed and that is not a refusal.
+A7. F43 lead-out becomes "Parity (requirement)", built in P2 with the lead-in, with an exit test.
+A8. F18 applies to every cutting walk of every strategy, including the Offset rings fallback, and
+    gets an exit test on the posted path. It is 2D-only, so it can move ahead of P6.
+A9. F34: exit test that link moves post at the link feed and cuts at the cut feed.
+A10. Synthetic acceptance fixtures at P1 step 0, as ignored pins that phases un-ignore:
+    - ACC-1 ring in square stock, inner loop Inside, outer loop Outside, one operation.
+    - ACC-2 solid polygon in square stock, outer loop Outside, no holes.
+    - ACC-3 rest band: ACC-2 with a selected stock contour 2 mm outside the part, D = 10.
+    - ACC-4 L-shaped outline with a sharp inside corner (minimum radius).
+    - ACC-5 open shelf: a step on a block, open on two sides, many levels deep (move cap, pinch).
+    Each asserts on the posted path: nothing within R of the part; reachable stock left under the D3
+    floor; sustained load at or under target plus a stated margin; descents in air on outside areas;
+    no stock under a link or lead; arc in and arc out; tightest radius at or over the setting; link
+    feed; not the Offset rings fallback; the post is not blocked.
+    Own geometry only. The tester's part and screenshots stay out of the repository.
+A11. P3 exit test: a V1 block on a film on an acceptance fixture is a failed exit test, not an item
+    to file. Trace it together with bug 8.
+A12. 4.4: the held lobe pass (minus_standing) gets its synthetic red case from ACC-5, or the plan
+    names what else fixes "loop crosses itself" on a shelf.
+A13. Add U1-U6 to "Fixed user requirements".
+A14. F40 / P4c: today the helix pitch on the outside profile is lowered from 4.0 to 0.908 mm. The plan
+    turns that into a refusal at validation. State that a seat in the air (F39, straight plunge) is
+    exempt, or the tester's saved operation becomes a refusal.
+A15. The plan lists, with a phase, the two shelf causes it omits: the walled shelf that cannot be
+    reached from the air, and "cuts past the finish surface" on Spiral Auto.
+A16. Order. Minimum path to the test part: P1 step 0 with A10 -> A1/A2/A3 (loop side, outside to
+    stock, air plan on) -> A4 -> P2 with A6/A7 -> P3 with A11 -> P5 with DA -> A8, A9. The P4 refactor
+    is needed for mixed inside + outside in one operation and for the shelf, not for the outside
+    profile or the rest band.
+Decisions taken by the tester (2026-12-13)
+DA. A selected stock contour is trusted, with no constraint. Reason given: the software cannot
+    know that the part is cut from the stock the setup was made with. Consequences for the plan:
+    - Remove CONTOUR_NOT_COVERING_STOCK (F5) and D11.
+    - For an operation with a selected stock contour, every stock-reading law (V1, V3, (d) rapids in
+      stock, (d2)) reads the declared contour as the stock in XY, not the setup stock. Section 3.4's
+      sentence "the verifier never depends on the selection" changes accordingly.
+    - Part gouge laws (b), (b2), shank/holder, fixtures, avoid and kept parts are unchanged.
+    - The operation shows a visible, non-blocking note that its stock is declared by the user.
+    - This loosens the plan's fixed requirement "the verifier blocks any collision": a wrong contour
+      is the user's responsibility. Record it as a decision file; upstream may decide differently.
+DB. Lead arcs on stay-down links too. A link with no Z lift gets planar tangent arcs off the
+    finished pass and onto the next one. A link with a lift gets the arc in and arc out of section 3.5.
+    Extend section 3.5 "Where it applies", the Join::Floor rows of the 3D table, and G6. The arcs obey
+    the minimum radius (A8) and the V1 law.
+DC. Outside with no stock contour selected clears to the setup stock outline, with a visible
+    warning that the setup stock was assumed. The stock-contour control has an explicit
+    "Setup stock outline" option; choosing it removes the warning.
+Scope note
+The tester does not want the plan fitted to the test part. Acceptance is the generic fixtures of A10.
+A failure on a real part that the fixtures miss is answered by a new generic fixture.
+Planning document, 2026-12-13. Baseline: worktree adaptive-2d-plan-html at 00c8ca6fe. That is fork PR #4 (head 6905393b2, open-edge air entry) plus the plot fixtures, the known-bug pins and the handoff. Unless a row says otherwise, "today" means this tree. Line numbers from the earlier reports were taken at 8d4376e0c, before PR #4. The key ones (constants, gates, the swap point, the note filter) were re-checked in this tree. Others are cited as the reports give them, and may be off by a few lines.
+Numbering. "Fork PR #4" is a pull request on the fork noiuynoise/Camcraft. A bare #NNNN is an issue or PR on upstream NeoTech/Camcraft.
+Clean room. Fusion 360 / Inventor CAM behaviour is described in our own words, from Autodesk's published help only ([F1]-[F5]); no Autodesk text, image or output was copied or inspected. Each algorithm cites public literature ([L1]-[L8]) or is marked as our own design.
+Fixed user requirements (not reopened here): a 2D layer and a simple, deterministic 3D layer driven by a table; a verifier that blocks the post on any gouge or collision, with the path never altered to avoid one; stock contours from a selection (area, stock outline by default, or an open chain with a stock side extended along its tangents); arc lead-ins; a before/after plot-sheet HTML after every 2D-planner change.
+Contents
+  Summary
+  Feature set
+      Key
+      Feature table
+      Deliberately not features
+  Implementation
+      Architecture and data flow
+      Data types and interfaces
+      2D algorithms and their sources
+      Stock-contour construction and refusals
+      Arc lead-in geometry
+      The 3D table
+      Verification laws
+      Construction and repair: what stays, what goes
+      Determinism and testing
+  Migration plan
+      Phases at a glance
+      Phase details
+      Order of the 2D bugs 1-8
+      What is kept from PR #4 and the side branches
+      Auto output changes
+      Risk table
+  Open decisions for the user
+  Sources
+1. Summary
+  Where we are. Fork PR #4 makes 2D Adaptive enter open areas from the air under Auto, through a zone plan (adaptive/zones/). Safety holds on every fixture: no path within R of the part, no crossings, no hops. But eight quality and coverage bugs remain, and many open shapes are refused and fall back to the old plan. Today the 2D planners also choose link types, lift heights and entry types, and they reject plans for Z reasons. The posting layer then makes further fallback decisions of its own. There is no 2D/3D boundary.
+  Target.
+      Inputs. Three regions: stock, keep and air. The stock comes from a selected stock contour.
+      2D layer. It plans XY walks, joins (Floor(route) or Away), entry seats and arc lead-ins. It refuses by name when it cannot.
+      3D layer. It turns the 2D plan into moves by a fixed table. It makes no geometric checks and has no fallbacks.
+      Verifier. It blocks the post on a gouge, a collision, a feed link through standing stock, or a plunge into solid with a tool that cannot plunge.
+  Order of work.
+      Fix the 2D bugs, stacked on PR #4. The regression net comes first. Bugs 2 and 5 wait for Away joins with proved seats (step 4).
+      Add arc lead-ins, stacked on the bug fixes.
+      Add the new blocking verifier laws. This can start now, in parallel, and must merge before any planner repair is removed.
+      Split the layers: a byte-identical refactor first, then remove the Z-driven gates and the posting fallbacks.
+      Add stock-contour selection, with its coverage refusal in the same PR.
+      Close the parity and UI gaps.
+  Decisions for the user (section 5): combining several contours; choosing the side; the 2% rest gate; fallbacks kept or turned into refusals; the overload cap; how further Auto output changes ship; the arc that does not fit; where the arc lead-in lives; a warning for Auto's descent past the stock; what coverage means for a contour smaller than the stock.
+2. Feature set
+2.1 Key
+  Status today: Present, Partial, Missing, with path:line where known. Prefixes: gen = crates/app/src/operation/generate.rs, m2d/ = crates/motion/src/machining2d/, ad/ = m2d/adaptive/, zn/ = ad/zones/, ver/ = crates/sim/src/verify/, ui/ = crates/ui/src/egui_app/.
+  Priority:
+      Safety: the Prime Directive (never a silent wrong answer; diagnostics never hidden).
+      Parity: behaviour that Fusion's published 2D Adaptive help documents, or that the user requires.
+      Nice: low value, or a cleanup.
+  Layer: 2D XY planning; 3D the Z table; Verify blocking laws and warnings; UI panes and rows; Op the operation's validation and inputs.
+2.2 Feature table
+# | Feature / parameter | Target behaviour | Today | Priority | Layer | 
+Regions and selections | 
+F1 | Geometry: the stock to keep | The part's faces, edges or sketches set what must not be cut. Islands and nested pockets come from edges. | Present: region_for_job (gen:1284-1291); boundary containment, offset and extension in crates/app/src/operation/area.rs:108-124. | Parity | Op / 2D | 
+F2 | Stock contour = the stock outline (default) | With no selection, the stock is the setup stock's silhouette in the op frame. It is shown as a selectable item, and is the default. | Partial: inferred, never selectable. One producer, pass_start_stock::footprint (crates/app/src/operation/pass_start_stock.rs:39); the UI lists it as a fixed row (ui/geo_page.rs:139). | Parity (requirement) | Op / UI | 
+F3 | Stock contour = an area | A closed region or a face sets the stock outline. | Missing. | Parity (requirement) | Op / UI | 
+F4 | Stock contour = an open chain with a stock side | Each end of the chain is extended along its end tangent to the nearest stock edge, which closes it. The chosen side is stock. | Missing. The only related control is the "extend past" boundary control (area.rs:108-124); there is no tangent extension and no stock side. | Parity (requirement) | Op / UI | 
+F5 | Contour-coverage refusal | A selected contour that leaves real setup stock outside it on a side planned from the air is refused by name. That metal would read as air. | Missing. Not needed yet, because no contour can be selected. The risk is in the 3D map, section 5. | Safety | Op | 
+F6 | Air region and open edges | Air = the outside of the stock contour within a window. Edges are classed as wall, open or bridge. | Present: kernel region_air (crates/pathkernel/src/region_air.rs:32); zn/map.rs:72-115. | Parity | 2D | 
+F7 | Part past the stock (fold) | A part that stands past the stock joins the outline as keep. | Present: m2d/part_fold.rs:36; gen:1373-1389. | Safety | 2D | 
+F8 | Do not touch (keep-out) | Keep-out regions, verified at post. A CamCraft extra. | Present: m2d/adaptive_avoid.rs, verify_avoid. Under Auto, an avoid spec turns the air plan off (gen:1365). | Safety | 2D / Verify | 
+Clearing (2D layer) | 
+F9 | Engagement held near the set load | Each cut is measured on an in-process stock model before it is kept. Where the load cannot be held, the overload is named. | Partial: planned on the raster; cuts up to OVERLOAD_CAP = 2x the load are allowed (ad/mod.rs:124, :243). The zone plan shrinks depth, then holds the tool off (zn/clear.rs:378-398). | Safety (visibility) | 2D | 
+F10 | Target load (optimal_load, ae/D) | One width-of-cut target in (0, 0.5]. | Present: params.rs:252 variant; door at crates/motion/src/load.rs:73. | Parity | 2D / UI | 
+F11 | stepover field | Not a parameter of Adaptive. Remove it from Adaptive2D (serde-tolerant), or keep it hidden and documented as inert. | Partial (inert): stored and copied into PocketParams, but never used for spacing. Only the MCP door refuses it (crates/app/src/mcp/stepover_unread.rs). | Nice (cleanup) | Op | 
+F12 | Climb / conventional | The cut direction on every walk and lap. | Present: AdaptiveSpec.climb; wall lap ad/wall.rs:15-47. There is no climb-versus-conventional test. | Parity | 2D | 
+F13 | Open areas and bosses cleared from the air | An area that runs past, or ends on, the stock contour is entered in the air and cut inward from the open side. | Partial: fork PR #4 does this under Auto and Outside where every gate holds (m2d/adaptive_auto_air.rs:69-99). Otherwise it falls back to the old plan with AUTO_AIR_NOT_USED (:41). It is off for bands, rest and avoid (gen:1365). Bugs 1-8 apply. | Parity | 2D | 
+F13b | Air rings round a part from the air (#1950) | Contour-parallel fronts from the stock outline, cut region by region, then joined. Under Auto it is tried before the zone plan. | Present: air_plan (m2d/pocket_hsm.rs:328), plan_from_air (ad/air_rings.rs:74), air_chain, air_links, air_uncross. Fixture G (small boss, wide ring) works. Its links still choose hops and heights in 2D (ad/air_links.rs:37-85, the hop branch of ad/air_chain.rs:53-73). | Parity | 2D | 
+F14 | Closed pockets: spiral clearing | A morph spiral on star cells, growth rings, then fronts with a wall lap. | Present: ad/mod.rs:221-296 (star.rs, morph.rs, grow.rs, core.rs, rounds.rs, wall.rs). | Parity | 2D | 
+F15 | Islands | Clear round islands without slits, as one spiral where possible. | Partial: islands are slit open (ad/slit.rs, SLIT_W). Bugs J and K (two islands) hit the router cap. | Parity | 2D | 
+F16 | Narrow channels and necks: trochoidal lanes | A lane starts at the stock edge and advances into the channel at or under Max engagement. | Partial (broken): bug 1. Lanes take no loops, or sit in the air and end on a crossing (zn/troch.rs:42,245). | Parity | 2D | 
+F17 | Trochoidal method | A selectable method. It shares the 2D and 3D layers with Spiral. | Partial: it has its own second emitter (m2d/adaptive_troch.rs:228-329). It refuses arc turns, corner relief and Inside (gen:1271-1283, m2d/pocket_hsm_start.rs:95). | Parity | 2D / 3D | 
+F18 | Smallest path radius in inside corners | A user minimum radius. The corner material left is named for a rest pass. | Partial: fixed CORNER_PER_R = 0.5 r (ad/mod.rs:138) and SMOOTH_PER_R (m2d/pocket_hsm.rs:168). | Parity | 2D / UI | 
+F19 | Slot first, then spiral out | Cut a medial slot of a set width, then clear outward. | Missing. The pieces exist: ad/medial.rs and the spiral. | Nice | 2D | 
+F20 | Extra opposite-direction pass on open profiles | An optional second pass with its own width and feed. | Missing. | Nice | 2D | 
+F21 | Rest machining | Rest against previous operations, or against a previous tool given by its size. Shown on the pane. | Partial: previous operations only (crates/app/src/operation/rest_op.rs). There is no UI row (ui/mill2d_pocket_page.rs:132, "no rows on this page yet"). Rest turns the air plan off. | Parity | 2D / UI | 
+F22 | Stock to leave, wall and floor apart | Separate radial and axial values. Negative values are a separate decision; the recommendation is to keep refusing them. | Partial: one stock_to_leave, which must be at least 0 (sane.rs is_sane). The floor is set by raising Bottom Z. | Parity | 2D / 3D / UI | 
+F23 | Chord tolerance and line/arc fitting | Arcs are fitted and proved inside the legal centres at the end of the 2D layer. | Present (always on, fixed): fit_proved at 0.25 x ARC_FIT_TOL (m2d/pocket_emit.rs:93). The arc give-up to chords is at arc_cross.rs:265. | Parity | 2D | 
+F24 | Order: level by level, or area by area | Both orders. Level-major stays the default. | Partial: level-major only. | Nice | 3D | 
+F25 | Feed modulation by engagement | Slow the feed where measured engagement rises, for example in corners. | Missing for 2D. 3D Pocket has feed_opt (crates/motion/src/machining3d/feed.rs); see #4284. | Parity | 3D | 
+F26 | Corner relief (dogbone / T-bone) | A CamCraft extra. | Present: corner_relief; it reads stock_region directly (gen:1321). | Nice | 2D | 
+Visibility of what the planner knows | 
+F27 | Reachable stock left uncut is reported | Any reachable stock left above a small floor raises a named warning with its share and place. The 2% gate only chooses fallbacks. | Partial: plans under HSM_REST_MAX = 2% (m2d/pocket_hsm.rs:159) are kept silently. Fixture S posts 1.01% with no warning. The notes are dropped by entry_status_lines (crates/ui/src/egui_app/approach_page.rs:303-341). | Safety | 2D / Verify / UI | 
+F28 | Overload shown to the user | A Spiral cut over the load (up to the cap), and a worst planned load over the bound, raise EngagementExceeded with place and % of D. | Missing for Spiral: note only. EngagementExceeded is raised only for the Trochoidal clean-up. | Safety | Verify / UI | 
+F29 | Posted-path engagement measured in production | The posted level, after arcs, smoothing and linking, is measured within a bounded budget. F28 is raised from that measure. | Missing: quality::measure runs only in tests (+35% allowed), and in the Trochoidal check. | Safety | Verify | 
+F30 | Notes shown on the op page | Every planner note that affects the cut is a typed warning or a visible line. | Partial: the filter drops all but a few prefixes (approach_page.rs:303-341). | Safety | UI | 
+Links (2D routes, 3D moves) | 
+F31 | Floor link over cleared floor | The 2D layer proves an XY route over floor that is already cleared when it runs. The 3D layer adds the lift. | Partial: present but slow, and it hits its miss cap (bug 3). ROUTE_MISSES_MAX = 256 (ad/air_zones.rs:29); A* in ad/route.rs:95; swept proof in ad/lift_swept.rs:105. | Parity | 2D | 
+F32 | Away join where no floor route exists | The walk is kept and joined Away. The 3D table applies the user's retract link and entry. | Missing: the run is dropped (zn/post.rs:72-75), the leading chords are cut (:104-109), and any hop refuses the zone plan (m2d/pocket_air_seat.rs:136-138). This is the structural cause of bug 2. | Parity | 2D / 3D | 
+F33 | Microlift height (user setting) | One user lift height for floor links. It is a 3D parameter. | Partial: Spiral uses a fixed MICROLIFT = 0.3 (ad/lift.rs:48) and raises it 0.3-1.5 to avoid crossings (ad/lift_link.rs:31). Trochoidal lets the user set it. | Parity | 3D / UI | 
+F34 | Feed for non-cutting moves; G0-or-high-feed policy | Links post at a no-engagement feed, or at a high G1 feed, by policy. | Missing for Spiral: returns post at the cutting feed (m2d/microlift.rs). Trochoidal has return_feed. | Parity | 3D / UI | 
+F35 | Retract policy between passes and levels | Clearance, retract or keep-down, applied by the table. | Present: links.rs. Keep-down falls back to a lift when its proof fails (m2d/ladder_links.rs:181-211); that fallback is to be removed. | Parity | 3D | 
+F36 | Stay-down distance (max; min and graded) | Max is present. Min and the graded slider are low value. | Present (max) / Missing (min, slider). | Nice | 3D | 
+F37 | Heights, levels, stepdown, equal steps | Clearance, retract, top and bottom with offsets; max stepdown; equal steps. | Present: cut_levels_for (m2d/equal_steps.rs:42). | Parity | 3D | 
+Entry | 
+F38 | Entry seat in the air for open areas | The 2D layer picks the descent XY in the air, with room for the asked entry, or refuses by name. | Partial: zn/entry.rs picks it. But Ramp and Arc are refused there (m2d/pocket_air_seat.rs:66-74), Plunge is forced for Trochoidal (:219), and the first point is overwritten (:124-126). | Parity | 2D | 
+F39 | Straight plunge in clear air | Where the seat is in the air at every Z, the table plunges straight down, whatever entry was asked for the material. | Missing: the air descent follows Entry = Helix even in clear air (handoff; pocket_air_seat.rs:65-67). | Parity | 3D | 
+F40 | Helix entry | The asked radius and pitch are emitted as asked. If they do not fit, the 2D seat refuses by name. A pitch over the load cap is refused at validation. | Partial: helices that do not fit are narrowed to 0.6 of the room, with a note (m2d/pocket_hsm.rs:216-226). The pitch is lowered silently, with a note (m2d/adaptive_helix_pitch.rs:48). There are stand-in descents (m2d/descent.rs:139-236). | Safety | 2D (room) / 3D / Op | 
+F41 | Ramp and plunge | Angle and max leg are present. Zig-zag, profile ramp and taper are low priority. | Present / Partial: approach.rs. | Nice | 3D | 
+F42 | Arc lead-in onto the first pass (and after each Away join) | A horizontal tangent arc of a given radius and sweep ends tangent to the walk start. The descent is at the arc start. | Partial: the pocket family has arc_xy, arc_radius and arc_sweep (crates/motion/src/approach.rs:95-107), with the first ring reseated (m2d/pocket_emit.rs:75-79). The zone plan uses a straight lead-in (zn/entry.rs:1-5) and refuses arc entry in the air. | Parity (requirement) | 2D | 
+F43 | Lead-out arc | The mirror of F42 at the end of a walk before an Away join. | Missing on the Adaptive pane. | Nice | 2D / UI | 
+F44 | Pre-drilled hole entry | Enter down proved holes. Shown on the pane. | Partial: the engine has it (m2d/adaptive_predrilled.rs), but the pane has no row (predrilled_group is Pocket only); see #1449. | Parity | 2D / UI | 
+F45 | User entry, start and exit points (picks) | Points near which to enter. | Missing: picks is not destructured in the Adaptive arm (..). Picks are refused by PICK_OWED (crates/app/src/operation/pick_kinds.rs:54). There are no UI rows. See #3327 and #1448. | Parity | 2D / UI | 
+Verification (blocks the post) | 
+F46 | Wall and part gouge, (b) and (b2) | Blocks. | Present: ver/section.rs:77-151, :303. | Safety | Verify | 
+F47 | Feed crossing, (a) | Blocks. Never repaired in the 3D layer. | Partial: it blocks (ver/engine.rs:64), but the lift raise also repairs it (ad/lift_link.rs:31,183). | Safety | Verify | 
+F48 | New V1: feed link through standing stock | A non-cutting feed move (a floor link, keep-down or lead) whose swept disc meets in-process stock blocks the post. | Missing: no law reads it. Only the planner's LinkLaw and lift_swept prevent it. | Safety | Verify | 
+F49 | New V2: plunge into solid with a tool that is not centre-cutting | Blocks for such a tool. Stays advisory for a centre-cutting tool, where it is a load risk. | Partial: PlungeIntoStock and StandInDive are advisory (ver/warning.rs:236-237). Today it is caught by approach::refusal and the ladder stand-ins. | Safety | Verify | 
+F50 | V3: a descent declared "in air" lands on stock | Blocks. A backstop to the 2D seat and to F5. | Partial: prevented in the planner (in_air, dive_room). (d3) is advisory. | Safety | Verify | 
+F51 | Rapids in stock; shank and holder; fixtures; avoid; kept parts | Block. | Present: ver/engine.rs:135 and others. | Safety | Verify | 
+UI and tooling | 
+F52 | Stock-contour pick with a side toggle and a preview | Rows for outline, area or chain. A flip toggle for the side. A preview of the closed contour, including its extensions. | Missing. | Parity (requirement) | UI | 
+F53 | Rest, pre-drilled, lead-in/out and picks rows on the Adaptive pane | Drawn like Pocket's. | Missing: ui/mill2d_pocket_page.rs:117-160. | Parity | UI | 
+F54 | Plot sheet before and after | An HTML sheet after every 2D-planner change. | Present: tools/zone-plots/run.sh, make_html.py; fixtures in ad/air_zones_fixtures.rs, pins in ad/air_zones_pins.rs. | Requirement | Tooling | 
+2.3 Deliberately not features
+  Not in Fusion's 2D help [F1]-[F5]: minimum engagement, fine stepdown, flat-area detection, "keep tool down" and back-off. They are not counted as parity, and are not added without a source.
+  No gouge-avoiding change in 3D. The 3D layer never moves, shortens, lifts or swaps anything to avoid a fault. Faults are the verifier's to block.
+  Negative stock to leave: it stays refused (sane.rs) unless the user decides otherwise.
+3. Implementation
+3.1 Architecture and data flow
+Data flow: selections, regions, 2D planner, 2D plan, 3D table, verifier, post
+Selections (Op)
+Geometry: part faces/edges
+Stock contour:
+• StockOutline (default)
+• Area(region | face)
+• OpenChain + Side
+Boundary, Do not touch
+Rest source, picks
+Setup stock (3D solid)
+Regions2D (per level)
+stock = closed contour ∩ window
+keep = part section ∪ fold
+air = window − stock
+remove = stock − keep
+legal = centres off keep
+by r + leave
+verify = from inputs only
+refusals: contour, coverage
+2D planner
+zones: map, order, reach
+clearing at load (raster)
+spiral / rings / fronts / zones
+trochoidal lanes in necks
+XY uncross (law (a) in 2D)
+floor routes: Floor | Away
+entry seats (room or refuse)
+arc lead-ins (fit or refuse)
+arc fit + proof → Path2
+budgets → refuse, never hang
+named fallbacks (decision D4)
+Plan2D (data, no Z)
+levels: Shared(LevelPlan) | PerLevel(..)
+LevelPlan:
+walks: Vec<Walk> (lines + arcs)
+joins: Vec<Join> = Floor(route) | Away
+seats: Vec<EntrySeat> (xy, room, in_air)
+leads: Option<ArcLead> per walk
+left: LeftReport, notes: Vec<Note>
+guarantees G1-G6 (section 3.8)
+Params3D (user)
+levels: top, bottom, stepdown, equal
+heights: clearance, retract, lift h
+entry: Plunge | Ramp | Helix
+floor link, away link, feeds
+3D table (post_3d)
+rows: first walk / Floor / Away /
+level change / seat in air
+no geometry test, no fallback
+moves tagged by MoveRole
+Verifier (sim)
+(a) crossing · (b)/(b2) gouge
+(c) shank/holder · (d) rapids
+fixtures, avoid, kept parts
+V1 feed link in stock
+V2 plunge, no centre cut
+V3 "in air" descent hits stock
+advisory: load, left uncut,
+fallback (visible)
+Post / NC
+only if no blocking
+warning; else a visible
+diagnostic, no NC
+verify region,
+real 3D stock
+refusal by name →
+visible error
+Solid arrows are data flow. Dashed arrows are inputs the verifier reads independently of the plan: the verify region built from the inputs, and the real setup stock. The 2D planner and the op can stop with a named refusal; the 3D table cannot change a path.
+3.2 Data types and interfaces (sketch)
+These names extend the sketch in the 3D map (Plan2D, Join::Floor/Away, Params3D) with the stock-contour input and the regions. They are at sketch level: no field is final.
+// ---------- Op inputs ----------
+enum StockContour {
+    StockOutline,                              // default: pass_start_stock::footprint
+    Area(AreaRef),                             // closed region or planar face
+    OpenChain { chain: ChainRef, side: Side }, // ends extended on their tangents
+}
+enum Side { Left, Right }                      // relative to the chain's direction; a flip toggle
+struct ContourSet { items: Vec<StockContour>, combine: Combine } // see decision D1
+enum Combine { Union /* recommended */, Intersection }
+// ---------- Regions (built once per op, sliced per level where needed) ----------
+struct Regions2D {
+    stock:  Region,  // closed contour(s) ∩ window
+    keep:   Region,  // part section ∪ fold (part_fold.rs) ∪ avoid
+    air:    Region,  // window − stock
+    remove: Region,  // stock − keep
+    legal:  Region,  // centres: remove ∪ air, eroded off keep by r + wall leave
+    verify: Region,  // from the inputs only (zone_verify_region today)
+}
+fn regions_for(op: &OpInputs, level_z: f64) -> Result<Regions2D, Refusal>; // contour + coverage refusals
+// ---------- 2D layer ----------
+struct Plan2DParams {
+    r: f64, wall_leave: f64, load: f64, climb: bool,
+    method: Method2D,               // Spiral | Trochoidal { max_engagement, loop_width }
+    min_radius: Option<f64>,      // F18; None = CORNER_PER_R * r
+    lead_in: LeadIn,                // Straight | Arc { radius, sweep_deg }
+    seat_room: SeatRoom,            // from the asked 3D entry: Plunge | Helix{r} | Ramp{len}
+    budget: Budget,                 // counts only, no wall clock
+}
+fn plan_2d(rg: &Regions2D, p: &Plan2DParams) -> Result<Plan2D, Refusal>;
+struct Plan2D   { levels: Levels2D, fallback: Option<NamedFallback> }
+enum   Levels2D { Shared(LevelPlan), PerLevel(Vec<(f64 /*z*/, LevelPlan)>) }
+struct LevelPlan {
+    walks: Vec<Walk>,          // cutter-centre XY, in cut order
+    joins: Vec<Join>,          // joins[i] leads into walks[i]; joins[0] is always Descent
+    seats: Vec<EntrySeat>,     // one per Descent / Away join (indexed by the join)
+    left:  LeftReport,         // reachable stock left: area, share, places
+    load:  LoadReport,         // worst planned load, overload places
+    notes: Vec<Note>,          // typed, keyed on constants, never free text
+}
+struct Walk      { path: Path2 /* Line | Arc segments */, lead: Option<ArcLead>, kind: WalkKind }
+enum   WalkKind  { Spiral, Ring, Front, Zone, Lane, WallLap }
+enum   Join      { Descent        /* level start: the seat's entry */,
+                   Floor(Path2)   /* proved over cleared floor; empty = straight */,
+                   Away           /* no floor route: away link + a new seat */ }
+// Today Option<Return> means both "the descent" (walk 0) and "a hop"; the explicit
+// enum removes that double meaning (branch eval 1.3). FloorRouter::Link becomes Vec<Point2>.
+struct EntrySeat { at: Point2, room: SeatRoom, in_air: bool }
+struct ArcLead   { start: Point2, centre: Point2, radius: f64, ccw: bool } // ends tangent at walk start
+// ---------- 3D layer ----------
+struct Params3D {
+    levels: LevelSpec,            // top, bottom, stepdown, equal steps
+    heights: Heights,             // clearance, retract, lift h (microlift)
+    entry: Entry,                 // Plunge | Ramp { angle, max_len } | Helix { r, pitch }
+    floor_link: FloorLink,        // Microlift { h } | KeepDown
+    away_link: AwayLink,          // Retract | Clearance
+    feeds: Feeds,                 // cut, plunge, entry, link (no-engagement), rapid policy
+}
+fn post_3d(plan: &Plan2D, p: &Params3D) -> Result<Toolpath, Refusal>; // refuses only on non-finite input
+struct Move { kind: MoveKind, role: MoveRole, .. }
+enum MoveRole { Cut, Lead, FloorLink, AwayLink, Descent { declared_in_air: bool }, Rapid }
+// ---------- Verifier ----------
+fn verify(tp: &Toolpath, ctx: &VerifyCtx /* real stock, model, tool, fixtures, verify region */) -> Vec<Warning>;
+// Warning::blocks_post() decides. New blocking: FeedLinkInStock, PlungeNoCentreCut, AirDescentHitsStock.
+MoveRole is the one new piece of information that the verifier needs. It is what lets V1 tell a feed link from a feed cut. Today "a feed is cutting by definition" (3D map, risk 1). The role is set by the table and never inferred.
+3.3 2D algorithms and their sources
+Algorithm | Where (today / target) | Public source | 
+Engagement measure (contact angle of the tool on the stock front) and constant-engagement clearing | crates/motion/src/load.rs, ad/raster.rs, zn/clear.rs | [L1] Stori and Wright 2000 | 
+Morph spiral for star-shaped areas | ad/star.rs, ad/morph.rs, ad/spiral.rs | [L2] Held and Spielberger 2009; [L4] Bieterman and Sandstrom 2003 | 
+Spiral round islands, without slits (target for F15) | ad/slit.rs today; a new island spiral | [L3] Abrahamsen | 
+Trochoidal lanes along the medial line of channels and necks | zn/troch.rs, zn/medial.rs, ad/medial.rs | [L5] Otkur and Lazoglu 2007; [L6] Rauch, Duc and Hascoet 2009; the medial-axis discs follow [L2] | 
+Corner rounding with a minimum radius (F18) | ad/mod.rs:138, ad/lift.rs | [L7] bounded convex curvature; [L8] Pateloup, Duc and Ray 2004 | 
+Air rings round a part (#1950): fronts from the stock outline, inward | ad/air_rings.rs, ad/air_chain.rs, ad/air_links.rs | Our own design; the outside-in front follows [L1]. The verdict is keep as a named 2D strategy that also emits Plan2D (P4a). Its link heights and hop branch go in P4b. Whether the zone plan replaces it is measured on the plot sheet after P4, not decided here | 
+Zone map, zone order, reach from cleared space, descent in the air | zn/map.rs, zn/plan.rs, zn/entry.rs | Our own design. The entry from outside the stock is a handbook practice; the outside-in engagement front follows [L1] | 
+Floor-link router over cleared floor (A* search on a clearance map), string-pull, swept-disc proof | ad/route.rs, ad/lift_swept.rs, ad/lift_link.rs | A* is the textbook best-first search (Hart, Nilsson and Raphael, 1968). The rest is our own design | 
+Stay-down links with a turning radius | ad/link.rs:120 | Dubins shortest paths with bounded curvature (Dubins, 1957). Our own use | 
+XY crossing law (snap, drop crossing chords, split runs); self-crossing guard | ad/air_uncross.rs, ad/guard.rs | Our own design (segment intersection, computational geometry basics) | 
+Pinched-sliver removal after polygon booleans (bug 4) | Region::without_outer_slivers / without_pinched_slivers (crates/geometry/src/geo2d/slivers.rs on m/test2/sliver-fix) | Our own design. It only ever shrinks the region, and keeps the result only if the piece count is unchanged | 
+Polygon offset and booleans | crates/geometry/src/geo2d.rs | The polygon-clipping library already in use; our own wrappers | 
+Arc fitting with a proof in the legal area | m2d/arcs.rs, arc_proof::fit_proved | Our own design | 
+Stock-contour closing by tangent extension | new: crates/app/src/operation/stock_contour.rs | Our own design (elementary ray-segment geometry) | 
+Arc lead-in construction | new: zn/lead.rs (or extend zn/entry.rs) | Our own design. A tangent arc lead is shop practice, described in machining handbooks | 
+3.4 Stock-contour construction and refusals
+One swap point. Every Adaptive reader takes the outline from pass_start_stock::footprint (pass_start_stock.rs:39). It is called at gen:1353 and gen:1366. A selected contour replaces that value there. Corner relief reads stock_region directly (gen:1321), so it must be routed through the same value. The verifier keeps reading the real 3D setup stock (S8 in the 3D map), so it never depends on the selection.
+Construction
+  StockOutline. As today: the footprint of the setup stock in the op frame.
+  Area. The selected closed region or planar face, projected into the op frame, with its winding normalised to CCW outer loops and CW holes.
+  OpenChain + Side.
+      Let the chain run from P0 to Pn, with unit end tangents t0 (pointing backward out of P0) and tn (pointing forward out of Pn).
+      Cast a ray from each end along its tangent. Take the first hit on the setup stock outline (the footprint), at ray parameters s0, sn > 0.
+      The closed contour is: the extended chain, then the stock outline from the hit at Pn back to the hit at P0, walking round the outline on the chosen Side. Left or right is taken relative to the chain's direction, so the region is the outline's part on that side of the extended chain.
+      An end tangent of a curved end is the derivative at the end. A polyline end uses its last segment.
+  Combining several contours follows decision D1 (recommended: union). Then clip to the window and normalise.
+Refusals (each by name, at op validation)
+Refusal | Condition | Why it is refused, not repaired | 
+CONTOUR_EXTENSION_MISSES | A tangent ray hits no stock edge (it points away, or runs parallel to an edge) | The contour cannot be closed; guessing a closure would invent stock | 
+CONTOUR_SELF_CROSSING | The extended chain crosses itself, or the two extensions cross | The side is ambiguous | 
+CONTOUR_CROSSES_PART | An extension passes through the keep (part) region | The extension would cut the part off or read part as stock | 
+CONTOUR_DEGENERATE | Zero length, a zero-area region, non-finite points, or a chain end of zero length (no tangent) | Degenerate input gives a clean error (Prime Directive) | 
+CONTOUR_NOT_COVERING_STOCK | Real metal stands in what the contour declares as air on an open side. The test runs against the in-process stock: the setup stock minus what earlier operations removed (the prior stock that rest machining already reads). Test: (in_process_footprint − contour) ∩ air_window_of_open_sides has area > ε. Against the raw setup stock, this test would refuse every Area or OpenChain contour that is smaller than the stock, which is the feature's main use. See decision D11 | Real metal would read as air: a descent or a link in "air" would hit it. A larger contour is safe (less air, more wall). Verifier law V3 is the backstop | 
+CONTOUR_EMPTY_REMOVE | stock − keep is empty at every level | Nothing to cut; say so rather than post an empty program | 
+3.5 Arc lead-in geometry
+The lead-in is XY, so it is built in the 2D layer, as part of the walk. The 3D layer only descends at its start.
+  Inputs. The walk start P; the unit cut direction there, t; the asked radius ρ and sweep θ (default 90°, at most 90° as in approach.rs:98). Let n be the unit normal of t that points to the side the tool comes from: the air side for an air entry, the cleared side after an Away join.
+  Construction.
+      Centre C = P + ρ·n.
+      Start A = C + R(∓θ)(P − C), where R is a rotation and its sign is chosen so that the arc runs from A to P in the same rotational sense as the turn into t.
+      The arc A→P is tangent to t at P. It is a G3 (counter-clockwise) when n is to the left of t, and a G2 (clockwise) when n is to the right. Check: t = (1,0), n = (0,1), so C is above P and the arc reaches P moving in +x, which is counter-clockwise.
+      The seat is moved to A: the descent stands at A, and its room is checked at A.
+  Validity, checked in 2D before the seat is accepted. These are construction tests, not repairs.
+      The arc's centre line lies in legal ∪ air_centres (the same legal set as the walks).
+      The swept disc of the arc meets only air and floor that is already cleared, except at most the load at P (measured on the raster). An arc that enters material early would be a full-width cut.
+      The seat room at A holds the asked descent (helix radius, ramp length), or the seat is in the air.
+      The arc crosses no other walk or floor route at that level.
+  If it does not fit: follow decision D7 (recommended: refuse by name. Do not shrink the arc; that is consistent with removing helix narrowing). The user can choose Straight, or a smaller radius.
+  Where it applies. The first walk of each level, and the walk after each Away join. A Floor join lands on the floor already, so it gets no lead arc; its landing ramp is 3D. A lead-out (F43) is the mirror construction at the walk end.
+  Today's code to reuse. approach.arc_xy / arc_radius / arc_sweep (approach.rs:95-107) and the pocket reseat (m2d/pocket_emit.rs:75-79). The zone-plan entry (zn/entry.rs) replaces its straight lead with this arc.
+3.6 The 3D table
+The table is deterministic and has no geometric tests. The same Plan2D and Params3D give byte-identical moves.
+Situation | Moves emitted (role) | 
+Level start, walk 0, seat in_air = true | Rapid to clearance over the seat; rapid to retract; feed straight down to the level Z (Descent{declared_in_air}); lead arc if any (Lead); the walk (Cut) | 
+Level start, walk 0, seat in material | As above, but the descent is the asked entry (Helix, Ramp or Plunge) at the seat (Descent) | 
+Join::Floor(route), floor link = Microlift(h) | Feed up h; feed along the route at the link feed (FloorLink); feed down along the landing ramp onto the next walk start | 
+Join::Floor(route), floor link = KeepDown | Feed along the route at the floor (FloorLink). No proof and no fallback; V1 judges it | 
+Join::Away | The away link (Retract or Clearance, AwayLink/Rapid); then the seat's descent as for walk 0; lead arc; walk | 
+Next level, Shared plan | The away link, then the same table at the new Z | 
+Level list | cut_levels_for(top, approach, bottom, stepdown) (m2d/equal_steps.rs:42), unchanged. The carry_need! rerun becomes a level parameter | 
+Arcs | Emitted as fitted by the 2D layer; never given back to chords in 3D | 
+The parameter checks that can be done up front move to op validation, for example a helix pitch whose lap exceeds the load cap. They refuse there; they never change the path later.
+3.7 Verification laws
+Law | Reads | Today | Target | 
+(a) Feed crossing | Feed moves at one depth | Blocks (ver/engine.rs:64); also repaired by the lift raise | Blocks only. The lift raise is removed | 
+(b) Tangency gouge; (b2) solid with the real tip | The verify region's edges and the model section above each move; ramps and helices on the deepest section | Blocks (ver/section.rs:77-151, :303) | Unchanged. It is the gouge gate for the 3D layer | 
+(c) shank/holder, (c4) kerf, (c2) bands vs fixtures, (d) rapids in stock, (d2) rapids vs fixtures; avoid; kept parts | Tool assembly and the real stock | Block | Unchanged | 
+V1 Feed link through standing stock (new) | Every move with role FloorLink, Lead (before P) or AwayLink at feed: the swept tool disc at its Z against the in-process stock (verify's own dexel or section model, updated by the earlier cut moves) | Not read. Only the planner's LinkLaw/lift_swept prevent it | Blocks when the removed volume exceeds ε (a film tolerance, like REST_STOCK_FILM). Lands before any planner link proof is removed | 
+V2 Plunge into solid, tool not centre-cutting (new blocking) | Descent moves against the in-process stock, plus the tool's centre-cut flag | PlungeIntoStock, StandInDive, PlungeTooDeep advisory (ver/warning.rs:233-237) | Blocks for a tool that is not centre-cutting (a collision). Stays advisory for a centre-cutting tool (a load risk) | 
+V3 Descent declared in the air hits stock | Descent{declared_in_air: true} against the real stock | Prevented by the planner (in_air, dive_room); (d3) advisory | Blocks. A backstop for the seat and for the contour-coverage refusal | 
+Engagement exceeded (F28, F29) | The posted level, measured within a bounded budget | Trochoidal clean-up only | Advisory and visible; a threshold that blocks is decision D5 | 
+Area left uncut (F27) | LeftReport | Advisory, and silent under 2% | Advisory and always visible above a small floor (decision D3) | 
+Strategy fallback | Plan2D.fallback | Advisory StrategyFallback | As decision D4 says | 
+Rule. A blocking warning stops the post and shows a diagnostic with its place. Nothing in the 3D layer or the post reacts to a warning by changing the path.
+3.8 Construction and repair: what stays, what goes
+The requirement "the path is never altered to avoid a gouge" is about repair: a finished path is detected as bad and then patched. Building the path inside the legal area in the first place is construction, and it stays. This follows the 3D map, section 6.
+Kind | Items | Fate | 
+Construction (2D) - stays | Legal centres (erode by r + leave; zn/map.rs:72; pocket_seat.rs:69); the part fold; load control (depth shrink, hold-off; zn/clear.rs:378-398); the XY crossing law (air_uncross, guard); the arc fit and its give-up to chords at the end of 2D; the floor route answering Floor or Away; the entry seat (room, or refuse); arc lead-ins; budgets as refusals | Kept in the 2D layer | 
+Z-driven gates inside 2D - removed | HOP_BUDGET and levels in over_budget (m2d/pocket_hsm.rs:128-145); any hop refusing the zone plan (pocket_air_seat.rs:136-138); HOP_CAP (ad/lift.rs); link heights in 2D (LIFTS, high, late); entry-type gating and forced Plunge (pocket_air_seat.rs:66-74,219,229-234); first-point overwrite (:124-126); helix narrowing (m2d/pocket_hsm.rs:216-226); dropping unlinked runs and cutting leads (zn/post.rs:72-75,104-109) | Removed. A dropped run becomes Join::Away; a seat with no room refuses | 
+Posting repairs (3D) - removed | Keep-down → lift (m2d/ladder_links.rs:181-211); helix → ramp → plunge stand-ins (m2d/descent.rs:139-236, descent_dive.rs:184); lift raise (ad/lift_link.rs:31,183); the helix pitch lowered (adaptive_helix_pitch.rs:48, which moves to validation); the Trochoidal second emitter (adaptive_troch.rs:228-329) | Removed. Verifier laws V1-V3, (a) and (b) report instead | 
+Strategy fallbacks (2D, named) | Offset rings (m2d/pocket_hsm.rs:61-92); Auto → plain (adaptive_auto_air.rs:80-98); microlift → whole spiral (ad/lift.rs:302-310); ring order → Auto | Decision D4 (recommended: keep, named) | 
+What the 2D layer guarantees (from the 3D map):
+  G1: every cutting centre, arcs included, is legal.
+  G2: no walks cross at one depth, and no Floor route crosses a walk or another route in XY.
+  G3: every Floor route sweeps only floor that is already cleared.
+  G4: every seat has room for the asked entry, or is in the air.
+  G5: the walk order fits the entries (the solid-start rule).
+  G6: every lead arc obeys section 3.5.
+V1 and V3 then check G3 and G4 independently.
+3.9 Determinism and testing
+  Determinism.
+      No wall clock: budgets are counts (ad/budget.rs, zn/clear.rs caps, router misses, MOVE_BUDGET counted on 2D walks).
+      Every sort uses a total order (f64::total_cmp with an index tie-break).
+      No hash-map iteration order reaches the output.
+      Tolerances are named constants.
+      The existing nm-perturbation twins (ad/tests.rs, the 32 nm slot twin) are extended to the zone plan.
+  Fixtures.
+      Existing: ad/air_zones_fixtures.rs (A-U, the load-0.5 "5" variants, the Trochoidal "t" variants).
+      To add: one fixture per contour kind (area, outline, chain + left, chain + right); one per contour refusal; arc lead-ins (fits, does not fit); an island spiral.
+      All are synthetic. The user's part is reproduced only locally, never committed.
+  Pins. ad/air_zones_pins.rs holds 28 known-bug pins, each #[ignore = "known 2D bug, see NOTES"] and asserting the good outcome. A fix un-ignores its pins and never loosens a check. The branch evaluation found four gaps; fix them in P1, before the pins are relied on:
+      Safety invariants on every fixture. Nothing within R of the keep, nothing off legal, no crossings, the descent in the air: today these are asserted in Rust only for A-G (air_zones_tests.rs:82-110, gated_at). For H-U they are checked only by scan.py. Add them, un-ignored, to every fixture that plans.
+      gated_at mixes 3D. It asserts z.hops()==0, over_budget(&z.travel,1) and "the first walk leaves the helix". These change by design in P4.
+      walk_kinds parses note wording. If the text changes, a t pin gives a false red. Use a typed walk kind.
+      "Every walk cuts" changes meaning once Away-joined runs are kept. Restate it as "no walk is pure air".
+    The R/Rt (about 23 min each in debug) and J/K/O pins stay ignored until bug 3 is fixed, or they get a release-profile lane.
+  Plot sheet. After every 2D-planner change:
+      tools/zone-plots/run.sh <dir> for before and after. Note: run.sh is named in the handoff but is not committed. Until it is, use the by-hand recipe in tools/zone-plots/README.md; committing it is a P1 item;
+      python3 tools/zone-plots/make_html.py <after> --before <before> --notes <md> -o sheet.html;
+      the HTML attached to the PR.
+  Byte-identical golden tests for refactor phases: the posted NC of the example catalog and of the fixtures must not change.
+  Verifier negative tests. Build a bad Toolpath directly and check that the law blocks:
+      V1: a feed link through a standing block;
+      V2: a plunge into solid with a tool that is not centre-cutting;
+      V3: an "in air" descent onto stock.
+    Also check that each law passes a clean path.
+  3D table tests. One test per table row, on a hand-built Plan2D. Assert the exact moves.
+  Gate practice (from the handoff):
+      one private CARGO_TARGET_DIR per worktree, never shared;
+      at least 30 GB free;
+      the quick gate run detached: CARGO_INCREMENTAL=0 cargo xtask gate quick --base origin/main, 2.5-3 h cold.
+4. Migration plan
+4.1 Phases at a glance
+Phase | Goal | Branch / PR | Depends on | Changes Auto output? | 
+P0 | Baseline: open-edge air entry | Fork PR #4 (m/test2/air-entry-mgr), frozen | - | Yes, already decided by the user (2026-12-11, BREAKING; decision record docs/decisions/6102-open-edge-air-entry.md item 3) | 
+P1 | Fix 2D bugs 1-8 | m/test2/adaptive-2d-fixes (+ m/test2/sliver-fix merged in), PR stackOn: 4 | P0 | Yes, for open areas only (new in P0 and unreleased) | 
+P2 | Arc lead-ins | Third branch, stacked on the P1 PR | P1 | Only where the user picks an arc lead (the default stays Straight) | 
+P3 | Verifier: V1, V2, V3 blocking; visible warnings (F27-F30) | An independent branch from the P0 base; its own PR | None (it can start now) | No path change. New blocks and warnings can appear | 
+P4a | Layer boundary: Plan2D / post_3d as a pure refactor | Stacked on P2 | P2 | No (byte-identical) | 
+P4b | Remove Z-driven gates from 2D; Join::Away with seats (fixes bugs 2 and 5) | Stacked on P4a | P4a | Yes (decision D6) | 
+P4c | Remove posting repairs; one emitter for both methods | Stacked on P4b | P4b, P3 merged | Yes, closed pockets too (decision D6) | 
+P5 | Stock-contour selection | Stacked on P1 (it can run in parallel with P4) | P1 and P3 (V3 is in its exit test); the coverage refusal in the same PR | No for the default (StockOutline is byte-identical) | 
+P6 | Parity and UI rows | Small PRs after P4c | P4c | Per item; mostly new options with defaults that do not change output | 
+4.2 Phase details
+P0 - Baseline (fork PR #4)
+  Goal: open-edge air entry for Spiral and Trochoidal, by the zone plan. Reviewed and fully gated (quick gate 410/410).
+  Action: none. It is frozen, and the merge is on hold for the user. Nobody pushes to it.
+  Exit test: merged by the user.
+  Removed: nothing.
+P1 - 2D bug fixes
+  Goal: the zone plan engages on the open fixtures, with less refused and less left; Trochoidal lanes cut. Order: section 4.3.
+  Branch: m/test2/adaptive-2d-fixes. First merge it into m/test2/sliver-fix; then build and test the sliver fix (done by the evaluation: it compiles and the narrow tests pass, including the N pin; the full gate is not run); then carry only without_outer_slivers and its tests (section 4.4). PR with stackOn: 4.
+  Files: crates/geometry/src/geo2d/slivers.rs (new, from m/test2/sliver-fix); zn/map.rs, zn/clear.rs, zn/troch.rs, zn/path.rs; ad/air_zones_pins.rs, ad/air_zones_fixtures.rs, ad/air_zones_tests.rs (the safe(z) assert, typed walk kinds); tools/zone-plots/run.sh (new); ad/air_zones.rs, ad/route.rs, ad/lift_link.rs; ad/raster.rs (bug 8); crates/app/src/operation/area.rs (minus_standing).
+  Exit test:
+      each bug's pins in air_zones_pins.rs are un-ignored and green;
+      the N synthetic pin plans from the air with about 0% left;
+      R/Rt refuses or plans in a bounded count, not in about 1371 s;
+      the before/after plot-sheet HTML is attached;
+      the quick gate is green.
+  Removed: the lobe pass in pieces() (held until a red case exists), and the per-link clearance-map rebuild. No check is loosened. The hop refusal, dropped runs and lead cut stay until P4b.
+  Bugs 2 and 5 are only re-measured in P1. Their fix needs a 2D seat with proved room behind an Away join (P4b; see the note under section 4.3).
+P2 - Arc lead-ins
+  Goal: an arc lead-in (F42) on the first walk of each level and after each Away join, built as in section 3.5. The zone plan stops refusing an Arc entry in the air.
+  Files: zn/entry.rs (or a new zn/lead.rs); pocket_air_seat.rs:66-74 (lift the arc refusal for the lead only); crates/motion/src/approach.rs (reuse arc_xy, arc_radius, arc_sweep); ui/mill2d_pocket_page.rs (the lead row, F53); m2d/pocket_emit.rs:75-79.
+  Exit test: arc fixtures (fits, does not fit, so refused by name); the lead tangent at P within the arc-fit tolerance; the plot sheet; the gate.
+  Removed: the straight-lead-only rule in the zone plan.
+P3 - Verifier laws and visible diagnostics
+  Goal: V1, V2 and V3 block. F27-F30 become typed, visible warnings: overload, left uncut above a floor, helix narrowed while that still exists, and the posted-path engagement measure. A descent in the air past the stock (Auto from the air, R12) gets an advisory warning, because fixtures are not modelled.
+  Files:
+      crates/sim/src/verify/engine.rs and warning.rs (blocks_post, new variants);
+      move tagging: a MoveRole on the toolpath, set today by the emitters (m2d/levels.rs, ladder_links.rs, microlift.rs, descent.rs);
+      gen (warning raising);
+      crates/ui/src/egui_app/approach_page.rs:303-341 and the issues card.
+  Exit test: the negative tests of section 3.9; the example catalog and every fixture produce no new block, or each new block is shown to be a real fault and filed; the gate.
+  Removed: nothing. It only adds checks.
+  Why early: P4c deletes the posting-layer link proofs (keep-down → lift) and the stand-in descents, and the 2D floor-route proof may be retired only after V1 exists. Those are today the only guards against a feed through stock and a non-centre-cutting plunge (3D map, risks 1 and 2). P3 must merge first.
+P4a - Layer boundary as a refactor
+  Goal: introduce Regions2D, Plan2D, Join, EntrySeat, Params3D and post_3d. Today's planners fill Plan2D, and today's ladder becomes post_3d, with the current fallbacks still inside it.
+  Files:
+      m2d/pocket_hsm.rs (Planned → Plan2D);
+      ad/air_zones.rs, zn/post.rs;
+      m2d/pocket_over.rs, pocket_emit.rs, levels.rs, ladder_links.rs, microlift.rs;
+      gen:1249-1470 (split PocketParams into the 2D and 3D halves).
+  Exit test: byte-identical NC on the example catalog and on all fixtures, plus the gate.
+  Removed: nothing in behaviour. The MIX tuple Planned goes.
+P4b - Remove Z-driven gates from 2D
+  Goal: the 2D layer never judges a plan by hops, levels, link heights or entry type.
+  Files: m2d/pocket_hsm.rs:128-145; m2d/pocket_air_seat.rs; zn/plan.rs (second seat); ad/lift.rs, ad/lift_link.rs, ad/air_links.rs, ad/air_chain.rs; zn/post.rs.
+  Exit test:
+      the bug-2 pins (H, I, L, T, U, M, Q) and bug-5 pins (E, P) are un-ignored: runs kept and joined Away, a second seat per level, each seat with proved room;
+      the table tests;
+      the plot sheet;
+      an NC diff list of the example catalog reviewed under decision D6;
+      the gate.
+  Removed: HOP_BUDGET, levels in over_budget, the z.hops()>0 refusal, HOP_CAP, LIFTS/high/late in 2D, entry gating, forced Plunge, the first-point overwrite, helix narrowing, dropped runs, cut leads and the zone plan's hop refusal.
+P4c - One 3D emitter, no posting repairs
+  Goal: post_3d is the table of section 3.6 for both methods.
+  Files: m2d/ladder_links.rs, descent.rs, descent_dive.rs, adaptive_helix_pitch.rs (moves to validation, crates/app/src/operation/types/sane.rs), adaptive_troch.rs:228-329, microlift.rs.
+  Exit test:
+      the table tests;
+      the V1/V2/V3 negative tests still block;
+      the Trochoidal fixtures through the shared emitter;
+      the straight plunge in clear air (F39);
+      the catalog NC diff under D6;
+      the gate.
+  Removed: keep-down → lift, stand-in descents, the lift raise, the helix pitch lowering, the Trochoidal second emitter, and the carry_need! rerun (it becomes a level parameter).
+P5 - Stock-contour selection
+  Goal: F2-F5 and F52. StockContour on the op, the construction of section 3.4, the swap at footprint, corner relief routed through it, and the UI rows with a flip toggle and a preview.
+  Files:
+      crates/app/src/operation/types/params.rs (a new field with a serde default of StockOutline);
+      crates/app/src/project/params.rs;
+      a new crates/app/src/operation/stock_contour.rs;
+      pass_start_stock.rs, gen:1321,1353,1366;
+      crates/ui/src/egui_app/geo_page.rs:139;
+      the MCP DTOs.
+  Exit test:
+      a fixture per kind and per refusal;
+      the default (StockOutline) is byte-identical;
+      a contour with real (in-process) metal in its declared air on an open side is refused by name; a contour whose outside was cleared by an earlier op passes; and V3 blocks the same case when the op check is bypassed in a test;
+      the plot sheet; the gate.
+  Removed: the inferred-only outline row.
+P6 - Parity and UI
+  Each item is a small PR with its own pins.
+  New rows:
+      rest (F21);
+      pre-drilled (F44);
+      picks (F45; first destructure picks in the Adaptive arm, and either read it or refuse it by name);
+      lead-out (F43).
+  New settings:
+      microlift height and link feed as 3D parameters (F33, F34);
+      minimum path radius (F18);
+      floor stock to leave (F22).
+  New behaviour: feed modulation (F25, #4284); the island spiral (F15); order by area (F24).
+  Cleanup: remove the inert stepover from Adaptive (F11).
+  Nice items: slot first (F19) and both ways (F20).
+4.3 Order of the 2D bugs 1-8 (within P1)
+Step | Bug | Why in this place | Pins / exit | 
+0 | (net) | The regression net comes first:
+    a shared safe(z) assert, un-ignored, on every fixture that plans: legal, keep at least R, link legs in legal, no crossing, descent in the air;
+    typed walk kinds;
+    commit run.sh.
+  This way every later fix that makes more fixtures plan is also checked for gouges | The safe(z) assert is green on A-G and on every newly planning fixture | 
+1 | 4 - "loop crosses itself" | without_outer_slivers on rest in Map::new is the proven fix. The lobe pass is held back (section 4.4). It is shrink-only, so it is safe to land first | The N pin un-ignored | 
+2 | 3 - floor-link router slow and capped | Cache or patch the clearance map instead of rebuilding it per link (ad/air_zones.rs:107-111), try the short return before A*, and bound the corridor. The miss budget stays as a never-hang refusal. Fewer misses also mean fewer unreached runs (bug 2) | J, K, O, R/Rt pins; R within a bounded count, cheap enough to un-ignore | 
+3 | 2 - runs no floor link reaches (measure only) | Re-measure after step 2. The structural fix (the run kept, joined Away, at a 2D seat with proved room) needs the boundary, so it is in P4b. P1 does not lift the hop refusal: see the note below the table | H, I, L, T, U, M, Q pins stay ignored unless step 2 turns them green | 
+4 | 5 - "cannot reach spiral zone 3" (measure only) | A second seat per level (zn/plan.rs:73-80) is the fix. It uses the same Away join and seat, so it is also in P4b | E, P pins (P4b) | 
+5 | 1 - trochoidal lanes never cut | The evaluation found two causes:
+    The load gate is all-or-nothing over the whole lane (zn/troch.rs:198-229). One bad loop at the mouth shrinks the pitch of every loop, until "takes no loops".
+    post_lane returns silently when there is no descent room (:252-255). That return is a silent path, and must get a note.
+  The fix is a per-loop advance, with the lane started from cleared space. It needs working zones and links first | Qt, Q5t, P5t, Mt, E5t pins; Mt leaves no more than M; a note on every early return | 
+6 | 6 - reachable stock left uncut | Corner crescents (A, B, D) and the S boss strip. Easier to judge once 2-5 settle. It ties to decision D3 | A, B, D, S left-area pins | 
+7 | 7 - wasted motion | Quality only: passes that cut nothing, neck stacks of cross-passes, rings arcing through the air | Air-share and pass-count pins on S, H5, E5t, Q5t, G | 
+8 | 8 - link legs read above the bite on the raster | An untraced difference between the raster and exact geometry. Trace it before V1 relies on a stock model: V1 must not inherit a raster artefact | A raster-versus-exact pin on C, S, H5 | 
+Why P1 does not lift the zone plan's hop refusal (checked in code: pocket_air_seat.rs:134-138, ladder_links.rs:166-260, pocket_hsm.rs:132-145). Today the emitter would post a hop as a retract followed by a descent at the run start, in stock. Nothing in 2D proves room there. The descent relies on the ladder's restart:
+  a helix or ramp, with named stand-ins (the repairs that P4c deletes);
+  or a plunge with an advisory-only PlungeIntoStock. This is the case under the Trochoidal zone plan, where Plunge is forced (:219).
+HOP_BUDGET = 8 would also still refuse S (11 runs). Lifting the refusal in P1 would therefore loosen a check and lean on the repairs the plan removes. The run is kept only once it gets a 2D seat with proved room (P4b), which is the evaluation's order: boundary first, then C-items.
+4.4 What is kept from PR #4 and the side branches
+From fork PR #4, by the 3D-map split:
+  Kept as the 2D layer:
+      the zone plan ad/zones/ (map, plan, clear, path, entry, troch, medial), with its LoadOracle/FloorRouter traits, which keep it portable to the path kernel (#4895);
+      ad/air_zones.rs as the adapter;
+      the part fold;
+      the open-band law (open_band.rs);
+      the Auto air hook (adaptive_auto_air.rs);
+      the verify-region widening built from the inputs (zone_verify_region).
+  Reworked:
+      in P1: the router speed and the Trochoidal lanes;
+      in P4b: zn/post.rs (dropped runs, lead cut), the second seat, and pocket_air_seat.rs (hop refusal, forced Plunge, entry gating, first-point overwrite).
+  Kept as tooling: the fixtures, pins, plot tools and NOTES on m/test2/adaptive-2d-fixes.
+Branch verdicts (from the worker eval-adaptive-branches, branch-eval.md)
+Verdict words: keep (as is), keep+move (sound, but in the wrong layer), rework, drop. The phase column says where the verdict is carried out. In the evaluation's words, "nothing in PR #4 is unsafe today: every C-list item refuses or cuts less, and none cuts more."
+Branch | Component | Verdict | Phase | Note | 
+Fork PR #4 - m/test2/air-entry-mgr (6905393b2; about 6.4k lines of code and tests) | 
+ | Zone map zn/map.rs; clearing at load zn/clear.rs; descent room zn/entry.rs; helpers zn/path.rs, zn/medial.rs, zn/clear/rate.rs | keep | - | The core of the 2D layer: construction, with named caps | 
+ | The sweep and the standing update in zn/post.rs:118-127; the crossing law ad/air_uncross.rs | keep | - | Cuts less, never more; law (a) still blocks | 
+ | Safety inputs: region_air/kernel_air, part_fold/adaptive_part_air, zone_verify_region, zone_left + AreaLeftUncut, narrow_from_air, the open-band rule, the air_stock wiring in gen:1365-1389 (the contour swap point) | keep | P5 uses the swap point | Fix the stale doc in kernel_air.rs:1-7 ("Auto never reaches it") | 
+ | Auto from the air (adaptive_auto_air.rs) | keep, flagged | P3 | The user's BREAKING decision. Only a note today; it needs a visible warning (R12) | 
+ | First-pass descent: the helix west point inserted into the walk (zn/clear.rs:288-298) | rework (small) | P4a | 2D emits the seat and its room; the 3D table places the helix start | 
+ | Zone order, one descent per level (zn/plan.rs:32-90) | rework | P4b | A second seat behind an Away join replaces "cannot reach zone N" (bug 5) | 
+ | Unreached runs dropped (zn/post.rs:61-82) | rework | P4b | The run is kept and joined Away at a seat with proved room (bug 2) | 
+ | Leading chords cut when the landing misses (zn/post.rs:99-115) | drop | P4b | Land on the start, or join Away | 
+ | Trochoidal lanes (zn/troch.rs:118-287) | rework | P1 | A per-loop advance; the lane starts from cleared space; a note on every early return (bug 1) | 
+ | Floor router Links (ad/air_zones.rs:84-152) | rework | P1 (speed), P4a (type) | Keep the swept proof and the miss budget (never hang). Cache the clearance map; try the short return before A*. The join becomes an XY route, and the heights go to 3D (bug 3) | 
+ | air_zones_with (ad/air_zones.rs:207-264) | keep+move | P4a / P4b | Keep the fresh-stock replay (worst, rest, marks); drop hops and travel-for-budget | 
+ | pocket_over_opened with its pre hand-in (pocket_over.rs:45-134) | keep+move | P4a | The natural 2D→3D seam; grow it into Plan2D | 
+ | seated gates (pocket_air_seat.rs:111-158) | rework | P4b | Keep the crossing, load and rest gates as 2D, and seat room as a refusal. Drop the redundant first-point overwrite, the hop refusal and levels in the budget | 
+ | Entry gating: a ramp or arc refuses the zone plan (pocket_air_seat.rs:63-88) | drop | P2 (arc) / P4b (ramp) | The seat guarantees room for the asked entry, or refuses by name | 
+ | Trochoidal: forced Plunge, Retract refused (pocket_air_seat.rs:207-249) | drop | P4b | The 3D table applies the user's entry and return. The engagement re-measure becomes an advisory reading | 
+ | trochoidal_planned dispatcher / posted second emitter (adaptive_troch.rs:169-330) | keep / drop | P4c | posted is inherited from main; PR #4 only extracted it | 
+ | hsm_judged extraction | keep | P4b | The inherited HOP_BUDGET and levels inside it go in P4b | 
+m/test2/adaptive-2d-fixes (00c8ca6fe, about 1.5k lines) | 
+ | Fixtures air_zones_fixtures.rs (33) | keep | all | Pure input (area, stock, load, method); they survive any split | 
+ | Pins air_zones_pins.rs (28) | keep, rework the asserts | P1 | Add the safety invariants to every fixture that plans; type the walk kinds; restate "every walk cuts" (section 3.9) | 
+ | Plot tools, NOTES, README, handoff and 3D map | keep | P1 | Commit the missing run.sh. The docs were found accurate against 6905393b2 | 
+m/test2/sliver-fix (2c9af773e), merged with adaptive-2d-fixes (local eb820d899) | 
+ | Region::without_outer_slivers / without_pinched_slivers (crates/geometry/src/geo2d/slivers.rs) and the callers in zn/map.rs and area.rs | The merged tree compiles. The narrow tests pass: 7 sliver unit tests, 3 integration tests, the D-bar motion test, the N pin with --include-ignored, and the app guard. The full gate and the other ignored pins were not run. The algorithm is shrink-only, conservative and panic-free; the even-odd versus non-zero fill rules are acceptable, and a code comment should say why. | 
+ | without_outer_slivers, used on rest in Map::new | keep | P1 step 1 | This is the proven fix for bug 4. A counterfactual run showed that removing it makes N fail again with "loop crosses itself". Un-ignore the N pin with it | 
+ | without_pinched_slivers (the algorithm) | keep, unproven | - | Sound, but no synthetic boolean needs it yet. Build a red case from a real boolean before relying on it | 
+ | The lobe pass inside pieces() on every call | drop for now | P1 | Not needed for N (counterfactual), and it adds a Clipper pass per call. Re-add it only with a red case | 
+ | The lobe pass in area.rs::minus_standing | hold | P1 (later) | Safe: a smaller pocket means a larger keep. It is aimed at the user's part, but has no synthetic red case. Pin it with a synthetic pinching shape before merging | 
+ | Tests slivers_tests.rs, region_slivers.rs, the D-bar motion test | keep | P1 | Relabel area_sliver_tests.rs as a path guard, not a regression pin | 
+The evaluation's carry order compared with this plan
+# | Evaluation step | This plan | Same? | Why it differs | 
+1 | Regression net (safe(z) on every fixture, typed walk kinds, run.sh) | P1 step 0 | Yes | - | 
+2 | Outer-sliver fix; hold the lobe pass | P1 step 1 | Yes | - | 
+3 | Plan2D boundary | P4a | Later | The router speed work (bug 3), the Trochoidal lanes (bug 1) and the quality bugs 6-8 are 2D-only and loosen no check. They can ship on the bug-fix PR stacked on #4, as the handoff plans, without waiting for a refactor across many files. The boundary still comes before any C-item is removed | 
+4 | Remove PR #4's C-items; unreached runs become Away | P4b | Yes (after the boundary) | Checked in code: lifting the hop refusal before there are seats with proved room would put the descent on the ladder's stand-ins, or on an advisory-only plunge (note under 4.3) | 
+5 | Router speed + bug 8 | P1 steps 2 and 8 | Earlier | As for row 3. Bug 8 must be traced before V1 relies on a stock model, and P3 can start at once | 
+6 | Second seat (bug 5); Trochoidal lanes (bug 1) | Bug 5 in P4b; bug 1 in P1 step 5 | Bug 5 same; bug 1 earlier | The lane fix (a per-loop advance, the start in cleared space, a note on early returns) does not depend on Away joins | 
+7 | 3D table + the blocking laws, the laws before the guards go | P3 (laws) is a parallel branch that can start now; P4c (table) needs P3 merged | Stricter | The laws add checks only, so landing them early carries no risk and gives them time to find faults in today's output | 
+8 | Quality (bugs 6, 7) | P1 steps 6-7 | Earlier | 2D-only; the plot sheet judges them | 
+9 | Stock contours, refusing a contour that does not cover the stock | P5, after P1 and P3 | Yes | The coverage test is judged against the in-process stock (D11). Against the raw setup stock it would refuse the feature's main use | 
+10 | Arc lead-ins, last, in the 3D table | P2, right after the bug fixes, in the 2D layer | No | Your stated order is "fix the 2D bugs, then arc lead-ins", on a branch stacked on the bug-fix PR. The arc's swept disc must be proved over air or cleared floor, which is a 2D stock question, and the 3D table makes no checks. Decision D9 records the alternative | 
+The same as the evaluation: the floor-route proof (LinkLaw, lift_swept) stays in 2D until V1 exists; the Trochoidal second emitter goes once the shared 3D table exists; AirZones::hops() and the 3D lines in gated_at go in P4b. The evaluation's new item, that AUTO_FROM_AIR is a note only and should be a Warning, is in P3, risk R12 and decision D10.
+4.5 Auto output changes
+  Already decided. Fork PR #4 makes Auto plan from the air where every gate holds. This is a BREAKING change the user chose on 2026-12-11, recorded in docs/decisions/6102-open-edge-air-entry.md, item 3. The "byte for byte" comments in params.rs:300-302 and m2d/pocket_hsm_start.rs:22 are therefore already out of date for open areas. They should be corrected together with PR #4 or P1. Merging PR #4 is the decision point for that change.
+  Still to decide (D6).
+      P1 and P2 change only output that is new in PR #4 and not yet released.
+      P4b and P4c change output for closed pockets too: no stand-in descents, no keep-down → lift, and walks no longer dropped. Some ops that post today will refuse by name instead.
+  Evidence for each output-changing PR:
+      the before/after plot sheet;
+      an NC diff list of the example catalog: changed, unchanged, newly refused, newly planned;
+      the count of each warning before and after;
+      a decision record entry.
+4.6 Risk table
+# | Risk | Likelihood / impact | Mitigation | 
+R1 | A feed link through standing stock goes unseen once the planner link proofs go | Medium / high (broken tool) | P3's V1 merges before P4c removes the posting guards, and the 2D floor-route proof stays until V1 exists. Bug 8 is traced first. The 2D layer keeps G3 as construction too | 
+R2 | A non-centre-cutting tool plunges into solid once the stand-ins go | Medium / high | V2 blocks before P4c. Validation refuses Plunge with such a tool unless the seat is in the air or on a proved hole | 
+R3 | A selected contour smaller than the stock reads metal as air | Medium / high | CONTOUR_NOT_COVERING_STOCK against the in-process stock, in the same PR as the swap (D11); V3 as the backstop; the verifier reads the real stock | 
+R4 | More refusals after the repairs are removed, so users see errors where they got NC before | High / medium | Visible by design. Measure it by the catalog diff (D6). Fix the common cases in 2D (seat search, Away joins) before P4c merges | 
+R5 | Bugs 2 and 5 stay open until P4b; open parts keep falling back to the old plan meanwhile | High / low | Visible: named fallbacks (AUTO_AIR_NOT_USED). The P1 router fix reduces them. Away seats add retract travel later, and the plot sheet and the catalog diff show the count | 
+R6 | Runtime: the zone plan and the posted-load measure exceed the test budgets (#3163) | High / medium | Count budgets; the measure under its own budget, with "not measured" named when it is exceeded; heavy-lane tests | 
+R7 | The raster and exact geometry disagree (bug 8), giving false V1 blocks or a missed overload | Medium / medium | Trace bug 8 in P1. V1 uses the verifier's own stock model, not the planner raster | 
+R8 | The P4a refactor is not byte-identical, and hides behaviour changes | Medium / medium | Golden NC on the catalog and the fixtures is a hard exit test | 
+R9 | A stacked-branch pile-up while PR #4 waits for the user | High / low | P3 is independent. P5 can branch from P1. Keep each PR small | 
+R10 | Shared cargo target dirs give false greens | Known / high | One private target dir per worktree (handoff rule); gates from a clean target | 
+R11 | The verify region trusts its inputs: a wrong outline opens false air | Low / high | Keep part_fold and the input-only construction; V3; fixtures are not modelled, and a note says so | 
+R12 | Auto now descends in the air past the stock, where clamps sit. Fixtures are not modelled, and the only signal is the note AUTO_FROM_AIR (adaptive_auto_air.rs:37), not a Warning | Medium / high (a clamp hit) | P3 raises an advisory Warning for every descent declared in the air past the stock until fixtures are modelled. With modelled fixtures, (c2)/(d2) block. Flagged by the branch evaluation; this is the user's decision of 2026-12-11, not undone here | 
+R13 | Conflict with upstream work in the same files (#6643 one roughing op, #6241 the helix pitch hold, #6512 Do not touch) | Medium / medium | Check upstream before each phase; follow #6643's direction for the UI work in P6 | 
+5. Open decisions for the user
+# | Question | Options | Recommended | Why | 
+D1 | How do several stock contours combine? | (a) union; (b) intersection; (c) one contour per op only | (a) union, with each open chain first closed against the stock outline | A larger stock is the safe direction (more wall, less air), and intersection makes the risk of R3 more likely. Coverage is still checked on the result | 
+D2 | How is the stock side of an open chain chosen? | (a) a Left/Right flip toggle in the panel, with a preview arrow; (b) a click in the viewport; (c) both | (a) first, then (b) later | Deterministic and stored as data, and testable through MCP. A click can later just set the same field | 
+D3 | The 2% rest gate: may reachable stock under 2% be left without a named warning? (Fixture S: a 2 x 18 mm strip, 1.01%) | (a) keep it silent under 2%; (b) always warn above a small area floor, and keep 2% only as the fallback trigger; (c) refuse above the floor | (b): AreaLeftUncut with its share and place whenever the left area exceeds about 1 mm² or 0.1% | Prime Directive: never hide a diagnostic. A refusal would be too strict for crumbs a finish pass removes | 
+D4 | Strategy fallbacks (Offset rings, Auto → plain, microlift → whole spiral): kept or refused? | (a) keep, named, with StrategyFallback; (b) refuse by name; (c) a per-op setting | (a) keep through P4, and revisit with data from the catalog diff | They are 2D strategy switches, not gouge repairs, and "never silent" is met. Refusing them at the same time as P4 doubles the new-refusal count | 
+D5 | The overload cap (OVERLOAD_CAP = 2.0): value, and whether it blocks | (a) keep 2.0, advisory and visible; (b) lower it (for example to 1.5); (c) a user setting; (d) block above a threshold | (a) now: a visible EngagementExceeded from the posted-path measure. Decide (b) or (c) with measured data | An overload is a tool-load risk, not a gouge. Visibility is the Prime Directive need. The cap also sets the helix pitch cap, so a change ripples there | 
+D6 | How do further Auto output changes ship (P4b, P4c)? | (a) accept them as BREAKING per PR, with the evidence of section 4.5; (b) a planner-version field so old files keep the old pipeline; (c) collect them into one release | (a) + (c): BREAKING per PR, released together, with one release note | A dual pipeline (b) doubles the code to keep safe. The changes are towards visible refusals, not silent ones | 
+D7 | An arc lead-in that does not fit | (a) refuse by name; (b) shrink the radius to fit, with a note; (c) fall back to a straight lead, with a note | (a) | The same law as the helix: no narrowing, the asked value or a refusal. The user can pick Straight or a smaller radius | 
+D8 | Negative stock to leave | (a) keep refusing; (b) allow it | (a) | It is an intended overcut. Out of scope for this rework | 
+D9 | Where and when do arc lead-ins go? | (a) P2, right after the bug fixes, built in the 2D layer (the handoff order); (b) last, as a row of the 3D table (the branch evaluation's order) | (a) | It is your stated order. The arc's swept disc must be proved over air or cleared floor, which is a 2D stock question, and the 3D table makes no checks | 
+D10 | Auto now descends in the air past the stock, where clamps sit (AUTO_FROM_AIR, a note today). Should that be signalled? | (a) an advisory Warning on every such descent; (b) allow it only when fixtures are modelled; (c) leave it as a note | (a) in P3, and (b) once fixtures are modelled | Visible without undoing your 2026-12-11 decision. A clamp hit is a collision the verifier cannot see today (raised by the branch evaluation) | 
+D11 | What does "the contour covers the stock" mean, for a contour smaller than the setup stock? | (a) judge it against the in-process stock (setup stock minus what earlier ops removed), and refuse only where real metal stands in declared air; (b) treat every contour edge that lies inside the setup stock as a wall (no air entry from that side), with a note; (c) judge it against the raw setup stock (this refuses nearly every Area or OpenChain contour) | (a), with (b) when no in-process stock is available (no earlier ops) | (a) allows the feature's main use (the outside was already cleared) and still refuses real metal read as air. (b) is always safe, but gives up the air entry. V3 backs up both | 
+6. Sources
+  [F1] Fusion CAM help, 2D Adaptive Roughing reference: https://help.autodesk.com/cloudhelp/ENU/Fusion-CAM/files/GUIDA73542E9-ED9C-4BD9-A87D-3A0ECA8BEB41.htm
+  [F2] Fusion CAM help, 2D Adaptive overview: https://help.autodesk.com/cloudhelp/ENU/Fusion-CAM/files/2D-ADAPTIVE-READ.htm
+  [F3] Fusion CAM help, 2D Adaptive steps: https://help.autodesk.com/cloudhelp/ENU/Fusion-CAM/files/2D-ADAPTIVE-STEPS.htm
+  [F4] Fusion CAM help, Open Pocket Machining: https://help.autodesk.com/cloudhelp/ENU/Fusion-CAM/files/GUID9B6D0D98-0A7B-4A77-9E3C-D7DC6119FA85.htm
+  [F5] Inventor CAM 2020 help, 2D Adaptive Clearing: https://help.autodesk.com/cloudhelp/2020/ENU/INVCAM/files/GUID-74087F36-6388-4BF4-8840-B666C38E6811.htm
+  [L1] J.A. Stori, P.K. Wright, "Constant engagement tool path generation for convex geometries", J. Manuf. Systems 19(3):172-184, 2000.
+  [L2] M. Held, C. Spielberger, "A smooth spiral tool path for high speed machining of 2D pockets", CAD 41(7):539-550, 2009, doi:10.1016/j.cad.2009.04.002.
+  [L3] M. Abrahamsen, "Spiral toolpaths for high-speed machining of 2D pockets with or without islands", arXiv:1412.5034.
+  [L4] M.B. Bieterman, D.R. Sandstrom, "A curvilinear tool-path method for pocket machining", J. Manuf. Sci. Eng. 125(4):709-715, 2003.
+  [L5] M. Otkur, I. Lazoglu, "Trochoidal milling", Int. J. Mach. Tools Manuf. 47, 2007, doi:10.1016/j.ijmachtools.2006.08.002.
+  [L6] M. Rauch, E. Duc, J.-Y. Hascoet, "Improving trochoidal tool paths generation and implementation using process constraints modelling", IJMTM 49(5):375-383, 2009, doi:10.1016/j.ijmachtools.2008.12.006.
+  [L7] "How to cut corners and get bounded convex curvature", arXiv:1603.02080.
+  [L8] V. Pateloup, E. Duc, P. Ray, "Corner optimization for pocket machining", IJMTM 44, 2004.
+  Textbook references, not from the research inputs: P.E. Hart, N.J. Nilsson, B. Raphael, the A* search algorithm (1968); L.E. Dubins, shortest paths with bounded curvature (1957).
+  Internal: docs/handoff/adaptive-rework.md, docs/handoff/adaptive-rework-3d-map.md, tools/zone-plots/NOTES.md, docs/decisions/6102-open-edge-air-entry.md; the research gap report and the code inventory (machine worktrees research-adaptive-2d, map-adaptive-2d-code).
