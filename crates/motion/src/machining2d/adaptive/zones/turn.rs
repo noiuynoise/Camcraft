@@ -24,6 +24,8 @@ const SAME: f64 = 1e-6;
 /// The walk is never turned back onto the last ring: the new ring's
 /// start moves on by [`SEG`] until it is ahead, at most this many times.
 const AHEAD_TRIES: usize = 16;
+/// How much of the last ring a blend is read with (mm), for the turn where it leaves it.
+const LEAVE: f64 = 2.0;
 
 /// A straight running this far (mm) over standing material crosses it.
 const OVER_STANDING: f64 = 0.01;
@@ -73,6 +75,15 @@ fn turn(prev: &Ring, ring: &Ring, here: Point2, blend: f64) -> Vec<Point2> {
     densify(&out, SEG)
 }
 
+/// The walk `pts` with the stretch of `prev` the tool rides up to `here`
+/// before it: where the walk leaves that ring is a turn too.
+fn behind(prev: &Ring, here: Point2, pts: &[Point2]) -> Vec<Point2> {
+    let s = prev.param(here);
+    let mut out = prev.sub(s - LEAVE, s);
+    out.extend(pts.iter().copied());
+    out
+}
+
 /// The distance of `p` from the closed polygon `pts`.
 fn off(pts: &[Point2], p: Point2) -> f64 {
     Ring::new(pts).map_or(f64::INFINITY, |r| dist(r.at(r.param(p)), p))
@@ -89,8 +100,9 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         let tries = BLENDS_PER_R.iter().map(|b| b * self.ask.r).filter(|b| *b < 0.5 * ring.len()).chain([ring.len()]);
         for blend in tries {
             let pts = turn(prev, ring, here, blend);
-            // A blend holds the minimum cutting radius when one is asked.
-            if !entry::within(&self.map.legal, &pts)? || !self.turn_holds(&pts) {
+            // A blend holds the minimum cutting radius when one is asked,
+            // read with the last ring it leaves: its first turn is off that.
+            if !entry::within(&self.map.legal, &pts)? || !self.turn_holds(&behind(prev, here, &pts)) {
                 continue;
             }
             let worst = stock.clone().walk(&pts).iter().fold(0.0f64, |w, m| w.max(m.0));
