@@ -18,7 +18,7 @@ impl Client {
         let mut c = Self { server: Server::new(), id: 1 };
         c.send("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "0" } }));
         c.ok("set_stock", json!({ "box": { "dx": 60.0, "dy": 60.0, "dz": 20.0 } }));
-        c.ok("add_tool", json!({ "catalog": "CM-0600-90" }));
+        c.ok("add_tool", json!({ "catalog": "EM-0600-4FL" }));
         c
     }
 
@@ -45,7 +45,7 @@ impl Client {
     }
 
     fn add(&mut self, kind: &str, params: Value) -> String {
-        let r = self.ok("add_operation", json!({ "kind": kind, "tool": "CM-0600-90", "params": params }));
+        let r = self.ok("add_operation", json!({ "kind": kind, "tool": "EM-0600-4FL", "params": params }));
         r["operation"].as_str().expect("operation name").to_owned()
     }
 }
@@ -65,7 +65,7 @@ fn steered_with_rest_or_corner_relief_is_refused_at_edit_time() {
     assert!(err, "refused: {why}");
     let why = why.as_str().expect("text");
     assert!(why.contains("the Steered method does not read corner relief") && why.contains("Spiral"), "{why}");
-    let (err, why) = c.call("edit_operation", json!({ "name": name, "params": { "method": "steered", "rest": { "source": "stock" } } }));
+    let (err, why) = c.call("edit_operation", json!({ "name": name, "params": { "method": "steered", "rest": { "source": "previous_operations" } } }));
     assert!(err, "refused: {why}");
     let why = why.as_str().expect("text");
     assert!(why.contains("the Steered method does not read rest machining"), "{why}");

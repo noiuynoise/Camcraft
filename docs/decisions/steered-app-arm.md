@@ -44,3 +44,15 @@ Wires 2D Adaptive with method Steered through `generate.rs` to
 - `clippy -D warnings` on camcraft-motion fails on a pre-existing unused import
   `refuse` in `adaptive/zones/post.rs:12`. Not touched (outside the allowed files).
 - `size_tests` and `adaptive_acceptance` failures listed in the brief are unchanged.
+
+## MCP skill text (needs the process route)
+
+Text for `.claude/skills/camcraft-mcp/SKILL.md` (a process file; not edited here):
+
+- 2D Adaptive `method` takes `"spiral"`, `"trochoidal"` or `"steered"`. 3D Pocket
+  does not take `"steered"`; `edit_operation` refuses it.
+- `add_operation` and `edit_operation` refuse a Steered 2D Adaptive that asks for
+  rest machining, corner relief, arc turns (`blend_turns`) or Trochoidal settings,
+  with `the Steered method does not read <what>: <fix>`. The refusal leaves the op unchanged.
+- Generate also refuses Steered with "Do not touch" items, or with the open-edge or
+  around-the-part bands; these depend on the geometry, so they are not known at edit time.
