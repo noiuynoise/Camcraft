@@ -3,7 +3,7 @@
 //! on ACC-2, S, T and Q at no radius and at 2 mm. Ours.
 
 use super::super::guard::{crosses, crossing_pairs};
-use super::plan::{Caps, Plan, plan};
+use super::plan::{Caps, Plan, cut_spans, plan};
 use super::plan_tests::{ask, shapes};
 use crate::geo2d::Point2;
 use crate::load::DEFAULT_OPTIMAL_LOAD as LOAD;
@@ -55,17 +55,22 @@ fn kind(p: &Plan, w: usize) -> String {
     }
 }
 
-/// The crossing pairs of a plan, split into (the pairs that break law (a),
-/// the excepted ones): a loop walk crossing itself is excepted (its
-/// way-backs against its cutting halves, split out and lifted elsewhere).
-fn pairs(p: &Plan) -> (Vec<(usize, usize)>, Vec<(usize, usize)>) {
-    let walks: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
-    crossing_pairs(&walks).into_iter().partition(|&(a, b)| !(a == b && p.walks.get(a).is_some_and(|w| w.loops > 0)))
+/// The cuts of a plan as (walk, cut, points): a plain walk is one cut, a
+/// loop walk one for each loop (its way back is a lifted link, no cut).
+fn cuts(p: &Plan) -> Vec<(usize, usize, Vec<Point2>)> {
+    p.walks.iter().enumerate().flat_map(|(w, wk)| cut_spans(&wk.pts, &wk.spans).into_iter().enumerate().map(move |(k, c)| (w, k, c))).collect()
+}
+
+/// The crossing pairs of a plan's cuts, as ((walk, cut), (walk, cut)).
+fn pairs(p: &Plan) -> Vec<((usize, usize), (usize, usize))> {
+    let cs = cuts(p);
+    let pts: Vec<Vec<Point2>> = cs.iter().map(|c| c.2.clone()).collect();
+    crossing_pairs(&pts).into_iter().map(|(a, b)| ((cs[a].0, cs[a].1), (cs[b].0, cs[b].1))).collect()
 }
 
 /// The pin: the walks of every steered plan of ACC-2, S, T and Q, at no
-/// minimum radius and at 2 mm, never cross each other or themselves; the
-/// one exception, named, is a loop walk crossing itself.
+/// minimum radius and at 2 mm, never cross each other or themselves. Read
+/// on the cuts: a loop's way back is posted as a lifted link.
 #[test]
 fn steered_walks_never_cross() {
     let cases: Vec<_> = [None, Some(2.0)].into_iter().flat_map(|rho| shapes().into_iter().map(move |(id, _, area, stock)| (id, rho, area, stock))).collect();
@@ -76,9 +81,8 @@ fn steered_walks_never_cross() {
                 sc.spawn(move || match plan(area, stock, &ask(*rho), LOAD, true, Caps::default()) {
                     Err(e) => format!("{id} {rho:?}: refused: {e}"),
                     Ok(p) => {
-                        let (bad, excepted) = pairs(&p);
-                        let named: Vec<String> = excepted.iter().map(|&(a, _)| format!("loop walk {a} ({} loops) crossing itself", p.walks[a].loops)).collect();
-                        println!("{id} {rho:?}: {} walks, excepted: {named:?}", p.walks.len());
+                        let bad = pairs(&p);
+                        println!("{id} {rho:?}: {} walks, {} loops", p.walks.len(), p.walks.iter().map(|w| w.loops).sum::<usize>());
                         if bad.is_empty() { String::new() } else { format!("{id} {rho:?}: walks cross: {bad:?}") }
                     }
                 })
@@ -108,12 +112,13 @@ fn list_crossings() {
                     continue;
                 }
             };
-            let walks: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
+            let cs = cuts(&p);
+            let walks: Vec<Vec<Point2>> = cs.iter().map(|c| c.2.clone()).collect();
             let all = crossings(&walks);
             if std::env::var_os("CROSS_NOTES").is_some() {
                 println!("{:#?}", p.notes);
             }
-            println!("== {id} r{:?}: {} walks, {} crossings, {:.1} s, pairs {:?}", rho, p.walks.len(), all.len(), t.elapsed().as_secs_f64(), crossing_pairs(&walks));
+            println!("== {id} r{:?}: {} walks, {} loops, {} crossings, {:.1} s, pairs (walk, cut) {:?}", rho, p.walks.len(), p.walks.iter().map(|w| w.loops).sum::<usize>(), all.len(), t.elapsed().as_secs_f64(), pairs(&p));
             let mut last = (usize::MAX, usize::MAX);
             let mut n = 0;
             for &(wa, ia, wb, ib, q) in &all {
@@ -124,8 +129,8 @@ fn list_crossings() {
                 n += 1;
                 if n <= 4 {
                     println!(
-                        "  {wa}({}) seg {ia}/{} x {wb}({}) seg {ib}/{} at ({:.3}, {:.3})",
-                        kind(&p, wa), walks[wa].len() - 1, kind(&p, wb), walks[wb].len() - 1, q.x, q.y
+                        "  {:?}({}) seg {ia}/{} x {:?}({}) seg {ib}/{} at ({:.3}, {:.3})",
+                        (cs[wa].0, cs[wa].1), kind(&p, cs[wa].0), walks[wa].len() - 1, (cs[wb].0, cs[wb].1), kind(&p, cs[wb].0), walks[wb].len() - 1, q.x, q.y
                     );
                 }
             }

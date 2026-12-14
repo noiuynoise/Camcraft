@@ -13,6 +13,7 @@
 use crate::geo2d::Point2;
 
 use super::fence::Fence;
+use super::link::SIDE_FILM;
 use super::path::{Pose, RADIUS_TOL, Start, Steer, min_radius};
 
 /// The lane is read across in these steps (deg), then this fine.
@@ -40,7 +41,7 @@ const THIN_ROW: usize = 8;
 const MAX_LOOPS: usize = 2000;
 /// The way back through air may read this (of D) at most: it runs on the
 /// wrong side of the stock, so it must cut nothing.
-const BACK_LOAD: f64 = 0.005;
+pub(super) const BACK_LOAD: f64 = 0.005;
 /// The way back may finish the film its cutting half ended on over this
 /// much (mm) of its start, under the limit.
 const TAPER: f64 = 1.0;
@@ -235,6 +236,12 @@ fn back_cuts_nothing(way: &[Point2], l: &[f64]) -> bool {
     true
 }
 
+/// The chords of the way back `way` (read `l`) that taper off the film: the
+/// index of the point where its leading chords over [`BACK_LOAD`] end.
+fn taper_end(l: &[f64]) -> usize {
+    l.iter().take_while(|&&x| x > BACK_LOAD).count()
+}
+
 /// The loops as cut: the points (from the pass's start on), the most
 /// overlap along each chord, how many loops, and the advance (mm) of each
 /// loop after the first.
@@ -243,6 +250,10 @@ pub(super) struct Loops {
     pub loads: Vec<f64>,
     pub count: usize,
     pub advances: Vec<f64>,
+    /// Per loop, the indices into `pts` where its cut ends (the cutting
+    /// half and its taper) and where its way back ends (the next loop's
+    /// start). Equal where the loop has no way back (the last).
+    pub spans: Vec<(usize, usize)>,
 }
 
 /// Run loops down `lane` from where the stock stands across it, cutting the
@@ -289,7 +300,7 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
         Some(Pose { p, u: lane.a })
     };
     let Some(mut pose) = start_at(back) else { return Err("the lane's near edge is not legal at its start".into()) };
-    let mut out = Loops { pts: vec![pose.p], loads: Vec::new(), count: 0, advances: Vec::new() };
+    let mut out = Loops { pts: vec![pose.p], loads: Vec::new(), count: 0, advances: Vec::new(), spans: Vec::new() };
     let mut thin = 0usize;
     // (points, loads, loops) up to the last loop that cleared well.
     let mut kept = (1usize, 0usize, 0usize, 0usize);
@@ -354,6 +365,7 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
         out.pts.extend_from_slice(&pass.pts[1..]);
         out.loads.extend(loads);
         out.count += 1;
+        out.spans.push((out.pts.len() - 1, out.pts.len() - 1));
         if cleared >= MIN_LOOP {
             kept = (out.pts.len(), out.loads.len(), out.count, out.advances.len());
         }
@@ -377,14 +389,29 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
             let mut way = vec![pe];
             way.extend(back_way(fe, th, fn_, 0.0, rho).into_iter().map(|(u, v)| lane.at(u, v)));
             let legal = way.iter().all(|&p| hard.depth(p).is_some());
+            // The taper may touch the film; the side film is held past it below.
             let clear = legal && way.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.h));
             let bend: Vec<Point2> = std::iter::once(pb).chain(way.iter().copied()).collect();
             if clear && min_radius(&bend) >= floor {
                 let m = st.grid.mark();
                 let walked = st.walk(&way, law.limit).filter(|l| back_cuts_nothing(&way, l));
-                if let Some(l) = walked {
+                // Past its taper the way back stands clear of the stock by
+                // the feed link's footprint, the grid as the taper left it.
+                let held = walked.and_then(|l| {
+                    let te = taper_end(&l);
+                    st.grid.undo(m);
+                    let taper = te == 0 || st.walk(&way[..=te], law.limit).is_some();
+                    let side = taper && way[te..].windows(2).all(|w| st.grid.clear(w[0], w[1], r - SIDE_FILM));
+                    st.grid.undo(m);
+                    (side && st.walk(&way, law.limit).is_some()).then_some((l, te))
+                });
+                if let Some((l, te)) = held {
+                    let at = out.pts.len() - 1;
                     out.pts.extend_from_slice(&way[1..]);
                     out.loads.extend(l);
+                    if let Some(sp) = out.spans.last_mut() {
+                        *sp = (at + te, out.pts.len() - 1);
+                    }
                     back_way_done = true;
                     break;
                 }
@@ -405,6 +432,7 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
     out.loads.truncate(kept.1);
     out.count = kept.2;
     out.advances.truncate(kept.3);
+    out.spans.truncate(kept.2);
     if out.count == 0 {
         return Err(why);
     }
@@ -412,6 +440,14 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
     while out.loads.last().is_some_and(|&l| l <= law.bite) {
         out.loads.pop();
         out.pts.pop();
+    }
+    // The last loop has no way back; no span reaches past the points.
+    let end = out.pts.len().saturating_sub(1);
+    for sp in &mut out.spans {
+        *sp = (sp.0.min(end), sp.1.min(end));
+    }
+    if let Some(sp) = out.spans.last_mut() {
+        *sp = (end, end);
     }
     if std::env::var_os("STEER_TRACE").is_some() {
         eprintln!("loops: {} loops, ended: {why}", out.count);

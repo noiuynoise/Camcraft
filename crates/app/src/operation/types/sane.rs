@@ -186,6 +186,10 @@ impl OpParams {
             OpParams::MultiAxisDeburr { lead_deg, lag_deg, max_tilt_deg, .. } => {
                 crate::operation::multiaxis_deburr_op::lean_refusal(*lead_deg, *lag_deg, *max_tilt_deg)
             }
+            // Steered is 2D Adaptive's alone; 3D Pocket refuses it by name.
+            OpParams::Pocket3D { method: crate::machining2d::AdaptiveMethod::Steered, .. } => {
+                Some("the Steered method is 2D Adaptive only - 3D Pocket does not accept Steered; use Spiral or Trochoidal".into())
+            }
             _ => None,
         }
     }

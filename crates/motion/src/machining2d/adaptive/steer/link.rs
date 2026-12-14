@@ -18,6 +18,16 @@ use super::path::{Pose, Start};
 
 /// The clearance height of a link over the stock (mm above the floor).
 pub(super) const CLEAR_Z: f64 = 15.0;
+/// The operation's gouge tolerance (mm) as the planner takes it: the
+/// verifier's value for the standard operation.
+pub(super) const GOUGE_TOL: f64 = 0.01;
+/// What the feed-link check adds to the footprint of a link (mm): its
+/// fit plus the arc tolerance.
+pub(super) const LINK_FIT: f64 = 0.0075;
+/// How far inside the tool's radius (mm) a link's footprint is taken, as the
+/// feed-link check takes it: no stock may stand in the capsule of this
+/// radius about the link.
+pub(super) const SIDE_FILM: f64 = GOUGE_TOL + LINK_FIT;
 /// The side (mm) of the squares the start is looked for on.
 const SQUARE: f64 = 1.0;
 /// A square counts as stock where this share of its cells stand: thinner
@@ -82,10 +92,10 @@ pub(super) fn link(grid: &Grid, hard: &Fence, r: f64, a: Point2, b: Point2) -> L
         (false, false)
     } else {
         let u = Point2::new(dx / len, dy / len);
-        // A cell less than the radius: the cells the passes' capsules left
-        // standing at their very edge are not met by a disc that only
-        // grazes them.
-        (!hard.ray(a, u, len, 0.05), !grid.clear(a, b, r - grid.h))
+        // A cell (or the feed-link film, where that is more) less than the
+        // radius: the cells the passes' capsules left standing at their very
+        // edge are not met by a disc that only grazes them.
+        (!hard.ray(a, u, len, 0.05), !grid.clear(a, b, r - grid.h.min(SIDE_FILM)))
     };
     if !by_part && !by_stock {
         Link { kind: LinkKind::Floor, legs: vec![Leg { a, za: 0.0, b, zb: 0.0 }], by_part, by_stock }

@@ -67,6 +67,9 @@ pub(super) struct Walk {
     pub against: bool,
     /// The loops of a pass run down a narrow lane (0: a plain pass).
     pub loops: usize,
+    /// Per loop, the indices into `pts` where its cut ends (half and taper)
+    /// and where its way back ends (empty: a plain pass).
+    pub spans: Vec<(usize, usize)>,
 }
 
 #[derive(Clone, Debug)]
@@ -159,28 +162,49 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
                 };
                 grid.undo(mark);
                 let walked = tried.and_then(|lp| {
-                    let first = lp.pts.first().copied().ok_or_else(|| "no points".to_string())?;
-                    // Its ways back are not steered: read whole against the
-                    // kept walks (its own loops are not read here).
-                    if barrier.crosses_walk(&lp.pts) {
-                        loops_crossed += 1;
-                        return Err("the loops cross a kept walk".to_string());
-                    }
-                    let into = link::link(&grid, &hard, r, tool, first);
                     let mut st = Steer { grid: &mut grid, cutter: &cutter, fence: &fence, hard: &hard, law, barrier: None };
+                    let l = match st.walk(&lp.pts, law.limit) {
+                        Some(l) if l.len() + 1 == lp.pts.len() => l,
+                        _ => return Err("the loops read over the limit when walked again".to_string()),
+                    };
+                    st.grid.undo(mark);
+                    // Each loop's cut begins where it first cuts: the air
+                    // before it joins the lifted way back before it (the
+                    // first loop's, the link onto the walk, landing clear).
+                    let lp = trimmed_heads(lp, &l, |p| st.grid.clear(p, p, r - st.grid.h));
+                    let l = match st.walk(&lp.pts, law.limit) {
+                        Some(l) if l.len() + 1 == lp.pts.len() => l,
+                        _ => return Err("the loops read over the limit when walked again".to_string()),
+                    };
+                    // The cuts (not the lifted ways back) cross no kept walk
+                    // and no cut of the walk's own.
+                    let cuts = cut_spans(&lp.pts, &lp.spans);
+                    let mut own = Barrier::default();
+                    for c in &cuts {
+                        if first_crossing(&[&barrier, &own], c).is_some() {
+                            loops_crossed += 1;
+                            return Err("the loops' cuts cross a kept walk or each other".to_string());
+                        }
+                        own.add(c);
+                    }
+                    let first = lp.pts.first().copied().ok_or_else(|| "no points".to_string())?;
+                    st.grid.undo(mark);
+                    let into = link::link(st.grid, &hard, r, tool, first);
                     match st.walk(&lp.pts, law.limit) {
-                        Some(l) if l.len() + 1 == lp.pts.len() => Ok((lp, l, into)),
-                        _ => Err("the loops read over the limit when walked again".to_string()),
+                        Some(_) => Ok((lp, l, into)),
+                        None => Err("the loops read over the limit when walked again".to_string()),
                     }
                 });
                 match walked {
                     Ok((lp, l, into)) => {
                         grid.keep();
-                        barrier.add(&lp.pts);
+                        for c in cut_spans(&lp.pts, &lp.spans) {
+                            barrier.add(&c);
+                        }
                         links.push((walks.len(), into));
                         tool = lp.pts.last().copied().unwrap_or(tool);
                         advances.extend_from_slice(&lp.advances);
-                        walks.push(Walk { pts: lp.pts, loads: l, end: End::OutOfCut, against: false, loops: lp.count });
+                        walks.push(Walk { pts: lp.pts, loads: l, end: End::OutOfCut, against: false, loops: lp.count, spans: lp.spans });
                         continue;
                     }
                     Err(e) => {
@@ -384,7 +408,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
             tool = pts.last().copied().unwrap_or(tool);
             // A piece split off before a crossing ends there: no way on.
             let end = if k + 1 == n { raw.end } else { End::Wall };
-            walks.push(Walk { pts, loads, end, against, loops: 0 });
+            walks.push(Walk { pts, loads, end, against, loops: 0, spans: Vec::new() });
         }
     }
     if let Some(e) = refused.filter(|_| walks.is_empty()) {
@@ -498,4 +522,57 @@ fn split(barrier: &Barrier, pts: &[Point2]) -> Vec<(usize, Vec<Point2>)> {
         }
     }
     out
+}
+
+
+/// The cuts of a loop walk (each loop's cutting half and taper, by
+/// `spans`), or the whole walk where it has no spans.
+pub(super) fn cut_spans(pts: &[Point2], spans: &[(usize, usize)]) -> Vec<Vec<Point2>> {
+    if spans.is_empty() {
+        return vec![pts.to_vec()];
+    }
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    for &(cut_end, back_end) in spans {
+        if let Some(c) = pts.get(start..=cut_end.min(pts.len().saturating_sub(1))).filter(|c| c.len() >= 2 && start < cut_end) {
+            out.push(c.to_vec());
+        }
+        start = back_end;
+    }
+    out
+}
+
+/// The loops with each loop's cut begun at its first chord over the way
+/// back's load ([`loops::BACK_LOAD`], read `l`): the air before it joins
+/// the way back before it, and before the first loop it is dropped, back
+/// to where `clear` (the cutter meets no stock) holds for the link to land.
+/// A cut keeps at least one chord.
+fn trimmed_heads(mut lp: loops::Loops, l: &[f64], clear: impl Fn(Point2) -> bool) -> loops::Loops {
+    let air = |c: usize| l.get(c).is_some_and(|&x| x <= loops::BACK_LOAD);
+    let mut start = 0usize;
+    let mut drop = 0usize;
+    for k in 0..lp.spans.len() {
+        let cut_end = lp.spans[k].0;
+        let mut j = start;
+        while j + 1 < cut_end && air(j) {
+            j += 1;
+        }
+        if k == 0 {
+            while j > 0 && !lp.pts.get(j).is_some_and(|&p| clear(p)) {
+                j -= 1;
+            }
+            drop = j;
+        } else if let Some(prev) = lp.spans.get_mut(k - 1) {
+            prev.1 = j;
+        }
+        start = lp.spans[k].1;
+    }
+    if drop > 0 {
+        lp.pts.drain(..drop);
+        lp.loads.drain(..drop.min(lp.loads.len()));
+        for sp in &mut lp.spans {
+            *sp = (sp.0.saturating_sub(drop), sp.1.saturating_sub(drop));
+        }
+    }
+    lp
 }

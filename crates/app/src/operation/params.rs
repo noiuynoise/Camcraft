@@ -317,6 +317,11 @@ impl OpParams {
                         w(h, troch.loop_width.unwrap_or(-1.0));
                     }
                 }
+                // Steered: its own byte, written only for it, so Spiral and
+                // Trochoidal digests stay as they were.
+                if *method == crate::machining2d::AdaptiveMethod::Steered {
+                    h.write_u8(0xA7);
+                }
                 digest::write_tune(tune, h);
                 // #1733: written only when ON, as for the pocket.
                 if *blend_turns {
