@@ -29,6 +29,10 @@ fn shapes() -> Vec<(String, String, Region, Region)> {
     for f in sheet_fixtures().into_iter().filter(|f| ["S", "T", "Q"].contains(&f.id.as_str())) {
         v.push((f.id, f.name, f.area, f.stock));
     }
+    if std::env::var_os("STEER_POCKET").is_some() {
+        let (a, s) = pocket();
+        v.push(("POCKET".to_string(), "Closed square pocket, entered by a helix".to_string(), a, s));
+    }
     v
 }
 
@@ -107,7 +111,7 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
 /// Plan ACC-2, S, T and Q at no minimum radius and at 2 mm and write each
 /// as `{"cases": [case], "tool_r": 5}` to `$STEER_DUMP_DIR/link-r0/<id>.json`
 /// and `link-r2/`. `STEER_ONLY` (ids, comma separated) and `STEER_SECS` (the
-/// plan time cap) narrow it.
+/// plan time cap) narrow it; `STEER_POCKET` adds the closed pocket.
 #[test]
 #[ignore = "writes the steered plans as the viewer's JSON"]
 fn dump_steered_plans() {
@@ -168,4 +172,50 @@ fn a_link_lifts_over_standing_stock_only() {
     assert_eq!(link(&grid, &hard, 5.0, a, b).kind, LinkKind::Over);
     let l = link(&grid, &hard, 5.0, Point2::new(-20.0, 15.0), Point2::new(20.0, 15.0));
     assert_eq!((l.kind, l.legs.len()), (LinkKind::Floor, 1));
+}
+
+/// A closed pocket: the stock covers the whole area and more, so no legal
+/// centre stands in air or on cleared floor. (area, stock)
+fn pocket() -> (Region, Region) {
+    (rect(-15.0, -15.0, 15.0, 15.0), rect(-30.0, -30.0, 30.0, 30.0))
+}
+
+/// In a closed pocket the plan goes in by a helix of the asked radius,
+/// clears the pocket and never cuts over the limit.
+#[test]
+fn a_closed_pocket_is_entered_by_a_helix() {
+    let (area, stock) = pocket();
+    let a = Ask { helix_r: 2.0, ..ask(None) };
+    let p = match plan(&area, &stock, &a, LOAD, false, Caps { secs: 120.0, ..Caps::default() }) {
+        Ok(p) => p,
+        Err(e) => panic!("refused: {e}"),
+    };
+    let first = p.links.first().map(|(to, l)| (*to, l.kind));
+    assert_eq!(first, Some((0, LinkKind::Helix)), "notes: {:?}", p.notes);
+    assert!(p.links.iter().filter(|(_, l)| l.kind == LinkKind::Helix).count() == 1, "one way in: {:?}", p.notes);
+    assert!(p.worst() <= p.limit, "worst {} over {}", p.worst(), p.limit);
+    assert!(p.rest_pct < 1.0, "rest {} %: {:?}", p.rest_pct, p.notes);
+}
+
+/// A helix tighter than the minimum cutting radius is refused by name.
+#[test]
+fn a_helix_under_the_minimum_radius_is_refused() {
+    let (area, stock) = pocket();
+    let a = Ask { helix_r: 1.0, ..ask(Some(2.0)) };
+    let e = plan(&area, &stock, &a, LOAD, true, Caps::default()).err().unwrap_or_default();
+    assert!(e.contains("under the minimum cutting radius"), "{e}");
+}
+
+/// A straight plunge with a tool that is not centre cutting is refused by
+/// name, and nothing is emitted; with a centre-cutting tool the plunge
+/// leaves a hole the tool's own width that no pass leaves under the limit,
+/// and that too is refused by name.
+#[test]
+fn a_plunge_is_refused_by_name() {
+    let (area, stock) = pocket();
+    let a = Ask { helix_r: 0.0, ..ask(None) };
+    let e = plan(&area, &stock, &a, LOAD, false, Caps::default()).err().unwrap_or_default();
+    assert!(e.starts_with(crate::approach::CENTER_CUT_REFUSAL), "{e}");
+    let e = plan(&area, &stock, &a, LOAD, true, Caps::default()).err().unwrap_or_default();
+    assert!(e.contains("after the plunge") && e.contains("under the load limit"), "{e}");
 }

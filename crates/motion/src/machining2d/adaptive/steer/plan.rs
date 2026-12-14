@@ -111,6 +111,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
     let mut features = [0usize; 4];
     let entry = Entry { helix_r: ask.helix_r, centre_cut };
     let mut entries = 0usize;
+    let mut refused: Option<String> = None;
     loop {
         if walks.len() >= caps.passes {
             notes.push(format!("capped: {} passes, the most a plan may have", caps.passes));
@@ -148,13 +149,14 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
                 unbanned += 1;
                 continue;
             }
-            None if grid.standing() > 0 && !link::open_floor(&grid, &hard, r) => match link::entry(&grid, &hard, r, turn, law.climb, entry, tool) {
+            None if grid.standing() > 0 && !link::open_floor(&grid, &hard, r) => match link::entry(&grid, &hard, r, turn, law.climb, entry, (!walks.is_empty()).then_some(tool)) {
                 Ok((l, disc, s)) => {
                     went_in = Some((l, disc));
                     s
                 }
                 Err(e) => {
                     notes.push(format!("stopped: no start is reachable from air or cleared floor, and the way in is refused: {e}"));
+                    refused = Some(e);
                     break;
                 }
             },
@@ -213,10 +215,13 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         let Some((pts, loads)) = walked.filter(|(p, l)| l.len() + 1 == p.len() && cleared >= MIN_CLEAR) else {
             grid.undo(mark_in);
             if entered {
-                notes.push(format!(
-                    "stopped: the pass after the {} at ({:.2}, {:.2}) cleared under {MIN_CLEAR} mm2 or could not leave it under the limit",
-                    if entry.helix_r > 0.0 { "helix" } else { "plunge" }, s.pose.p.x, s.pose.p.y
-                ));
+                let e = format!(
+                    "entry refused: the pass after the {} at ({:.2}, {:.2}) cleared under {MIN_CLEAR} mm2 or could not leave it under the load limit{}",
+                    if entry.helix_r > 0.0 { "helix" } else { "plunge" }, s.pose.p.x, s.pose.p.y,
+                    if entry.helix_r > 0.0 { " (a wider helix leaves more room to turn out)" } else { "" }
+                );
+                notes.push(format!("stopped: {e}"));
+                refused = Some(e);
                 break;
             }
             banned.push(s.pose.p);
@@ -239,6 +244,10 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         }
         tool = pts.last().copied().unwrap_or(tool);
         walks.push(Walk { pts, loads, end: raw.end });
+    }
+    if let Some(e) = refused.filter(|_| walks.is_empty()) {
+        // Nothing could be cut at all: the plan is refused by that name.
+        return Err(e);
     }
     let rest_pct = 100.0 * grid.standing() as f64 / initial as f64;
     let k = ((1.0 / cell).round() as usize).max(1);

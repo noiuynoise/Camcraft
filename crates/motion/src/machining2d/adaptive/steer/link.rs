@@ -144,8 +144,8 @@ const OVER_COST: f64 = 30.0;
 const CORNER: f64 = 30.0;
 const CORNER_SPAN: usize = 4;
 /// Points of a front tried for its start, from its beginning, every
-/// second one.
-const FRONT_TRIES: usize = 24;
+/// second one ([`STEP`] mm apart).
+const FRONT_TRIES: usize = 80;
 
 /// What the start finder is given.
 pub(super) struct Want<'a> {
@@ -286,11 +286,16 @@ pub(super) fn start(w: &Want) -> Option<(Start, Feature)> {
             }
             Stop::Lost | Stop::Long => Feature::Front,
         };
+        if std::env::var_os("STEER_FRONTS").is_some() {
+            eprintln!("front from ({:.1}, {:.1}) to ({:.1}, {:.1}): {len:.1} mm, {why:?} -> {feature:?}, banned at its beginning: {}",
+                pts.first().map_or(0.0, |p| p.x), pts.first().map_or(0.0, |p| p.y), pts.last().map_or(0.0, |p| p.x), pts.last().map_or(0.0, |p| p.y),
+                pts.first().is_some_and(|p| w.is_banned(*p)));
+        }
         for &p in pts.iter().take(FRONT_TRIES).step_by(2) {
             if w.is_banned(p) {
-                // Its beginning cleared nothing: the front waits until the
-                // stock near it changes.
-                break;
+                // A start here cleared nothing (the stock near it has not
+                // changed since): a little further along the front.
+                continue;
             }
             if let Some(s) = w.fine(p) {
                 let c = w.cost(s.pose.p, len);
@@ -356,8 +361,9 @@ pub(super) fn open_floor(grid: &Grid, fence: &Fence, r: f64) -> bool {
 /// start of the pass, which leaves the helix along its last turn. `Err`
 /// names why there is none: a plunge with a tool that is not centre
 /// cutting, a helix tighter than the minimum cutting radius `turn`, or no
-/// legal centre with room for the helix.
-pub(super) fn entry(grid: &Grid, hard: &Fence, r: f64, turn: f64, climb: bool, e: Entry, tool: Point2) -> Result<(Link, (Point2, f64), Start), String> {
+/// legal centre with room for the helix. With `tool` `None` (the plan's
+/// first move) the link begins at the clearance plane over the entry.
+pub(super) fn entry(grid: &Grid, hard: &Fence, r: f64, turn: f64, climb: bool, e: Entry, tool: Option<Point2>) -> Result<(Link, (Point2, f64), Start), String> {
     let rh = e.helix_r;
     if !(rh.is_finite() && rh >= 0.0) {
         return Err(format!("entry refused: the helix radius must be a number of at least 0, not {rh}"));
@@ -379,15 +385,20 @@ pub(super) fn entry(grid: &Grid, hard: &Fence, r: f64, turn: f64, climb: bool, e
         if depth < rh + 0.05 && !(0..32).all(|j| hard.depth(Point2::new(c.x + rh * (TAU * j as f64 / 32.0).cos(), c.y + rh * (TAU * j as f64 / 32.0).sin())).is_some()) {
             continue;
         }
-        let dt = (c.x - tool.x).hypot(c.y - tool.y);
+        let dt = tool.map_or(0.0, |t| (c.x - t.x).hypot(c.y - t.y));
         if site.is_none_or(|s| depth > s.0 + 1e-9 || (depth >= s.0 - 1e-9 && dt < s.1)) {
             site = Some((depth, dt, c));
         }
     }
     let Some((_, _, c)) = site else { return Err(format!("entry refused: no legal centre under the stock has room for a helix of radius {rh} mm")) };
-    let up = Leg { a: tool, za: 0.0, b: tool, zb: CLEAR_Z };
+    // Up from where the tool is and over to `to`, at the clearance plane.
+    let over = |to: Point2| match tool {
+        Some(t) => vec![Leg { a: t, za: 0.0, b: t, zb: CLEAR_Z }, Leg { a: t, za: CLEAR_Z, b: to, zb: CLEAR_Z }],
+        None => Vec::new(),
+    };
     if rh == 0.0 {
-        let legs = vec![up, Leg { a: tool, za: CLEAR_Z, b: c, zb: CLEAR_Z }, Leg { a: c, za: CLEAR_Z, b: c, zb: 0.0 }];
+        let mut legs = over(c);
+        legs.push(Leg { a: c, za: CLEAR_Z, b: c, zb: 0.0 });
         return Ok((Link { kind: LinkKind::Plunge, legs }, (c, r), Start { pose: Pose { p: c, u: Point2::new(1.0, 0.0) }, straight: 0.0 }));
     }
     // Counter-clockwise for climb: the stock outside the helix is then on
@@ -399,7 +410,8 @@ pub(super) fn entry(grid: &Grid, hard: &Fence, r: f64, turn: f64, climb: bool, e
         (Point2::new(c.x + rh * a.cos(), c.y + rh * a.sin()), HELIX_TOP * (n - j) as f64 / n as f64)
     };
     let (h0, _) = at(0);
-    let mut legs = vec![up, Leg { a: tool, za: CLEAR_Z, b: h0, zb: CLEAR_Z }, Leg { a: h0, za: CLEAR_Z, b: h0, zb: HELIX_TOP }];
+    let mut legs = over(h0);
+    legs.push(Leg { a: h0, za: CLEAR_Z, b: h0, zb: HELIX_TOP });
     for j in 0..n {
         let ((a, za), (b, zb)) = (at(j), at(j + 1));
         legs.push(Leg { a, za, b, zb });
