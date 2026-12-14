@@ -94,6 +94,7 @@ pub(super) struct Trial {
     pub walks: Vec<Walk>,
     pub worst: (f64, Point2),
     pub entry: Option<Point2>,
+    pub dbg: Vec<Vec<(f64, f64, f64)>>,
 }
 
 /// The zone plan's state: the stock, the router, the material standing,
@@ -215,7 +216,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
     /// Walk the stretches on a clone of the stock, nearest first.
     fn trial(&self, sts: &[Stretch]) -> Result<Trial, ZoneError> {
         let mut fork = self.stock.clone();
-        let mut t = Trial { walks: Vec::new(), worst: (0.0, Point2::default()), entry: None };
+        let mut t = Trial { walks: Vec::new(), worst: (0.0, Point2::default()), entry: None, dbg: Vec::new() };
         let mut here = self.at();
         let mut prev = self.prev.as_ref();
         let mut todo: Vec<usize> = (0..sts.len()).collect();
@@ -271,6 +272,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
                 t.entry = Some(spot);
             }
             let marks = fork.walk(&pts);
+            t.dbg.push(pts.iter().skip(1).zip(&marks).map(|(p, m)| (p.x, p.y, m.0)).collect());
             for &(load, at) in &marks {
                 if load > t.worst.0 {
                     t.worst = (load, at);
@@ -350,6 +352,14 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
         let (near, bite) = (self.standing.offset(r + NEAR)?, m.offset(r - BITE)?);
         // One step deeper than the last pass held, at most the step.
         let mut depth = (self.depth / SHRINK).min(self.ask.step);
+        {
+            let sts = self.stretches((&near, &bite), self.ask.step, fil)?;
+            if !sts.is_empty() {
+                let t = self.trial(&sts)?;
+                let st: Vec<Vec<(f64, f64)>> = self.standing.loops().iter().map(|l| l.points().iter().map(|p| (p.x, p.y)).collect()).collect();
+                eprintln!("VDBG {{\"fil\":{fil},\"last\":{},\"start\":{depth},\"st\":{},\"w\":{}}}", self.depth, format!("{st:?}").replace('(', "[").replace(')', "]"), format!("{:?}", t.dbg).replace('(', "[").replace(')', "]"));
+            }
+        }
         loop {
             let sts = self.stretches((&near, &bite), depth, fil)?;
             if sts.is_empty() {
@@ -358,6 +368,7 @@ impl<O: LoadOracle, F: FloorRouter<O>> Shop<'_, O, F> {
             let t = self.trial(&sts)?;
             if t.worst.0 <= self.ask.limit {
                 self.depth = depth;
+                eprintln!("VDBG {{\"held\":{depth},\"hold\":{}}}", self.nholds);
                 return Ok(Some((sts, t)));
             }
             if depth * SHRINK >= MIN_DEPTH_PER_R * r {
