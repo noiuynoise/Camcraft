@@ -347,6 +347,7 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         let split_any = parts.len() > 1;
         let parts: Vec<(usize, Vec<Point2>)> = if entered { parts.into_iter().take(1).collect() } else { parts.into_iter().last().into_iter().collect() };
         let mut head: Vec<Point2> = Vec::new();
+        let mut head_link: Option<Link> = None;
         let parts: Vec<(usize, Vec<Point2>)> = parts
             .into_iter()
             .filter(|(i, p)| {
@@ -357,24 +358,32 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
                     return true;
                 }
                 let Some(h) = raw.pts.get(..=*i) else { return false };
-                // As a floor link is read (`link::link`): its capsule, the
-                // feed-link film inside the radius, meets no standing stock.
-                // And the link, tool to start to there, crosses nothing of
-                // its own.
-                let air = h.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.h.min(link::SIDE_FILM)))
-                    && first_crossing(&[], &std::iter::once(tool).chain(h.iter().copied()).collect::<Vec<_>>()).is_none();
-                if air {
-                    head = h.to_vec();
+                // Read as the feed-link check reads a link, on the safe
+                // layer: no stock (a film under a cell too) within the
+                // radius less the link film, along each leg.
+                let leg = |a: Point2, b: Point2| st.grid.clear_safe(a, b, r - link::SIDE_FILM);
+                if !h.windows(2).all(|w| leg(w[0], w[1])) {
+                    return false;
                 }
-                air
+                // The link runs straight from the tool to the first head
+                // point from which, the head on to the cut, it crosses
+                // nothing of its own.
+                let Some(k) = (0..h.len()).find(|&k| first_crossing(&[], &std::iter::once(tool).chain(h[k..].iter().copied()).collect::<Vec<_>>()).is_none()) else {
+                    return false;
+                };
+                let mut l = link::link(st.grid, &hard, r, tool, h[k]);
+                if l.kind == LinkKind::Floor && !leg(tool, h[k]) {
+                    l = link::over(tool, h[k], false, true);
+                }
+                for w in h[k..].windows(2) {
+                    l.legs.push(link::Leg { a: w[0], za: 0.0, b: w[1], zb: 0.0 });
+                }
+                head = h[k..].to_vec();
+                head_link = Some(l);
+                true
             })
             .collect();
-        let into = into.map(|mut l| {
-            for w in head.windows(2) {
-                l.legs.push(link::Leg { a: w[0], za: 0.0, b: w[1], zb: 0.0 });
-            }
-            l
-        });
+        let into = if head_link.is_some() { head_link } else { into };
         // Each piece: the most smoothing rounds that cross nothing (smoothing
         // moves points by microns, the scale two tracks along one edge are
         // apart), walked under the limit; else its raw path up to its first

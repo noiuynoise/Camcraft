@@ -100,12 +100,17 @@ pub(super) fn link(grid: &Grid, hard: &Fence, r: f64, a: Point2, b: Point2) -> L
     if !by_part && !by_stock {
         Link { kind: LinkKind::Floor, legs: vec![Leg { a, za: 0.0, b, zb: 0.0 }], by_part, by_stock }
     } else {
-        Link {
-            kind: LinkKind::Over,
-            legs: vec![Leg { a, za: 0.0, b: a, zb: CLEAR_Z }, Leg { a, za: CLEAR_Z, b, zb: CLEAR_Z }, Leg { a: b, za: CLEAR_Z, b, zb: 0.0 }],
-            by_part,
-            by_stock,
-        }
+        over(a, b, by_part, by_stock)
+    }
+}
+
+/// The link from `a` up to clearance, over and down at `b`.
+pub(super) fn over(a: Point2, b: Point2, by_part: bool, by_stock: bool) -> Link {
+    Link {
+        kind: LinkKind::Over,
+        legs: vec![Leg { a, za: 0.0, b: a, zb: CLEAR_Z }, Leg { a, za: CLEAR_Z, b, zb: CLEAR_Z }, Leg { a: b, za: CLEAR_Z, b, zb: 0.0 }],
+        by_part,
+        by_stock,
     }
 }
 
