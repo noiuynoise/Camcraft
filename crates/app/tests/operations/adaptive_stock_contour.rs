@@ -175,6 +175,10 @@ fn a_two_mm_band_is_cleared_from_the_air_and_only_the_band() {
         |x, y| beyond(PART, x, y) < -GRID,
     );
     assert_eq!((left, cut), (0, 0), "the band is cleared, the part is not cut");
+    let deep: Vec<_> = path.moves.iter().filter(|m| m.kind != MoveKind::Rapid && m.to.z < H - 0.01).collect();
+    let worst = deep.iter().map(|m| beyond(PART + BAND, m.to.x, m.to.y)).fold(f64::MIN, f64::max);
+    let far: Vec<_> = deep.iter().filter(|m| beyond(PART + BAND, m.to.x, m.to.y) > R + 1.0).take(4).map(|m| (m.kind, m.from, m.to)).collect();
+    assert!(worst <= R + 1.0, "deepest feed reaches {worst} mm beyond the contour of {} moves: {far:?}", deep.len());
     let rest = misfits(&j.world, &path, |x, y| beyond(PART + BAND + R + GRID, x, y) > 0.0, |_, _| false).0;
     assert!(rest > 0, "the rest of the real stock stands: the contour declared it away, the plan left it");
     assert_eq!(misfits(&j.world, &path, |x, y| beyond(PART + BAND + R + GRID, x, y) > 0.0 && beyond(S - GRID, x, y) < 0.0, |_, _| false).0, rest, "none of it was cut");
