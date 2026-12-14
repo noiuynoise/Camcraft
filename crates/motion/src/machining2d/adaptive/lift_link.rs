@@ -29,7 +29,7 @@ const RAMP_RUNS: [f64; 5] = [1.0, 0.6, 1.5, 2.2, 3.0];
 /// The lifts a return's traverse is tried at (mm), in order: two
 /// traverses cross only on one plane (the verifier's law), so a return
 /// crossing another at the first lift crosses over it at the next.
-pub(super) fn lifts(lift: f64) -> [f64; 5] {
+pub(crate) fn lifts(lift: f64) -> [f64; 5] {
     [lift, 2.0 * lift, 3.0 * lift, 4.0 * lift, crate::adaptive_tune::LIFT_RUNGS * lift]
 }
 

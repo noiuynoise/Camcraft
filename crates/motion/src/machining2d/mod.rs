@@ -154,6 +154,10 @@ mod adaptive_helix_pitch;
 mod adaptive_predrilled;
 mod adaptive_troch;
 mod adaptive_auto_air;
+// TODO(seam-map step 3): un-gate with `adaptive::steer`, once the app calls it.
+#[cfg(test)]
+#[allow(dead_code)]
+mod adaptive_steered;
 mod adaptive_troch_lane;
 mod adaptive_avoid;
 mod adaptive_troch_check;

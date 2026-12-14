@@ -99,6 +99,9 @@ pub(crate) use zones::Ask as ZoneAsk;
 pub(crate) use zones::WINDOW_PER_R as ZONE_WINDOW_PER_R;
 pub(crate) use zones::Loops as ZoneLoops;
 pub(crate) use lift_link::Return;
+// TODO(seam-map step 3): drop the `cfg(test)` with `adaptive_steered`'s.
+#[cfg(test)]
+pub(crate) use lift_link::lifts;
 pub(crate) use loops::{boundary_dist, nearest_on_boundary};
 #[cfg(test)]
 pub(crate) use air_zones_fixtures::fixture_maps;
