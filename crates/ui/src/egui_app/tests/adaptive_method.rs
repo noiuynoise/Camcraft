@@ -9,7 +9,7 @@ use camcraft_app::machining2d::AdaptiveMethod;
 use camcraft_app::operation::{KindInfo, OpType};
 use egui::accesskit::Role;
 
-use super::super::kind_editors::adaptive_method_names;
+use super::super::kind_editors::{adaptive_method_names, adaptive_method_names_2d};
 
 fn kind(ty: OpType) -> usize {
     KindInfo::ALL.iter().position(|k| k.ty == ty).unwrap_or(usize::MAX)
@@ -32,7 +32,8 @@ fn combos_showing(h: &Harness<'static, ShellUi>, text: &str) -> usize {
 
 #[test]
 fn the_adaptive_passes_tab_offers_the_method_and_defaults_to_spiral() {
-    assert_eq!(adaptive_method_names(), ["Spiral", "Trochoidal"], "one name per method, in the combo's order");
+    assert_eq!(adaptive_method_names_2d(), ["Spiral", "Trochoidal", "Steered"], "2D Adaptive lists Steered");
+    assert_eq!(adaptive_method_names(), ["Spiral", "Trochoidal"], "3D Pocket's list has no Steered");
     let mut harness = passes_of(OpType::Adaptive2D);
     assert_eq!(harness.query_all_by_label("Method").count(), 1, "the Method row");
     assert_eq!(combos_showing(&harness, "Spiral"), 1, "a new 2D Adaptive is Spiral");
