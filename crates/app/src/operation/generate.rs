@@ -71,6 +71,76 @@ pub fn corners_left(path: &Toolpath) -> Vec<Warning> {
         .collect()
 }
 
+/// What a 2D Adaptive op asks that the Steered plan does not read.
+struct SteeredAsks {
+    rest: bool,
+    avoid: bool,
+    corner_relief: bool,
+    blend_turns: bool,
+    open_band: bool,
+    around_band: bool,
+    troch_set: bool,
+}
+
+const STEERED_AVOID_REFUSAL: &str = "the Steered method does not read \"Do not touch\" items: remove them or pick the Spiral method";
+
+/// The refusal text, by name, of the first option the Steered plan does not
+/// read; `None` when it reads all the op asks.
+fn steered_refusal(a: &SteeredAsks) -> Option<String> {
+    let (what, option) = if a.rest {
+        ("rest machining", "turn rest machining off or pick the Spiral method")
+    } else if a.avoid {
+        return Some(STEERED_AVOID_REFUSAL.to_owned());
+    } else if a.corner_relief {
+        ("corner relief", "set corner relief to off or pick the Spiral method")
+    } else if a.blend_turns {
+        ("arc turns at corners", "turn blend turns off or pick the Spiral method")
+    } else if a.open_band {
+        ("an open-edge band", "pick the Spiral method")
+    } else if a.around_band {
+        ("clearing around the part", "pick the Spiral method")
+    } else if a.troch_set {
+        ("the Trochoidal settings", "reset the Trochoidal settings or pick the Trochoidal method")
+    } else {
+        return None;
+    };
+    Some(format!("the Steered method does not read {what}: {option}"))
+}
+
+/// The note a Steered plan's stop leaves on the path, and its reader below:
+/// the stop goes to the verify step as an advisory warning, the way a corner
+/// left by a minimum radius does.
+const STEERED_STOP_NOTE: &str = "steered stop:";
+
+fn steered_stop_note(stop: &crate::machining2d::SteerStop) -> String {
+    use crate::machining2d::SteerStop::{Barren, ClosedLane, Passes, Steps};
+    match stop {
+        Barren { rest_pct } | Passes { rest_pct } | Steps { rest_pct } => format!("{STEERED_STOP_NOTE} stopped {rest_pct:.4}"),
+        ClosedLane { share_pct } => format!("{STEERED_STOP_NOTE} lane-closed {share_pct:.4}"),
+    }
+}
+
+/// The Steered plan's stops, as advisory warnings: one each, with the stock
+/// left (`SteeredStopped`) or the share a minimum radius closes
+/// (`SteeredLaneClosed`).
+#[must_use]
+pub fn steered_stops(path: &Toolpath) -> Vec<Warning> {
+    let at = path.moves.iter().position(|m| m.kind != crate::cl::MoveKind::Rapid).unwrap_or(0);
+    path.notes
+        .iter()
+        .filter_map(|n| n.strip_prefix(STEERED_STOP_NOTE))
+        .filter_map(|rest| {
+            let (kind, v) = rest.trim().split_once(' ')?;
+            let v: f64 = v.trim().parse().ok().filter(|v: &f64| v.is_finite())?;
+            match kind {
+                "stopped" => Some(Warning::SteeredStopped { at, rest_pct: v }),
+                "lane-closed" => Some(Warning::SteeredLaneClosed { at, share_pct: v }),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 /// #3748: the start-side pass whose user selected a Helix, Ramp or Plunge
 /// lead-in where the Arc entry from the air applies - one advisory
 /// warning that names the selected type, the recommended Arc and the
@@ -1289,6 +1359,21 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             pass_start,
             ..
         } => {
+            // Steered: each option its plan does not read is refused by name
+            // (never dropped, never a Spiral fallback).
+            if *method == machining2d::AdaptiveMethod::Steered
+                && let Some(why) = steered_refusal(&SteeredAsks {
+                    rest: rest.is_some(),
+                    avoid: avoid_spec.is_some(),
+                    corner_relief: !corner_relief.is_off(),
+                    blend_turns: *blend_turns,
+                    open_band,
+                    around_band,
+                    troch_set: *troch != machining2d::AdaptiveTrochParams::default(),
+                })
+            {
+                return Err(GenError::Invalid(why));
+            }
             // #1446: the rest group's refusals stand at generation too (a
             // document written past the door): nothing is dropped, and
             // the rest pass is never planned from an entered tool.
@@ -1296,10 +1381,6 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 && let Some(why) = super::rest_op::rest_refusal(&params)
             {
                 return Err(GenError::Invalid(why));
-            }
-            // Steered: refused by name until its planner arm exists.
-            if *method == machining2d::AdaptiveMethod::Steered {
-                return Err(GenError::Invalid("Steered method not wired yet".into()));
             }
             if *method == machining2d::AdaptiveMethod::Trochoidal && !corner_relief.is_off() {
                 return Err(GenError::Invalid(
@@ -1385,7 +1466,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // order and says so below, the way the Pocket does (#3354).
             let side = machining2d::StartSide {
                 start: *pass_start,
-                stock: (rest.is_none() && *pass_start != machining2d::PassStart::Auto)
+                stock: (rest.is_none() && (*pass_start != machining2d::PassStart::Auto || *method == machining2d::AdaptiveMethod::Steered))
                     .then(|| super::pass_start_stock::footprint(stock_region.as_ref(), frame.as_ref(), stock_facets.as_deref(), &src, &params, &material))
                     .flatten(),
                 around_part: around_band,
@@ -1444,9 +1525,19 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             };
             // #6102: a zone plan from the air comes with the air its moves
             // sweep past the stock (`WithAir`); every other plan with none.
+            let steered_stops_out: std::cell::RefCell<Vec<machining2d::SteerStop>> = std::cell::RefCell::new(Vec::new());
             let adaptive = |pp: &PocketParams| -> Result<machining2d::WithAir, GenError> {
                 let plain = |t: Result<crate::cl::Toolpath, GenError>| t.map(|t| (t, false));
                 match (rest, method, avoid_spec.as_ref()) {
+                    // Steered: the footprint is read under every pass start
+                    // (above), and its plan needs it; no outline is refused.
+                    (None, machining2d::AdaptiveMethod::Steered, None) => match side.stock.as_ref() {
+                        Some(stock) => machining2d::adaptive_op_steered(&region, pp, &side, stock, pp.links.approach.center_cutting).map(|out| {
+                            *steered_stops_out.borrow_mut() = out.stops;
+                            out.path
+                        }),
+                        None => Err(GenError::Invalid("adaptive (steered): the stock has no outline to plan the passes from".into())),
+                    },
                     (Some(r), _, _) => plain(machining2d::rest_adaptive_previous(&region, pp, r, ahead_cols.as_ref())),
                     (None, machining2d::AdaptiveMethod::Spiral, Some(spec)) => {
                         plain(machining2d::adaptive_spiral_avoid_on(&region, pp, spec, corner_relief, &side))
@@ -1473,7 +1564,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                         machining2d::adaptive_op_trochoidal(&region, pp, troch, &side, air_stock.as_ref())
                     }
                     // Refused above; kept total, never a Spiral fallback.
-                    (None, machining2d::AdaptiveMethod::Steered, _) => Err(GenError::Invalid("Steered method not wired yet".into())),
+                    (None, machining2d::AdaptiveMethod::Steered, Some(_)) => Err(GenError::Invalid(STEERED_AVOID_REFUSAL.into())),
                 }
             };
             let (mut path, mut air) = adaptive(&pp)?;
@@ -1489,6 +1580,10 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             }
             // Plan A9 (F34): the links at the link feed, on the finished path.
             lk.tune.feed_links(&mut path, *feed);
+            // Steered: each stop of its plan rides the path as a note, and
+            // verify reads it back as an advisory warning.
+            let stop_notes: Vec<String> = steered_stops_out.borrow().iter().map(steered_stop_note).collect();
+            super::predrilled_entry::say(&mut path, stop_notes);
             if trochoidal_method && tune.microlift.is_some() {
                 super::predrilled_entry::say(&mut path, vec![MICROLIFT_NOT_READ.to_owned()]);
             }
@@ -5106,6 +5201,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             warns.extend(area_left_uncut(&path));
             // Plan A8: corners a minimum cutting radius leaves - advisory.
             warns.extend(corners_left(&path));
+            // Steered method: where the plan stopped short - advisory.
+            warns.extend(steered_stops(&path));
             // #3849: trochoidal clean-up passes that still exceed the
             // engagement limit - advisory (verified path, load risk).
             warns.extend(cleanup_engagement_warning(&path));
@@ -5298,6 +5395,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // index is the one the returned path carries.
             warns.extend(strategy_fallback(&path_world));
             warns.extend(area_left_uncut(&path_world));
+            warns.extend(steered_stops(&path_world));
             Ok((path_world, warns))
         }
     }
@@ -5627,3 +5725,7 @@ fn shank_of(tool: &crate::tools::Tool) -> crate::multiaxis::Shank {
         holder_len: tool.holder_len,
     }
 }
+
+#[cfg(test)]
+#[path = "generate_steered_tests.rs"]
+mod steered_tests;

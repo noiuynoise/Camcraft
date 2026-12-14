@@ -42,6 +42,8 @@ pub(in crate::mcp) fn finding(op: &str, w: &Warning) -> Value {
         Warning::SetupStockAssumed { at } => ("setup_stock_assumed", *at),
         Warning::AreaLeftUncut { at, .. } => ("area_left_uncut", *at),
         Warning::CornerLeft { at, .. } => ("corner_left", *at),
+        Warning::SteeredStopped { at, .. } => ("steered_stopped", *at),
+        Warning::SteeredLaneClosed { at, .. } => ("steered_lane_closed", *at),
     };
     json!({
         "op": op,

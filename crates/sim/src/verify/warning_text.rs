@@ -192,6 +192,16 @@ impl core::fmt::Display for Warning {
                 "corner or neck stock left: {area_mm2:.2} mm2 ({share_pct:.2}% of the stock) at ({x_mm:.3}, {y_mm:.3}) at Z{z_mm:.3} stands behind the {radius_mm:.3} mm minimum cutting radius, \
                  for a rest pass (the first cut is move {at}; this finding does not hold the post)"
             ),
+            Warning::SteeredStopped { at, rest_pct } => write!(
+                f,
+                "the steered adaptive plan stopped on its own cap with {rest_pct:.2}% of the stock still standing \
+                 (the first cut is move {at}) - clear the rest with a rest pass or another method (this finding does not hold the post)"
+            ),
+            Warning::SteeredLaneClosed { at, share_pct } => write!(
+                f,
+                "the minimum cutting radius closes the steered adaptive lane to {share_pct:.2}% of the stock in the area, \
+                 so the plan does not reach it (the first cut is move {at}) - a smaller radius or a rest pass reaches it (this finding does not hold the post)"
+            ),
             Warning::AreaLeftUncut { at, x_mm, y_mm, z_mm, width_mm, tool_mm, leave_mm } => {
                 let needs = tool_mm + 2.0 * leave_mm.max(0.0);
                 let width = width_mm.map_or_else(|| "of a width not measured".to_owned(), |w| format!("{w:.3} mm wide"));

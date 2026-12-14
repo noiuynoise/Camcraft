@@ -1,6 +1,6 @@
 //! The opt-in Steered method of 2D Adaptive (seam-map step 5): the file
 //! word, the digest law (a byte only for Steered), 3D Pocket's refusal and
-//! the named generate refusal until the planner arm exists.
+//! the named generate refusal of a closed pocket (the planner arm is wired).
 //!
 //! Provenance: our own fixtures (pocket_support's block with a pocket).
 //!
@@ -145,8 +145,10 @@ fn a_3d_pocket_with_steered_is_refused_by_name() {
 }
 
 #[test]
-fn a_2d_adaptive_with_steered_is_refused_at_generate_by_name() {
+fn a_2d_adaptive_with_steered_in_a_closed_pocket_is_refused_at_generate_by_name() {
     let (world, _h, _src) = job(AdaptiveMethod::Steered);
     let err = GenerateOperation::new(&world, "A1").map(|_| ()).expect_err("refused").to_string();
-    assert!(err.contains("Steered method not wired yet"), "{err}");
+    // The planner's own entry refusal (a helix that cannot turn out) meets this
+    // closed pocket before the adapter's "closed pocket" text: both are named.
+    assert!(err.contains("adaptive (steered)") && err.contains("entry refused"), "{err}");
 }
