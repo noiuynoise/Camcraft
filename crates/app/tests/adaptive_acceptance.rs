@@ -7,7 +7,8 @@
 //! - A pin is one fixture and one theme. A pin that fails today is ignored
 //!   with the phase or amendment that mends it; that phase deletes the line.
 //!   It fails where `lower` has no field for an ask, where the product
-//!   refuses, and where a check finds a fault. No pin is loosened to pass.
+//!   refuses, where a check finds a fault, and on the Offset rings fallback
+//!   whatever the theme. No pin is loosened to pass.
 //! - A probe is today's nearest road to the same cut. `baseline` prints every
 //!   road and check as `ACC|` rows and pins which checks fail: when a row
 //!   moves, the change that moved it says why.
@@ -351,7 +352,7 @@ fn acc5_enters_in_air() {
 }
 
 #[test]
-#[ignore = "ACC: heavy lane (release); green today, the rings fallback has no links"]
+#[ignore = "ACC: P4b (the rings fallback has no links to judge)"]
 fn acc5_links_run_clear() {
     holds(&acc5(), LINKS);
 }
@@ -375,7 +376,7 @@ fn acc5_links_at_the_link_feed() {
 }
 
 #[test]
-#[ignore = "ACC: heavy lane (release); green today on the rings fallback"]
+#[ignore = "ACC: P4b (posts today on the rings fallback only), then P3 (A11: a film under a link holds the post)"]
 fn acc5_posts() {
     holds(&acc5(), POSTS);
 }

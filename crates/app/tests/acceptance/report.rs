@@ -31,8 +31,9 @@ fn pinned(f: &Fixture) -> Once {
     cell
 }
 
-/// The pin: `f` is made, and each check of `theme` passes. Every finding
-/// is printed, not the first one only.
+/// The pin: `f` is made by the Adaptive plan, and each check of `theme`
+/// passes: what the Offset rings fallback does well proves nothing here.
+/// Every finding is printed, not the first one only.
 pub fn holds(f: &Fixture, theme: &[Check]) {
     let cell = pinned(f);
     let j = cell.get().expect("just made");
@@ -40,7 +41,7 @@ pub fn holds(f: &Fixture, theme: &[Check]) {
         Outcome::Unsupported(why) => panic!("{}: {why}", f.id),
         Outcome::Refused(why) => panic!("{}: refused: {why}", f.id),
         Outcome::Made(m) => {
-            let bad: Vec<String> = j.verdicts.iter().filter(|(c, v)| theme.contains(c) && !matches!(v, Verdict::Pass(_))).map(|(c, v)| format!("  {c:?}: {v:?}")).collect();
+            let bad: Vec<String> = j.verdicts.iter().filter(|(c, v)| (theme.contains(c) || *c == Check::Strategy) && !matches!(v, Verdict::Pass(_))).map(|(c, v)| format!("  {c:?}: {v:?}")).collect();
             assert!(bad.is_empty(), "{}: {}\n{}\nnotes:\n  {}", f.id, f.what, bad.join("\n"), m.path.notes.join("\n  "));
         }
     }

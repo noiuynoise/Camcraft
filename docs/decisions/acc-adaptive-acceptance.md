@@ -19,6 +19,12 @@ each fixture and theme, ignored with `ACC: <phase>` until that phase.
 - **Links, leads and rapids** may skim a film of 0.05 mm. The verifier's V1
   gives 0.02 mm of depth but 0.01 mm sideways: what it convicts beyond this
   fails the pin of the post, not this one.
+- **A lead is judged as strictly as a link.** Plan 3.5 lets a lead-in arc bite
+  up to the load at its landing point; A10 and law V1 allow a lead no stock.
+  The stricter reading holds until the plan settles it.
+- **A helix** is read in steps of 0.005 mm of fall, so that the reading
+  leaves no stair of its own.
+- **A pin never passes on the Offset rings fallback,** whatever its theme.
 - **Leads.** An arc is owed at every walk's start but after a descent that
   met stock (A6), and at every walk's end, a floor link included (DB).
 - **No roles, no verdict.** A check that needs roles says "not judged" on an
