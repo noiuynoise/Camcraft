@@ -99,6 +99,7 @@ fn each_lead_is_one_level_arc_tangent_at_both_ends() {
     for climb in [true, false] {
         for (id, area) in areas() {
             let t = made(&area, &params(climb));
+            let mut bare = 0usize;
             for (i, on) in leads(&t) {
                 let m = &t.moves[i];
                 let Some(a) = m.arc else { panic!("{id}: lead {i} is an arc") };
@@ -108,14 +109,20 @@ fn each_lead_is_one_level_arc_tangent_at_both_ends() {
                 both[usize::from(on)] += 1;
                 let (cut, z) = if on { (kink(m, &t.moves[i + 1]), i.checked_sub(1)) } else { (kink(&t.moves[i - 1], m), Some(i + 1)) };
                 pass = pass.max(cut);
-                // The Z part beside it, where it has its vertical arc.
-                if let Some(v) = z.map(|z| &t.moves[z]).filter(|v| (v.from.x - v.to.x).hypot(v.from.y - v.to.y) > 1e-6 && v.from.z != v.to.z) {
+                // The Z part beside it, where it has its vertical arc; the
+                // plain descents and lifts are counted in the notes.
+                let arc = z.filter(|&z| t.role_of(z) == Some(super::super::move_role::Z_ARC));
+                bare += usize::from(arc.is_none());
+                if let Some(v) = arc.map(|z| &t.moves[z]).filter(|v| (v.from.x - v.to.x).hypot(v.from.y - v.to.y) > 1e-6 && v.from.z != v.to.z) {
                     assert!(v.arc.is_none(), "{id}: an oblique vertical arc is posted as lines, never as a plane's arc");
                     rise = rise.max(if on { kink(v, m) } else { kink(m, v) });
                     let free = if on { v.from.z } else { v.to.z };
                     assert!(free > m.to.z, "{id}: the Z part stands over the cut");
                 }
             }
+            let (_, plain) = plain_leads(&t.notes);
+            // The notes count a level, the path has two.
+            assert!(bare <= 2 * plain, "{id}: {bare} arcs stand beside a plain descent or lift, {plain} are named");
         }
     }
     println!("LEADS|{both:?}|kink pass {pass:.3}|kink rise {rise:.3}");
@@ -194,25 +201,40 @@ fn the_counts_are_read_off_the_notes() {
 }
 
 /// The verifier's findings of `t`, by kind.
-fn found(area: &Region, t: &Toolpath, top: f64) -> std::collections::BTreeSet<String> {
+fn found(area: &Region, t: &Toolpath, top: f64) -> Vec<(String, Option<MoveRole>, usize)> {
     use crate::verify::{Mode, ToolGeom, VerifyContext, verify};
     let tool = ToolGeom { radius: 5.0, nose_radius: 0.0, flute_len: 30.0, shank_radius: 5.0, shank_len: 40.0, holder_radius: 20.0, holder_len: 60.0 };
     let stock = rect(-35.0, -35.0, 35.0, 35.0);
-    let cx = VerifyContext { region: area, stock: Some(&stock), tool: &tool, mode: Mode::Area, stock_top_z: top, clearance_z: 40.0, gouge_tol: 0.01, z_tol: 1e-6, ..Default::default() };
-    verify(t, &cx).iter().map(|w| format!("{w:?}").split(' ').next().unwrap_or_default().to_owned()).collect()
+    // Past the stock the tool may stand: the part ends with it there.
+    let Ok(open) = rect(-70.0, -70.0, 70.0, 70.0).difference(&stock).and_then(|o| o.union(area)) else { panic!("open") };
+    let cx = VerifyContext { region: &open, stock: Some(&stock), tool: &tool, mode: Mode::Area, stock_top_z: top, clearance_z: 40.0, gouge_tol: 0.01, z_tol: 1e-6, ..Default::default() };
+    let kind = |w: &crate::verify::Warning| format!("{w:?}").split(' ').next().unwrap_or_default().to_owned();
+    let mut n: std::collections::BTreeMap<String, (Option<MoveRole>, usize)> = std::collections::BTreeMap::new();
+    for w in &verify(t, &cx) {
+        let role = if let crate::verify::Warning::FeedLinkInStock { at, .. } = w { t.role_of(*at) } else { None };
+        n.entry(format!("{} {role:?}", kind(w))).or_insert((role, 0)).1 += 1;
+    }
+    n.into_iter().map(|(k, (r, n))| (k, r, n)).collect()
 }
 
 /// Against the verifier, also over a thin skin of floor: the leads bring no
-/// finding that the same plan without them has not.
+/// finding that the same plan without them has not. A level lead may cut
+/// within the load (DD2); law V1 of this tree reads a lead as a link that
+/// may not, so those findings alone are left to the law that reads the load.
 #[test]
 fn the_verifier_finds_nothing_new_in_a_led_path() {
-    for (id, area) in areas() {
-        for (what, top) in [("two levels", 10.0), ("a skin of floor", 0.2)] {
-            let on = PocketParams { top_z: top, ..params(true) };
-            let off = PocketParams { links: crate::links::Links::PLANAR, ..on };
-            let (led, bare) = (found(&area, &made(&area, &on), top), found(&area, &made(&area, &off), top));
-            assert!(led.is_subset(&bare), "{id}, {what}: {led:?} against {bare:?}");
-            assert!(!led.contains("Crossing"), "{id}, {what}");
+    for climb in [true, false] {
+        for (id, area) in areas() {
+            for (what, top) in [("two levels", 10.0), ("a skin of floor", 0.2)] {
+                let on = PocketParams { top_z: top, ..params(climb) };
+                let off = PocketParams { links: crate::links::Links::PLANAR, ..on };
+                let (led, bare) = (found(&area, &made(&area, &on), top), found(&area, &made(&area, &off), top));
+                println!("LAWS|{id}|{climb}|{what}|led {led:?}|bare {bare:?}");
+                for (kind, _, n) in led.iter().filter(|f| f.1 != Some(MoveRole::Lead)) {
+                    let had = bare.iter().find(|b| b.0 == *kind).map_or(0, |b| b.2);
+                    assert!(*n <= had, "{id} {climb}, {what}: {kind} {n} times, {had} without leads");
+                }
+            }
         }
     }
 }

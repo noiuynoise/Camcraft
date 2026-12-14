@@ -38,8 +38,9 @@ impl LinkLaw<'_> {
 
     /// The first legal led return between `e`, at the lowest lift no
     /// earlier return crosses; routed on `map` where the straight one is
-    /// not legal. `None` where there is none.
-    pub(super) fn led(&self, e: &Ends, map: &dyn Fn() -> std::rc::Rc<Vec<f64>>) -> Option<Return> {
+    /// not legal. The vertical arcs' runs are clear of the exact stock too
+    /// (`clear`). `None` where there is none.
+    pub(super) fn led(&self, e: &Ends, map: &dyn Fn() -> std::rc::Rc<Vec<f64>>, clear: &dyn Fn(&[Point2]) -> bool) -> Option<Return> {
         let &to = e.down.last()?;
         for lift in lifts(self.lift) {
             // A higher lift asks for no less room.
@@ -60,7 +61,8 @@ impl LinkLaw<'_> {
             let down = if e.on.is_some() { vec![to] } else { e.down.clone() };
             let ret = Return { lift, up, via, down, off: e.off, on: e.on, ..Return::default() };
             let lg = legs(e.from, &ret);
-            if self.lands(&ret, &lg, e.clear) && !crosses_any(&lg, self.links) {
+            let rises = || [&e.off, &e.on].into_iter().flatten().all(|r| clear(&[r.top(lift), r.at]));
+            if self.lands(&ret, &lg, e.clear) && !crosses_any(&lg, self.links) && rises() {
                 return Some(ret);
             }
         }
@@ -71,10 +73,10 @@ impl LinkLaw<'_> {
     /// up off the plane, across in rapid, and down in rapid at the lead-in's
     /// free end to the least lift, then onto the plane on its vertical arc.
     /// The rapid's column and the arc's run stand over no stock on the
-    /// planner's cells and by `cut`, which reads the exact areas cut so far
+    /// planner's cells and by `clear`, which reads the exact areas cut so far
     /// (a strip thinner than a cell is never rapided onto, issue #1169).
     /// `None` where the pass has no lead-in.
-    pub(super) fn led_high(&self, e: &Ends, cut: &dyn Fn(&[Point2]) -> bool) -> Option<Return> {
+    pub(super) fn led_high(&self, e: &Ends, clear: &dyn Fn(&[Point2]) -> bool) -> Option<Return> {
         let &to = e.down.last()?;
         let lift = self.lift;
         if !e.clear || e.off.is_some_and(|r| !self.rise_clear(&r, r.radius)) || e.on.is_some_and(|r| !self.rise_clear(&r, lift)) {
@@ -82,7 +84,7 @@ impl LinkLaw<'_> {
         }
         let top = e.on.map_or(to, |r| r.top(lift));
         let run = if e.on.is_some() { vec![top, to] } else { vec![to] };
-        if !self.off_orbit(top, to) || !self.ras.stock_clear(top, self.r) || !self.ras.stock_clear(to, self.r) || !cut(&run) {
+        if !self.off_orbit(top, to) || !self.ras.stock_clear(top, self.r) || !self.ras.stock_clear(to, self.r) || !clear(&run) || e.off.is_some_and(|r| !clear(&[r.top(r.radius), r.at])) {
             return None;
         }
         let ret = Return { lift, high: true, down: vec![to], off: e.off, on: e.on, ..Return::default() };

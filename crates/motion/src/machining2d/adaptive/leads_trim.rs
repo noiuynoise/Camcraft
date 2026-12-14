@@ -9,9 +9,11 @@ use crate::geo2d::{Point2, Region};
 use super::front::dist;
 use super::lift_split::seg_dist;
 
-/// The most (mm) a walk is cut back at one end, and the step it is tried at.
+/// The most (mm) a walk is cut back at one end, the step it is tried at, and
+/// how often that step is halved for the least cut (to 0.1 um).
 pub(super) const TRIM: f64 = 2.0;
 pub(super) const TRIM_STEP: f64 = 0.1;
+pub(super) const TRIM_HALVES: usize = 10;
 
 /// Half the width (mm) of the widest sliver that counts as no stock: the
 /// tessellation of the swept areas compared (their arcs' sagitta) is under

@@ -26,11 +26,9 @@ use crate::geo2d::{Point2, Region};
 use crate::machining2d::lead_rise::Rise;
 
 use super::air_uncross::Kept;
-use super::leads_fit::{Shop, end_of, without_approach};
-use super::leads_trim::covered;
+use super::leads_fit::{Floor, Shop, end_of, without_approach};
 use super::lift_lead::Ends;
 use super::lift_link::{Return, crosses_any, free_map, legs, lifts};
-use super::lift_swept::Swept;
 use super::raster::Raster;
 use super::zones::{Lead, LeadArc};
 
@@ -159,7 +157,7 @@ struct Last {
     off: End,
     plain: Vec<Point2>,
     /// The stock before the walk, its lead-in cut.
-    before: Raster,
+    before: Floor,
 }
 
 fn own(walk: &[Point2]) -> Kept {
@@ -172,7 +170,7 @@ fn own(walk: &[Point2]) -> Kept {
 pub(super) fn led(p: &Plan<'_>, a: &LeadAsk) -> Led {
     let mut kept = Kept::default();
     p.walks.iter().enumerate().for_each(|(k, w)| kept.add_as(w, k));
-    let mut shop = Shop { p, ras: p.ras.clone(), kept, own: (0, Kept::default()), links: Vec::new(), swept: Swept::new(p.r) };
+    let mut shop = Shop { p, floor: Floor::new(p.ras.clone(), p.r), kept, own: (0, Kept::default()), links: Vec::new() };
     let n = p.walks.len();
     let mut out = Led { walks: Vec::with_capacity(n), joins: vec![None; n], ends: Vec::with_capacity(n), missed: Vec::new(), worst: (0.0, Point2::default()), standing: 0 };
     let mut last: Option<Last> = None;
@@ -182,14 +180,14 @@ pub(super) fn led(p: &Plan<'_>, a: &LeadAsk) -> Led {
         // A descent in material (the entry, or a hop's) has no air.
         let lead = a.on.filter(|_| if k == 0 { p.orbit.is_none() } else { !hop });
         let (mut on, mut walk) = lead.map_or((Ok(End::default()), planned.clone()), |s| {
-            let bare = without_approach(planned, &shop.ras, p.r);
+            let bare = without_approach(planned, &shop.floor.ras, p.r);
             shop.own = (k, own(&bare));
             let h = if k == 0 { s.rise } else { p.lift };
-            match shop.place(&bare, &s, true, h, &shop.ras, &out.walks) {
+            match shop.place(&bare, &s, true, h, &shop.floor, &out.walks) {
                 Ok((e, w)) => (Ok(e), w),
                 Err(why) => {
                     // A straight lead, its landing still on the vertical arc.
-                    let rise = end_of(planned, true).and_then(|e| shop.rise(&shop.ras, e, s.rise, true, h));
+                    let rise = end_of(planned, true).and_then(|e| shop.rise(&shop.floor, e, s.rise, true, h));
                     out.missed.push(NoFit { walk: k, onto: true, at, why });
                     (Err(End { arc: None, rise }), planned.clone())
                 }
@@ -221,7 +219,7 @@ pub(super) fn led(p: &Plan<'_>, a: &LeadAsk) -> Led {
             floor(&mut shop, &l.fan);
             shop.kept.add_as(&l.fan, k);
         }
-        let before = shop.ras.clone();
+        let before = shop.floor.clone();
         floor(&mut shop, &walk);
         let plain = walk.clone();
         let mut off = End::default();
@@ -233,7 +231,7 @@ pub(super) fn led(p: &Plan<'_>, a: &LeadAsk) -> Led {
             match shop.place(&walk, &s, false, h, &before, &out.walks) {
                 Ok((e, w)) => {
                     // Cut as it is posted: a shorter walk leaves its end.
-                    shop.ras = before.clone();
+                    shop.floor = before.clone();
                     floor(&mut shop, &w);
                     (off, walk) = (e, w);
                     if let Some(l) = &off.arc {
@@ -242,7 +240,7 @@ pub(super) fn led(p: &Plan<'_>, a: &LeadAsk) -> Led {
                     }
                 }
                 Err(why) => {
-                    off.rise = end_of(&walk, false).and_then(|e| shop.rise(&shop.ras, e, s.rise, false, h));
+                    off.rise = end_of(&walk, false).and_then(|e| shop.rise(&shop.floor, e, s.rise, false, h));
                     out.missed.push(NoFit { walk: k, onto: false, at: end, why });
                 }
             }
@@ -254,7 +252,7 @@ pub(super) fn led(p: &Plan<'_>, a: &LeadAsk) -> Led {
         out.walks.push(walk);
         out.ends.push(Ended { on: on_end, off });
     }
-    out.standing = shop.ras.standing();
+    out.standing = shop.floor.ras.standing();
     out
 }
 
@@ -281,28 +279,25 @@ fn reach(
         clear: on.arc.is_some(),
     };
     let none = End::default();
-    let free = |shop: &Shop<'_>| Rc::clone(map.get_or_init(|| Rc::new(free_map(&shop.ras))));
+    let free = |shop: &Shop<'_>| Rc::clone(map.get_or_init(|| Rc::new(free_map(&shop.floor.ras))));
     // The stock without the lead-out: the walk whole, its arc not cut.
     let bare = |shop: &Shop<'_>| {
-        let mut ras = prev.before.clone();
-        ras.walk(&prev.plain, shop.p.r, shop.p.rim, shop.p.step);
-        ras
+        let mut floor = prev.before.clone();
+        floor.walk(&prev.plain, shop.p);
+        floor
     };
     // The return with the most of the two ends given: lifted over the
     // floor before over the retract plane, with both vertical arcs before
     // one or none.
-    let go = |shop: &Shop<'_>, out: &Led, off: &End, w: &[Point2], on: &End, v: &[Point2]| -> Option<(Return, [bool; 2])> {
-        let cut = |run: &[Point2]| {
-            let done = out.walks.iter().take(k.saturating_sub(1)).map(Vec::as_slice).chain([w]);
-            covered(run, done, shop.p.stock, shop.p.r)
-        };
+    let go = |shop: &Shop<'_>, off: &End, w: &[Point2], on: &End, v: &[Point2]| -> Option<(Return, [bool; 2])> {
+        let clear = |run: &[Point2]| shop.floor.clear(run, shop.p);
         let keeps = [[true, true], [false, true], [true, false], [false, false]].into_iter().filter(|[a, b]| (*a || off.rise.is_some()) && (*b || on.rise.is_some()));
         let with = |[a, b]: [bool; 2]| {
             let e = ends(&End { arc: off.arc.clone(), rise: off.rise.filter(|_| a) }, w, &End { arc: on.arc.clone(), rise: on.rise.filter(|_| b) }, v);
             (e, [a, b])
         };
         let all: Vec<_> = keeps.map(with).collect();
-        all.iter().find_map(|(e, b)| shop.law().led(e, &|| free(shop)).map(|r| (r, *b))).or_else(|| all.iter().find_map(|(e, b)| shop.law().led_high(e, &cut).map(|r| (r, *b))))
+        all.iter().find_map(|(e, b)| shop.law().led(e, &|| free(shop), &clear).map(|r| (r, *b))).or_else(|| all.iter().find_map(|(e, b)| shop.law().led_high(e, &clear).map(|r| (r, *b))))
     };
     let j = k.saturating_sub(1);
     let (p_at, at) = (prev.plain.last().copied().unwrap_or_default(), planned.first().copied().unwrap_or_default());
@@ -313,7 +308,7 @@ fn reach(
             out.missed.push(NoFit { walk: j, onto: false, at: p_at, why: Miss::Rise });
         }
     };
-    if (!on.plain() || !prev.off.plain()) && let Some((r, [a, b])) = go(shop, out, &prev.off, &prev.walk, on, walk) {
+    if (!on.plain() || !prev.off.plain()) && let Some((r, [a, b])) = go(shop, &prev.off, &prev.walk, on, walk) {
         if !a {
             no_rise_off(out);
         }
@@ -323,17 +318,17 @@ fn reach(
     if !prev.off.plain() {
         // Off the last walk straight, onto this one led.
         let whole = bare(shop);
-        let kept = std::mem::replace(&mut shop.ras, whole);
+        let kept = std::mem::replace(&mut shop.floor, whole);
         if !on.plain()
-            && let Some((r, [_, b])) = go(shop, out, &none, &prev.plain, on, walk)
+            && let Some((r, [_, b])) = go(shop, &none, &prev.plain, on, walk)
         {
             on.rise = on.rise.filter(|_| b);
             drop_off(out, j, &prev, p_at);
             return Some(r);
         }
-        shop.ras = kept;
+        shop.floor = kept;
         if !on.plain()
-            && let Some((r, [a, _])) = go(shop, out, &prev.off, &prev.walk, &none, planned)
+            && let Some((r, [a, _])) = go(shop, &prev.off, &prev.walk, &none, planned)
         {
             if !a {
                 no_rise_off(out);
@@ -341,7 +336,7 @@ fn reach(
             drop_on(out, on, (k, walk, planned), at, straight);
             return Some(r);
         }
-        shop.ras = bare(shop);
+        shop.floor = bare(shop);
         drop_off(out, j, &prev, p_at);
     }
     if !on.plain() {
@@ -358,7 +353,7 @@ fn reach(
             }
         }
         ret.lift = first;
-        if let Some(r) = shop.law().led(&ends(&none, &prev.plain, &none, planned), &|| free(shop)) {
+        if let Some(r) = shop.law().led(&ends(&none, &prev.plain, &none, planned), &|| free(shop), &|run| shop.floor.clear(run, shop.p)) {
             return Some(r);
         }
     }
