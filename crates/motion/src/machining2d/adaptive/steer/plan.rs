@@ -144,7 +144,6 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
     let mut barrier = Barrier::default();
     let mut loops_crossed = 0usize;
     let mut heads = 0usize;
-    let mut pieces = 0usize;
     loop {
         // Plain passes cannot clear here: loops down the lane, where one is.
         if short_row >= SHORT_ROW {
@@ -179,6 +178,27 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
                     // The cuts (not the lifted ways back) cross no kept walk
                     // and no cut of the walk's own.
                     let cuts = cut_spans(&lp.pts, &lp.spans);
+                    if std::env::var_os("LOOP_TRACE").is_some() {
+                        let mut own = Barrier::default();
+                        let mut start = 0usize;
+                        let mut lines = Vec::new();
+                        for (k, c) in cuts.iter().enumerate() {
+                            let n = c.len() - 1;
+                            let last = (0..n).rev().find(|&i| barrier.crosses(c[i], c[i + 1]) || own.crosses(c[i], c[i + 1]));
+                            let lc = &l[start..start + n];
+                            let bite = lc.iter().position(|&x| x >= 0.5 * law.target);
+                            let most = last.map(|i| lc[..=i].iter().copied().fold(0.0, f64::max));
+                            if last.is_some() {
+                                lines.push(format!("cut {k}/{} n {n}: last cross {last:?} bite {bite:?} most-to-cross {most:.4?} kept {}", cuts.len(), last.is_some_and(|i| barrier.crosses(c[i], c[i + 1]))));
+                            }
+                            own.add(c);
+                            start = lp.spans.get(k).map_or(start, |s| s.1);
+                        }
+                        eprintln!("LOOPS {} cuts, {} with crossings", cuts.len(), lines.len());
+                        for x in lines.iter().take(400) {
+                            eprintln!("  {x}");
+                        }
+                    }
                     let mut own = Barrier::default();
                     for c in &cuts {
                         if first_crossing(&[&barrier, &own], c).is_some() {
@@ -388,7 +408,6 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         if split_any {
             heads += 1;
         }
-        pieces += got.len().saturating_sub(1);
         let length: f64 = got.iter().flat_map(|(p, _, _)| p.windows(2)).map(|s| (s[1].x - s[0].x).hypot(s[1].y - s[0].y)).sum();
         short_row = if length < SHORT { short_row + 1 } else { 0 };
         let n = got.len();
