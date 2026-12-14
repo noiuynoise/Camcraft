@@ -12,6 +12,7 @@ use super::super::zones::{Ask, Map};
 use super::fence::Fence;
 use super::grid::{Grid, cell_for};
 use super::link::{self, Entry, Feature, Link, LinkKind, Want};
+use super::loops;
 use super::overlap::Cutter;
 use super::path::{End, INSET, Law, Steer, smoothed_holding};
 
@@ -27,6 +28,15 @@ const TOL: f64 = 0.02;
 const MIN_CLEAR: f64 = 0.5;
 /// No start is tried again within this (mm) of a barren one.
 const BAN: f64 = 2.0;
+/// A pass shorter than this (mm) is short: where [`SHORT_ROW`] come in a
+/// row, plain passes cannot clear the place, and loops are tried there.
+const SHORT: f64 = 20.0;
+const SHORT_ROW: usize = 3;
+/// A minimum cutting radius that closes at least this share (%) of the
+/// stock in the area to the tool is named first in the notes.
+const CLOSED_NOTE: f64 = 1.0;
+/// No loops are tried again within this many radii of where they failed.
+const LOOP_BAN_PER_R: f64 = 2.0;
 
 /// When a plan gives up.
 #[derive(Clone, Copy, Debug)]
@@ -54,6 +64,8 @@ pub(super) struct Walk {
     /// where climb is asked): taken only where that start is reached
     /// straight at the floor and none in the asked direction is.
     pub against: bool,
+    /// The loops of a pass run down a narrow lane (0: a plain pass).
+    pub loops: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -71,6 +83,10 @@ pub(super) struct Plan {
     pub cell: f64,
     /// The centres of the 1 mm squares where stock is left (any cell).
     pub left: Vec<Point2>,
+    /// Of the stock in the area, the share (%) the tool reaches with no
+    /// minimum cutting radius and not with the asked one: left uncut by
+    /// that radius, named first in the notes.
+    pub closed_pct: f64,
 }
 
 impl Plan {
@@ -116,7 +132,54 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
     let entry = Entry { helix_r: ask.helix_r, centre_cut };
     let mut entries = 0usize;
     let mut refused: Option<String> = None;
+    let mut short_row = 0usize;
+    let mut loop_bans: Vec<Point2> = Vec::new();
+    let mut loop_fails: Vec<String> = Vec::new();
+    let mut advances: Vec<f64> = Vec::new();
     loop {
+        // Plain passes cannot clear here: loops down the lane, where one is.
+        if short_row >= SHORT_ROW {
+            short_row = 0;
+            let last = walks.last().and_then(|w: &Walk| w.pts.get(w.pts.len() / 2).copied());
+            if let Some(m) = last.filter(|m| !loop_bans.iter().any(|b| (b.x - m.x).hypot(b.y - m.y) < LOOP_BAN_PER_R * r)) {
+                let lane = loops::lane(&fence, m, r, law.climb, |p| grid.at(p));
+                let mark = grid.mark();
+                let tried = match lane {
+                    None => Err("no lane under the tool's width there".to_string()),
+                    Some(lane) => {
+                        let mut st = Steer { grid: &mut grid, cutter: &cutter, fence: &fence, hard: &hard, law };
+                        loops::run(&mut st, &lane)
+                    }
+                };
+                grid.undo(mark);
+                let walked = tried.and_then(|lp| {
+                    let first = lp.pts.first().copied().ok_or_else(|| "no points".to_string())?;
+                    let into = link::link(&grid, &hard, r, tool, first);
+                    let mut st = Steer { grid: &mut grid, cutter: &cutter, fence: &fence, hard: &hard, law };
+                    match st.walk(&lp.pts, law.limit) {
+                        Some(l) if l.len() + 1 == lp.pts.len() => Ok((lp, l, into)),
+                        _ => Err("the loops read over the limit when walked again".to_string()),
+                    }
+                });
+                match walked {
+                    Ok((lp, l, into)) => {
+                        grid.keep();
+                        links.push((walks.len(), into));
+                        tool = lp.pts.last().copied().unwrap_or(tool);
+                        advances.extend_from_slice(&lp.advances);
+                        walks.push(Walk { pts: lp.pts, loads: l, end: End::OutOfCut, against: false, loops: lp.advances.len() });
+                        continue;
+                    }
+                    Err(e) => {
+                        grid.undo(mark);
+                        loop_bans.push(m);
+                        if loop_fails.len() < 3 {
+                            loop_fails.push(format!("at ({:.1}, {:.1}): {e}", m.x, m.y));
+                        }
+                    }
+                }
+            }
+        }
         if walks.len() >= caps.passes {
             notes.push(format!("capped: {} passes, the most a plan may have", caps.passes));
             break;
@@ -262,7 +325,9 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
             links.push((walks.len(), l));
         }
         tool = pts.last().copied().unwrap_or(tool);
-        walks.push(Walk { pts, loads, end: raw.end, against });
+        let length: f64 = pts.windows(2).map(|s| (s[1].x - s[0].x).hypot(s[1].y - s[0].y)).sum();
+        short_row = if length < SHORT { short_row + 1 } else { 0 };
+        walks.push(Walk { pts, loads, end: raw.end, against, loops: 0 });
     }
     if let Some(e) = refused.filter(|_| walks.is_empty()) {
         // Nothing could be cut at all: the plan is refused by that name.
@@ -273,6 +338,21 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
     let (o, sx, _, counts) = grid.squares(k, 0);
     let side = k as f64 * cell;
     let left = counts.iter().enumerate().filter(|(_, c)| **c > 0).map(|(i, _)| Point2::new(o.x + ((i % sx) as f64 + 0.5) * side, o.y + ((i / sx) as f64 + 0.5) * side)).collect();
+    let looped = walks.iter().filter(|w| w.loops > 0).count();
+    if looped > 0 {
+        let n = advances.len().max(1) as f64;
+        let lo = advances.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = advances.iter().copied().fold(0.0, f64::max);
+        notes.push(format!(
+            "loops: {looped} passes of {} loops down a lane narrower than the tool, advance {:.2} mm a loop on average ({lo:.2} to {hi:.2})",
+            advances.len(), advances.iter().sum::<f64>() / n
+        ));
+    } else {
+        notes.push("loops: none".into());
+    }
+    if !loop_fails.is_empty() {
+        notes.push(format!("loops tried and not taken {} times; first: {}", loop_bans.len(), loop_fails.join("; ")));
+    }
     if barren > 0 {
         notes.push(format!("{barren} starts cleared under {MIN_CLEAR} mm2 and were taken back"));
     }
@@ -303,11 +383,26 @@ pub(super) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_c
         links.len(), kind(LinkKind::Floor), kind(LinkKind::Over), kind(LinkKind::Helix), kind(LinkKind::Plunge)
     ));
     notes.push(format!("rest is of the stock the tool can reach, read on the {cell:.3} mm grid"));
+    let mut closed_pct = 0.0;
     if let Ok(remove) = stock.intersect(area) {
         let all = remove.area();
         if all > 0.0 {
             notes.push(format!("the tool cannot reach {:.1} % of the stock in the area (unreach)", 100.0 * (all - map.reach.area()).max(0.0) / all));
+            // What the minimum cutting radius alone closes: the reach with
+            // none, less the reach with it.
+            if let Some(rho) = ask.tune.min_radius {
+                let free = Ask { tune: crate::adaptive_tune::AdaptiveTune { min_radius: None, ..ask.tune }, ..*ask };
+                match Map::new(area, stock, &free) {
+                    Ok(m) => closed_pct = 100.0 * (m.reach.area() - map.reach.area()).max(0.0) / all,
+                    Err(e) => notes.push(format!("the reach with no minimum cutting radius could not be read: {e}")),
+                }
+                if closed_pct >= CLOSED_NOTE {
+                    notes.insert(0, format!(
+                        "LEFT BY THE MINIMUM RADIUS: the {rho} mm minimum cutting radius closes the legal centres to {closed_pct:.1} % of the stock in the area (lanes narrower than twice the radius); the tool reaches it with no minimum radius, and this plan leaves it uncut"
+                    ));
+                }
+            }
         }
     }
-    Ok(Plan { keep: map.keep, reach: map.reach, walks, links, notes, limit: law.limit, bite: law.bite, rest_pct, cell, left })
+    Ok(Plan { keep: map.keep, reach: map.reach, walks, links, notes, limit: law.limit, bite: law.bite, rest_pct, cell, left, closed_pct })
 }

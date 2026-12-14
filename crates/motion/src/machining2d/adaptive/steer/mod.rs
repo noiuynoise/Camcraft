@@ -9,6 +9,7 @@ mod fence;
 mod front;
 mod grid;
 mod link;
+mod loops;
 mod overlap;
 mod path;
 mod plan;

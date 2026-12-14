@@ -249,3 +249,28 @@ fn a_plunge_is_refused_by_name() {
     let e = plan(&area, &stock, &a, LOAD, true, Caps::default()).err().unwrap_or_default();
     assert!(e.contains("after the plunge") && e.contains("under the load limit"), "{e}");
 }
+
+/// Q at a 2 mm minimum cutting radius: the 4 mm lane of legal centres is
+/// closed, and the plan names the stock that radius leaves first in its
+/// notes. At no minimum radius the channel is cleared by one pass of loops
+/// instead of hundreds of crossings, under the limit.
+#[test]
+fn a_channel_is_looped_and_its_closing_by_the_radius_named() {
+    let Some((_, _, area, stock)) = shapes().into_iter().find(|s| s.0 == "Q") else { panic!("no Q") };
+    let caps = Caps { secs: 120.0, ..Caps::default() };
+    let p = match plan(&area, &stock, &ask(Some(2.0)), LOAD, true, caps) {
+        Ok(p) => p,
+        Err(e) => panic!("refused: {e}"),
+    };
+    assert!(p.closed_pct > 80.0, "closed {} %", p.closed_pct);
+    assert!(p.notes.first().is_some_and(|n| n.starts_with("LEFT BY THE MINIMUM RADIUS")), "{:?}", p.notes);
+    let p = match plan(&area, &stock, &ask(None), LOAD, true, caps) {
+        Ok(p) => p,
+        Err(e) => panic!("refused: {e}"),
+    };
+    assert!(p.closed_pct == 0.0);
+    assert!(p.walks.len() < 60, "{} passes: {:?}", p.walks.len(), p.notes);
+    assert!(p.walks.iter().any(|w| w.loops > 100), "no long loop pass: {:?}", p.notes);
+    assert!(p.worst() <= p.limit, "worst {} over {}", p.worst(), p.limit);
+    assert!(p.rest_pct < 0.5, "rest {} %: {:?}", p.rest_pct, p.notes);
+}
