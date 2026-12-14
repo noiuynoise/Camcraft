@@ -192,7 +192,8 @@ fn dump_sheet_plans() {
     let only = std::env::var("SHEET_ONLY").unwrap_or_default();
     let rho = std::env::var("SHEET_MIN_RADIUS").ok().and_then(|v| v.parse::<f64>().ok());
     let mut cases = Vec::new();
-    for f in sheet_fixtures() {
+    let acc = acc().into_iter().map(|(id, area, stock, load, _)| super::air_zones_fixtures::Fixture { name: id.clone(), id, area, stock, load });
+    for f in sheet_fixtures().into_iter().chain(acc) {
         if !only.is_empty() && !only.split(',').any(|o| o == f.id) {
             continue;
         }
@@ -257,6 +258,7 @@ fn dump_sheet_plans() {
             }
             let mk = ras.walk_marks(w, (r, rim, step));
             let (mut cut, mut wmax) = (Vec::new(), 0.0f64);
+            let seg: Vec<f64> = mk.iter().map(|l| ae(*l)).collect();
             for (s, ld) in w.windows(2).zip(mk.iter()) {
                 cut.push(*ld > bite);
                 wmax = wmax.max(*ld);
@@ -268,7 +270,7 @@ fn dump_sheet_plans() {
                     (min_keep, min_keep_at) = (dk, [p.x, p.y]);
                 }
             }
-            walks_j.push(json!({"pts": w.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "kind": kinds[k], "cut": cut, "max_load": ae(wmax)}));
+            walks_j.push(json!({"pts": w.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "kind": kinds[k], "cut": cut, "loads": seg, "max_load": ae(wmax)}));
         }
         map_json(&mut case, m, stock, &remove);
         case["walks"] = Value::Array(walks_j);
@@ -296,4 +298,33 @@ fn dump_sheet_plans() {
     if let Err(e) = std::fs::write(&out, doc.to_string()) {
         panic!("write {out}: {e}");
     }
+}
+
+fn poly(p: &[(f64, f64)]) -> Region {
+    super::air_zones_tests::poly(p)
+}
+use crate::load::DEFAULT_OPTIMAL_LOAD;
+fn acc() -> Vec<(String, Region, Region, f64, bool)> {
+    let hept = poly(&[(30.0, 0.0), (18.0, 26.0), (-10.0, 30.0), (-30.0, 12.0), (-28.0, -16.0), (-6.0, -30.0), (20.0, -24.0)]);
+    let ell = poly(&[(-30.0, -30.0), (30.0, -30.0), (30.0, -5.0), (-5.0, -5.0), (-5.0, 30.0), (-30.0, 30.0)]);
+    let big = rect(-60.0, -60.0, 60.0, 60.0);
+    let mut out = Vec::new();
+    for (id, part, h) in [("ACC-2", &hept, 44.0), ("ACC-3b/2", &hept, 32.0), ("ACC-3b/3", &hept, 33.0), ("ACC-4", &ell, 44.0)] {
+        let Ok(a) = big.difference(part) else { panic!("area") };
+        out.push((id.to_string(), a, rect(-h, -h, h, h), DEFAULT_OPTIMAL_LOAD, false));
+    }
+    let mut w = vec![(-45.0, 35.0), (-45.0, -35.0), (-20.0, -35.0)];
+    for k in 0..=24 {
+        let a = (180.0 - 90.0 * k as f64 / 24.0f64).to_radians();
+        w.push((-8.0 + 12.0 * a.cos(), 12.0 * a.sin()));
+    }
+    for k in 0..=48 {
+        let a = (180.0 + 180.0 * k as f64 / 48.0f64).to_radians();
+        w.push((20.0 + 8.0 * a.cos(), 12.0 + 8.0 * a.sin()));
+    }
+    w.extend([(45.0, 12.0), (45.0, 35.0)]);
+    let Ok(a) = big.difference(&poly(&w)) else { panic!("area") };
+    let Ok(a) = a.intersect(&rect(-44.0, -60.0, 60.0, 30.0)) else { panic!("area") };
+    out.push(("ACC-5".into(), a, rect(-45.0, -35.0, 45.0, 35.0), DEFAULT_OPTIMAL_LOAD, false));
+    out
 }

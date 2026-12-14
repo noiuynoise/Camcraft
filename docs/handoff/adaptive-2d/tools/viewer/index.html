@@ -1,16 +1,14 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Toolpath viewer, link fix</title>
-<meta name="claude:search" content="Interactive before-and-after viewer for 2D adaptive milling toolpaths on sample shapes, with and without a fix to the links between passes. Pick a shape, pan and zoom, step the tool along its path and watch yellow stock get cut away, then pin numbered notes on anything that looks wrong. Yellow and black workshop look. CAM backplot, NC viewer, toolpath simulator.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<title>/*TITLE*/</title>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#15181b);--ink:light-dark(#15191d,#eceff1);--soft:light-dark(#55606a,#a9b4bd);--line:light-dark(#d5dade,#363d44);--hover:light-dark(#f1f3f4,#20262b);
 --floor:light-dark(#f4f5f6,#1b2024);--part:light-dark(#9aa5ae,#66717a);--stock:light-dark(#ffcf33,#a87f0a);--unre:light-dark(#d99a00,#6f5200);--cut:light-dark(#0b4fb3,#6ab4ff);--clear:light-dark(#009a86,#3fd6c0);--link:light-dark(#b3009e,#ff85ec);--lead:light-dark(#e0301e,#ff6a58);--note:light-dark(#15191d,#fff);--noteink:light-dark(#fff,#15191d)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,Arial,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/250px minmax(0,1fr) 330px;overflow:hidden}
+html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,"Segoe UI",Helvetica,Arial,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/250px minmax(0,1fr) 330px;overflow:hidden}
 header{grid-column:1/-1;background:#ffcf33;color:#15191d;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;padding:8px 16px;color-scheme:light}
-h1,h2{font-family:"Barlow Semi Condensed",Arial,sans-serif;margin:0;line-height:1.1}h1{font-size:26px}h2{font-size:21px}
+h1,h2{font-family:system-ui,"Segoe UI",Helvetica,Arial,sans-serif;margin:0;line-height:1.1}h1{font-size:26px}h2{font-size:21px}
 #sub{flex:1 1 200px}#vers{display:flex;flex-wrap:wrap;gap:4px}
 button,textarea{font:inherit;color:inherit}button{min-height:44px;padding:0 13px;border:1px solid var(--line);background:var(--bg);cursor:pointer;font-weight:600}
 button:hover{background:var(--hover)}button:focus-visible,input:focus-visible,textarea:focus-visible,canvas:focus-visible{outline:3px solid var(--cut);outline-offset:-3px}
@@ -33,7 +31,7 @@ textarea{width:100%;min-height:84px;font-size:16px;padding:9px;background:var(--
 p{margin:0}.soft,summary{color:var(--soft)}details p{margin-top:8px}[hidden]{display:none!important}
 @media(max-width:1000px){html,body{height:auto}body{display:block;overflow:visible}#list{display:flex;overflow-x:auto;border:0;border-bottom:1px solid var(--line)}#list button{flex:none;width:190px;border:0;border-inline-end:1px solid var(--line)}#view{height:min(62vh,620px)}main{display:block}aside{border:0;border-top:1px solid var(--line)}}
 </style></head><body>
-<header><h1>Toolpaths with the link fix</h1><span id="sub">Tap a spot on the path to see what it is or to leave a note.</span><div id="vers"></div></header>
+<header><h1>/*TITLE*/</h1><span id="sub">Tap a spot on the path to see what it is or to leave a note.</span><div id="vers"></div></header>
 <nav id="list" aria-label="Sample shapes"></nav>
 <main><div id="view"><canvas id="cv" tabindex="0" aria-label="Toolpath drawing. Drag to move, scroll or pinch to zoom, tap to inspect."></canvas>
 <div id="zoom"><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button><button id="zf">Fit</button></div><p id="msg" role="status">Loading…</p></div>
@@ -43,14 +41,12 @@ p{margin:0}.soft,summary{color:var(--soft)}details p{margin-top:8px}[hidden]{dis
 <div id="add" hidden><p id="info"></p><textarea id="txt" placeholder="What looks wrong here?" aria-label="Note"></textarea><button id="save">Save note</button> <button id="go">Move tool here</button> <button id="cancel">Close</button></div>
 <div id="keys"></div><dl id="stats"></dl><p id="warn" class="soft"></p>
 <h2>Your notes</h2><p id="nstat" class="soft">Saved notes reach Claude; nothing to copy.</p><ol id="notes"></ol><button id="copy" hidden>Copy all notes</button>
-<details><summary>What isn't final in these paths</summary>
-<p>These are drawn from the link fix merged with the rest of the new planner code. Its final tests are still running. The view shows the path on the floor only, not the approach from above or feeds.</p>
-<p>The diamond touching the stock edge is left out. It completed before the merge but gets no path in this version, and that is being fixed.</p>
-<p>Still being worked on: pass spacing near the part, using spiral passes first and loops only where they can't go, sharp inside corners, arc leads, and plans that stop early with a minimum radius.</p></details></aside>
+<details><summary>About these paths</summary>
+<p>Each version button shows one set of plans for the same shapes. The view shows the path on the floor only, not the approach from above or feeds.</p></details></aside>
 <script>{
 const $=i=>document.getElementById(i),cv=$('cv'),g=cv.getContext('2d'),off=document.createElement('canvas'),o=off.getContext('2d');
-const VN={d:'With link fix',b:'Before',r2:'With fix, 2 mm minimum radius'},KN={cut:'Cutting pass',clear:'Pass over cleared floor',link:'Link between passes',lead:'Arc lead-in or lead-out'},TY=['cut','clear','link','lead'];
-let IX=[],B={},cur=null,ver='d',D=null,P=null,at=0,s=1,ox=0,oy=0,fitS=1,sel=null,ruler=null,playing=0,C={},notes=[],db=null,tok=0,dirty=false;
+const DATA=/*DATA*/null,VN=DATA.labels,KN={cut:'Cutting pass',clear:'Pass over cleared floor',link:'Link between passes',lead:'Arc lead-in or lead-out'},TY=['cut','clear','link','lead'];
+let IX=[],B={},cur=null,ver=DATA.order[0],D=null,P=null,at=0,s=1,ox=0,oy=0,fitS=1,sel=null,ruler=null,playing=0,C={},notes=[],db=null,tok=0,dirty=false;
 const show={cut:1,clear:1,link:1,lead:1,later:1,load:0};
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch{return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 const colours=()=>{const e=document.createElement('i');document.body.append(e);for(const k of['floor','part','stock','unre','cut','clear','link','lead','note','noteink','ink','soft','bg']){e.style.color=`var(--${k})`;C[k]=getComputedStyle(e).color}e.remove()};
@@ -113,7 +109,7 @@ $('save').onclick=async()=>{const text=$('txt').value.trim();if(!text||!sel)retu
 $('copy').onclick=async()=>{const t=notes.map((n,i)=>`${i+1}. [${n.shape} / ${VN[n.ver]}] ${n.what}\n   ${n.text}`).join('\n');try{await navigator.clipboard.writeText(t);$('copy').textContent='Copied'}catch{$('copy').textContent='Copy was blocked'}setTimeout(()=>$('copy').textContent='Copy all notes',1800)};
 $('keys').innerHTML=TY.map(k=>`<label data-k="${k}"><input type="checkbox" id="k-${k}" checked><i style="background:var(--${k})"></i>${KN[k]}</label>`).join('')+'<label><input type="checkbox" id="k-later" checked><i style="background:var(--line)"></i>Path still to come</label><label><input type="checkbox" id="k-load"><i style="background:linear-gradient(90deg,hsl(215 85% 50%),hsl(100 85% 45%),hsl(0 85% 50%))"></i>Colour passes by tool load</label>';
 for(const k in show)$('k-'+k).onchange=e=>{show[k]=e.target.checked?1:0;draw()};
-async function open(id,v){const c=IX.find(q=>q.id===id);if(!c)return;stop();const my=++tok;if(!c.v[v])v=c.v[ver]?ver:Object.keys(c.v)[0];$('msg').textContent='Loading…';let d;try{const[f,n]=c.v[v];d=(await(B[f]||=fetch(`b${f}.json`).then(r=>{if(!r.ok)throw 0;return r.json()}).catch(e=>{delete B[f];throw e})))[n]}catch{if(my===tok)$('msg').textContent='This shape did not load. Tap it again.';return}if(my!==tok)return;
+async function open(id,v){const c=IX.find(q=>q.id===id);if(!c)return;stop();const my=++tok;if(!c.v[v])v=c.v[ver]?ver:Object.keys(c.v)[0];$('msg').textContent='Loading…';let d;try{d=DATA.d[v][id];if(!d)throw 0}catch{if(my===tok)$('msg').textContent='This shape did not load. Tap it again.';return}if(my!==tok)return;
  const same=cur&&cur.id===id;cur=c;ver=v;D=d;P=flat(d);sel=null;if(ruler)ruler=[];$('add').hidden=true;$('msg').textContent=d.refused?'No toolpath: the planner refused this shape.':'';$('name').textContent=c.name;
  $('vers').replaceChildren(...Object.keys(c.v).map(k=>{const b=document.createElement('button');b.textContent=VN[k];b.setAttribute('aria-pressed',k===v);b.onclick=()=>open(id,k);return b}));
  for(const b of $('list').children){const on=b.dataset.id===id;b.setAttribute('aria-pressed',on);if(on&&!same){const l=$('list'),q=b.getBoundingClientRect(),a=l.getBoundingClientRect();if(q.top<a.top||q.bottom>a.bottom)l.scrollTop+=q.top-a.top-a.height/3;if(q.left<a.left||q.right>a.right)l.scrollLeft+=q.left-a.left-20}}
@@ -125,8 +121,8 @@ const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 colours();const ro=new ResizeObserver(size);ro.observe($('view'));
 const recolour=()=>{colours();draw()};new MutationObserver(recolour).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme:dark)').addEventListener('change',recolour);
 addEventListener('hashchange',()=>{const c=IX.find(c=>'#'+c.slug===location.hash);if(c&&c!==cur)open(c.id,ver)});
-fetch('shapes.json').then(r=>r.json()).then(ix=>{IX=ix;$('list').innerHTML=ix.map(c=>`<button data-id="${esc(c.id)}"><svg viewBox="${esc(c.vb)}" aria-hidden="true"><path fill="var(--stock)" fill-rule="evenodd" d="${esc(c.st)}"/><path fill="var(--part)" fill-rule="evenodd" d="${esc(c.kp)}"/></svg><span>${esc(c.name)}<small>${esc(c.sum)}</small></span></button>`).join('');for(const b of $('list').children)b.onclick=()=>open(b.dataset.id,ver);size();
- const l=ls.get('lf-last')||[],h=ix.find(c=>'#'+c.slug===location.hash);notes=ls.get('lf-notes')||[];listNotes();return open(h?h.id:ix.some(c=>c.id===l[0])?l[0]:ix[0].id,l[1]||'d')}).catch(()=>{$('msg').textContent='The shapes did not load. Reload the page to try again.'});
+Promise.resolve(DATA.shapes).then(ix=>{IX=ix;$('list').innerHTML=ix.map(c=>`<button data-id="${esc(c.id)}"><svg viewBox="${esc(c.vb)}" aria-hidden="true"><path fill="var(--stock)" fill-rule="evenodd" d="${esc(c.st)}"/><path fill="var(--part)" fill-rule="evenodd" d="${esc(c.kp)}"/></svg><span>${esc(c.name)}<small>${esc(c.sum)}</small></span></button>`).join('');for(const b of $('list').children)b.onclick=()=>open(b.dataset.id,ver);size();
+ const l=ls.get('lf-last')||[],h=ix.find(c=>'#'+c.slug===location.hash);notes=ls.get('lf-notes')||[];listNotes();return open(h?h.id:ix.some(c=>c.id===l[0])?l[0]:ix[0].id,l[1]||ver)}).catch(()=>{$('msg').textContent='The shapes did not load. Reload the page to try again.'});
 (async()=>{const d=window.claude&&await window.claude.use('db').catch(()=>null);if(!d){$('nstat').textContent='Notes stay in this browser. Use "Copy all notes" to send them to Claude.';return}db=d;
  db.collection('notes').onSnapshot(q=>{if(q.metadata&&q.metadata.fromCache&&!q.docs.length)return;notes=q.docs.map(x=>x.data()).filter(n=>n&&n.id&&n.text);ls.set('lf-notes',notes);listNotes()},()=>{$('nstat').textContent='Saved notes could not be loaded. New ones may not reach Claude.'})})();
 }</script></body></html>
