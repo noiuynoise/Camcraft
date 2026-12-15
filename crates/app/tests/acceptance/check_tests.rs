@@ -200,7 +200,8 @@ fn min_radius_catches_a_tight_arc_and_a_sharp_corner() {
     assert!(matches!(verdict(&f(2.9), &made(&good()), Check::MinRadius), Verdict::Pass(_)));
     // The lap turns at 5 mm; its 3 mm leads have a radius of their own (DG).
     assert!(matches!(verdict(&f(4.9), &made(&good()), Check::MinRadius), Verdict::Pass(_)));
-    fails(&f(5.3), &made(&good()), Check::MinRadius, "5.300 asked", &[]);
+    // The check allows 5% and the chord reading of the 5 mm lap is 5.07 mm, so 5.3 is inside the slack; 5.4 is not.
+    fails(&f(5.4), &made(&good()), Check::MinRadius, "5.400 asked", &[]);
     fails(&f(5.5), &made(&good()), Check::MinRadius, "5.500 asked", &[]);
     // The corner of the lap square: X15 Y15 is a legal centre, no radius.
     let mut s = good();
