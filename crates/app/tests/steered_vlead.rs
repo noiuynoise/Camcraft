@@ -15,6 +15,7 @@
 // The shared `viewer_case` support has fields (the viewer's) that this suite does not read.
 #![allow(dead_code)]
 
+#[path = "acceptance/support.rs"]
 mod acceptance;
 mod viewer_case;
 
@@ -234,11 +235,13 @@ fn check(s: &Shape) {
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered vertical-arc leads at three levels - run with --release -- --ignored"]
 fn steered_acc2_enters_and_leaves_in_air_by_a_vertical_arc_at_three_levels() {
     check(&acc());
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered vertical-arc leads at three levels - run with --release -- --ignored"]
 fn steered_s_enters_and_leaves_in_air_by_a_vertical_arc_at_three_levels() {
     check(&s());
 }
@@ -256,6 +259,7 @@ fn cut_len(p: &Toolpath) -> f64 {
 /// The arcs add no stock: what is left, the rest and the cut are those of
 /// the straight descents (radius 0), the same plan.
 #[test]
+#[ignore = "heavy lane (release): Steered vertical-arc leads at three levels - run with --release -- --ignored"]
 fn the_arcs_leave_no_more_stock_than_straight_descents() {
     for s in [acc(), s()] {
         let (on, _, _) = made_at(&s, None);

@@ -171,6 +171,7 @@ fn spiral(start: PassStart, region: &Region, outline: &Region) -> (Toolpath, boo
 }
 
 #[test]
+#[ignore = "heavy lane (release): Adaptive part-past-stock generation and verify - run with --release -- --ignored"]
 fn law_b_convicts_a_move_through_the_part_past_the_stock() {
     for (what, body) in bodies() {
         let fold = part_air(&pocket(), &stock(), &body).expect("fold").expect("the body stands past the stock");
@@ -190,6 +191,7 @@ fn body_y(body: &Region) -> f64 {
 }
 
 #[test]
+#[ignore = "heavy lane (release): Adaptive part-past-stock generation and verify - run with --release -- --ignored"]
 fn outside_and_auto_keep_every_centre_r_plus_leave_off_the_part() {
     for (what, body) in bodies() {
         let fold = part_air(&pocket(), &stock(), &body).expect("fold").expect("the body stands past the stock");
@@ -209,6 +211,7 @@ fn outside_and_auto_keep_every_centre_r_plus_leave_off_the_part() {
 }
 
 #[test]
+#[ignore = "heavy lane (release): Adaptive part-past-stock generation and verify - run with --release -- --ignored"]
 fn auto_plans_from_the_air_the_part_leaves_open() {
     let fold = part_air(&pocket(), &stock(), &block()).expect("fold").expect("the block stands past the stock");
     let (path, air) = spiral(PassStart::Auto, &fold.region, &fold.outline);
@@ -275,6 +278,7 @@ fn holds_off(world: &flecs_ecs::prelude::World, keep: &Region, what: &str) {
 /// face; the area is the stock less the part, a margin (3 mm in X, 6 mm in
 /// Y) open past the other three stock faces.
 #[test]
+#[ignore = "heavy lane (release): Adaptive part-past-stock generation and verify - run with --release -- --ignored"]
 fn end_to_end_the_part_past_the_stock_is_kept() {
     let world = world_of(&[("part", Point3::new(-37.0, -25.0, 0.0), Point3::new(55.0, 25.0, 10.0))]);
     // The piece past the stock face X40 (the walls in the stock keep the
@@ -286,6 +290,7 @@ fn end_to_end_the_part_past_the_stock_is_kept() {
 /// it (3 mm in X, 6 mm in Y); a neighbour part stands 2 mm past the stock's +X face
 /// (X 42..55, Y -10..10), in front of the margin's open edge.
 #[test]
+#[ignore = "heavy lane (release): Adaptive part-past-stock generation and verify - run with --release -- --ignored"]
 fn end_to_end_a_neighbour_past_the_stock_is_kept() {
     let world = world_of(&[
         ("part", Point3::new(-37.0, -25.0, 0.0), Point3::new(37.0, 25.0, 10.0)),

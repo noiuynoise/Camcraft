@@ -10,6 +10,7 @@
 //! Gate map: covers app::operation (job stock, Steered arm), sim::verify.
 //! Provenance: our own synthetic fixture; no user part, no vendor material.
 
+#[path = "acceptance/support.rs"]
 mod acceptance;
 
 use acceptance::check::{Verdict, judge};
@@ -53,6 +54,7 @@ use camcraft_app::cl::MoveRole;
 use camcraft_app::machining2d::AdaptiveMethod;
 
 #[test]
+#[ignore = "heavy lane (release): Steered picked-contour generate and post - run with --release -- --ignored"]
 fn steered_picked_contour_is_the_plan_stock_and_posts() {
     // ACC-2: setup stock +-44; the contour is the box inset 5 mm (+-39).
     let outline = rect(-39.0, -39.0, 39.0, 39.0);

@@ -12,6 +12,7 @@
 //! motion::machining2d (adaptive_steered), sim::verify (warning).
 //! Provenance: our own synthetic fixtures; no user part, no vendor material.
 
+#[path = "acceptance/support.rs"]
 mod acceptance;
 
 use acceptance::fixture::{Asks, Fixture, acc2};
@@ -110,6 +111,7 @@ fn check(name: &str, m: &Made) {
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
 fn steered_acc2_generates_at_three_z_levels_and_posts() {
     for (top, bottom, stepdown) in LEVELS {
         let f = steered(Fixture { top, bottom, stepdown, ..acc2() });
@@ -159,6 +161,7 @@ fn s_run(f: &Fixture) -> Result<Made, String> {
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
 fn steered_s_u_stock_generates_at_three_z_levels_and_posts() {
     for (top, bottom, stepdown) in LEVELS {
         let f = s_fixture(top, bottom, stepdown);
@@ -173,6 +176,7 @@ fn steered_s_u_stock_generates_at_three_z_levels_and_posts() {
 /// warning that holds the post, and post NC. T is the diamond that touches
 /// the stock's +X edge at a point. One Z level: top 5, bottom 0, step 5.
 #[test]
+#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
 fn steered_acc2_s_t_hold_a_2mm_minimum_radius_and_post() {
     let r2 = |f: Fixture| Fixture { top: 5.0, bottom: 0.0, stepdown: 5.0, asks: Asks { min_radius: Some(2.0), ..NONE }, ..steered(f) };
     check("ACC-2 r2", &made_of(run(&r2(acc2()))));
@@ -199,6 +203,7 @@ fn with_params(l: &mut Lowered, f: impl FnOnce(&mut OpParams)) {
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
 fn steered_with_rest_machining_is_refused_by_name() {
     let why = refusal(|l| {
         with_params(l, |p| {
@@ -211,6 +216,7 @@ fn steered_with_rest_machining_is_refused_by_name() {
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
 fn steered_with_corner_relief_is_refused_by_name() {
     let why = refusal(|l| {
         with_params(l, |p| {
@@ -223,6 +229,7 @@ fn steered_with_corner_relief_is_refused_by_name() {
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
 fn steered_with_blend_turns_is_refused_by_name() {
     let why = refusal(|l| {
         with_params(l, |p| {
@@ -235,6 +242,7 @@ fn steered_with_blend_turns_is_refused_by_name() {
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
 fn steered_with_trochoidal_settings_is_refused_by_name() {
     let why = refusal(|l| {
         with_params(l, |p| {
@@ -247,6 +255,7 @@ fn steered_with_trochoidal_settings_is_refused_by_name() {
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
 fn steered_clearing_around_the_part_is_refused_by_name() {
     let why = refusal(|l| {
         // The loop side and the boundary containment may not both say outside.

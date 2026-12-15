@@ -8,6 +8,7 @@
 
 #![allow(dead_code)]
 
+#[path = "acceptance/support.rs"]
 mod acceptance;
 mod viewer_case;
 
@@ -148,21 +149,25 @@ fn zero_checks(s: &Shape) {
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered XY leads - run with --release -- --ignored"]
 fn steered_acc2_has_xy_leads_at_the_cut_level_and_feed() {
     steered_checks(&acc());
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered XY leads - run with --release -- --ignored"]
 fn steered_s_has_xy_leads_at_the_cut_level_and_feed() {
     steered_checks(&s());
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered XY leads - run with --release -- --ignored"]
 fn steered_acc2_xy_lead_radius_zero_posts_no_xy_arcs() {
     zero_checks(&acc());
 }
 
 #[test]
+#[ignore = "heavy lane (release): Steered XY leads - run with --release -- --ignored"]
 fn steered_s_xy_lead_radius_zero_posts_no_xy_arcs() {
     zero_checks(&s());
 }

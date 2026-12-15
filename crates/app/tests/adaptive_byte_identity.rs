@@ -14,6 +14,7 @@
 //! (adaptive_auto_air, pocket_air_seat, zones, levels, move_role).
 //! Provenance: our own synthetic fixtures; no user part, no vendor material.
 
+#[path = "acceptance/support.rs"]
 mod acceptance;
 
 use acceptance::fixture::{Asks, Fixture, Loop, LoopPick, MachiningSide, acc2, acc4, acc6c};
@@ -106,6 +107,7 @@ const GOLDEN: &[(&str, u64)] = &[
 ];
 
 #[test]
+#[ignore = "heavy lane (release): the Spiral and Trochoidal byte-identity hashes - run with --release -- --ignored"]
 fn spiral_and_trochoidal_are_byte_identical_to_before_the_steered_arm() {
     let print = std::env::var_os("PIN_PRINT").is_some();
     let got: Vec<(String, u64)> = cases()
