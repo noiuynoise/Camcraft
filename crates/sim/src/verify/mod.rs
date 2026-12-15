@@ -297,7 +297,7 @@ pub use entry_advice::{AdvisedEntry, entry_advice};
 pub use feed_link::LINK_SIDE_FILM;
 pub use types::{FallbackCause, FixturePart, LeadLaw, Mode, VerifyContext, Warning};
 #[doc(hidden)]
-pub use crossing::{crossed_pairs, crossed_pairs_all};
+pub use crossing::{crossed_pairs, crossed_pairs_all, crossed_pairs_all_lead, crossed_pairs_lead};
 pub use laws::CROSSING_TOUCH;
 pub use engine::{verify, verify_bodies, verify_bodies_with_prior};
 pub use flute_reach::{flute_note, flute_reach};
