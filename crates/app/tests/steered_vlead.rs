@@ -264,8 +264,11 @@ fn the_arcs_leave_no_more_stock_than_straight_descents() {
         println!("{}: left/rest notes on {a:?}\n{}: off {b:?}\ncut length on {:.3}, off {:.3}", s.id, s.id, cut_len(&on), cut_len(&off));
         assert_eq!(a, b, "{}: the left-uncut / rest notes differ with arcs", s.id);
         // With XY leads on (default) the posted cut differs by about 0.01 mm
-        // on ACC-2 (cause not traced: the cut items are the same plan); the
+        // on ACC-2. Traced: not stock the leads cut. The same cut polyline is
+        // posted with its vertices merged differently (e.g. 0.2 mm steps where
+        // the other posting has 0.4 mm ones), so the chord sum differs; the
         // stock statement above is exact.
         assert!((cut_len(&on) - cut_len(&off)).abs() < 0.05, "{}: the cut differs: {} vs {}", s.id, cut_len(&on), cut_len(&off));
     }
 }
+
