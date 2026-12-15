@@ -30,13 +30,25 @@ const MIN_STEP: f64 = 0.01;
 const MAX_STATIONS: usize = 1 << 18;
 const ARC_TOL: f64 = 0.005;
 
+/// The measuring radius `r'` of [`lead_over_load`].
+fn reach(cx: &VerifyContext) -> f64 {
+    cx.tool.radius - cx.tightened(cx.gouge_tol) - LINK_FIT
+}
+
+/// Can the law read a lead at `load` in `cx`: a finite, non-negative load
+/// and a tool with a radius to measure with.
+pub(super) fn readable(load: f64, cx: &VerifyContext) -> bool {
+    let r = reach(cx);
+    load.is_finite() && load >= 0.0 && r.is_finite() && r > 0.0
+}
+
 /// The lead's worst engagement as a `LeadOverLoad` finding, or `None`.
 pub(super) fn lead_over_load(m: &Move, i: usize, load: f64, cx: &VerifyContext, rest: &Rest, cutter: &Cutter) -> Option<Warning> {
-    let r = cx.tool.radius - cx.tightened(cx.gouge_tol) - LINK_FIT;
+    let r = reach(cx);
     let limit_pct = if load.is_finite() { load.max(0.0) * 100.0 } else { 0.0 };
     let over = |pct: f64| Warning::LeadOverLoad { at: i, pct, limit_pct };
-    if !(r.is_finite() && r > 0.0) || !load.is_finite() {
-        return None; // no tool to measure; the other laws judge the move
+    if !readable(load, cx) {
+        return Some(over(100.0)); // fail closed; `feed_link` sends such a move to V1 first
     }
     let n = (((2.0 * r / SAMPLE).ceil()) as usize).max(16);
     let step = (r / 8.0).max(MIN_STEP);

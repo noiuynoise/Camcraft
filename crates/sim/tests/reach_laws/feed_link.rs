@@ -216,3 +216,12 @@ fn a_lead_in_air_says_nothing_under_the_lead_law() {
     let w = judged_law(vec![feed((-10.0, 0.0, 30.0), (10.0, 0.0, 30.0))], vec![span(0, 0, MoveRole::Lead)], Some(LeadLaw { load: 0.0 }));
     assert!(lead_hits(&w).is_empty(), "{w:?}");
 }
+
+#[test]
+fn a_lead_law_it_cannot_read_fails_closed_to_v1() {
+    for load in [f64::NAN, f64::INFINITY, -0.5] {
+        let w = half_lead(Some(LeadLaw { load }), MoveRole::Lead);
+        let hits = lead_hits(&w);
+        assert!(!hits.is_empty() && hits.iter().all(|w| matches!(w, Warning::FeedLinkInStock { .. }) && w.blocks_post()), "load {load}: {w:?}");
+    }
+}

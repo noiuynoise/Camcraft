@@ -57,7 +57,11 @@ pub(super) fn feed_link(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutter
         {
             continue;
         }
-        if let (Some(law), Some(MoveRole::Lead)) = (cx.lead_law, path.role_of(i)) {
+        // A law it cannot read (a non-finite load, no tool to measure) is
+        // not a pass: the Lead falls through to V1 (fail closed).
+        if let (Some(law), Some(MoveRole::Lead)) = (cx.lead_law, path.role_of(i))
+            && super::lead_load::readable(law.load, cx)
+        {
             // User DD2: a lead may cut; the load law judges it, not V1.
             warns.extend(super::lead_load::lead_over_load(m, i, law.load, cx, rest, cutter));
             continue;
