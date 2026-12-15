@@ -24,9 +24,17 @@ pub fn elevate_rapid_links(
     let mut padded = avoid.clone();
     padded.clearance = avoid.clearance + extra_pad.max(0.0);
     let mut out = Vec::with_capacity(path.moves.len());
+    // ranges[i] = the inclusive new moves old move i became (built with `out`).
+    let mut ranges: Vec<(usize, usize)> = Vec::with_capacity(path.moves.len());
     let mut notes = Vec::new();
 
+    let mut start = 0usize;
     for m in &path.moves {
+        // Close the previous move's range: every arm below pushes >= 1 move.
+        if !out.is_empty() {
+            ranges.push((start, out.len() - 1));
+        }
+        start = out.len();
         let is_upright = m.axis.is_none();
         let dxy = (m.to.x - m.from.x).hypot(m.to.y - m.from.y);
         if m.kind != MoveKind::Rapid || !is_upright || dxy <= 1e-6 {
@@ -111,7 +119,16 @@ pub fn elevate_rapid_links(
             }
         }
     }
+    if !out.is_empty() {
+        ranges.push((start, out.len() - 1));
+    }
+    debug_assert_eq!(ranges.len(), path.moves.len());
     path.moves = out;
+    path.remap_spans(&ranges);
     path.notes.extend(notes.clone());
     notes
 }
+
+#[cfg(test)]
+#[path = "avoid_links_tests.rs"]
+mod tests;

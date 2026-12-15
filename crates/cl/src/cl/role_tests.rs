@@ -73,3 +73,22 @@ fn a_copy_join_offsets_the_roles_of_each_copy() {
     assert_eq!(out.roles[3].last, tp.roles[1].last + off);
     assert_eq!(out.role_of(off + 2), Some(MoveRole::Cut));
 }
+
+#[test]
+fn remap_spans_moves_each_span_onto_the_pieces_of_its_moves() {
+    let mut tp = tagged(); // 6 moves: untagged, Descent, Cut, Cut, untagged, untagged
+    let before = tp.roles.clone();
+    // move 0 becomes 3 moves, the rest stay one each.
+    let ranges: Vec<(usize, usize)> =
+        std::iter::once((0, 2)).chain((1..6).map(|i| (i + 2, i + 2))).collect();
+    tp.remap_spans(&ranges);
+    assert_eq!(tp.roles.len(), before.len());
+    for (n, o) in tp.roles.iter().zip(&before) {
+        assert_eq!((n.first, n.last, n.role), (o.first + 2, o.last + 2, o.role));
+    }
+    // a span that covered an expanded move grows to cover all its pieces
+    let mut tp2 = tagged();
+    tp2.roles = vec![RoleSpan { first: 0, last: 1, role: MoveRole::AwayLink }];
+    tp2.remap_spans(&ranges);
+    assert_eq!((tp2.roles[0].first, tp2.roles[0].last), (0, 3));
+}
