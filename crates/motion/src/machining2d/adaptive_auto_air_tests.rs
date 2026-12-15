@@ -121,21 +121,25 @@ fn auto_is_outside(tag: char) {
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_slot_ending_on_the_stock_edge_under_auto_is_the_outside_plan() {
     auto_is_outside('A');
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn the_open_bay_under_auto_is_the_outside_plan() {
     auto_is_outside('B');
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn the_corner_notch_under_auto_is_the_outside_plan() {
     auto_is_outside('C');
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn the_30_degree_slot_under_auto_is_the_outside_plan() {
     auto_is_outside('D');
 }
@@ -237,6 +241,7 @@ fn clearance(t: &Toolpath, part: &Region, top: f64) -> (f64, usize) {
 /// stock less the area) than the tool radius and the leave, less the
 /// offsets' own chord tolerance ([`OFFSET_CHORD`]).
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn at_a_leave_the_plan_from_the_air_keeps_off_the_part_grown_by_it() {
     let p = PocketParams { stock_to_leave: 0.5, ..params() };
     for tag in ['A', 'B', 'C', 'D', 'G'] {

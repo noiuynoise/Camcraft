@@ -158,6 +158,7 @@ fn links_run_clear(id: &str) {
 /// The notch open on two edges: its returns run along the last pass, where
 /// 0.138 mm of stock stood under them, between two rows of the grid's cells.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn the_links_of_a_corner_notch_run_clear() { links_run_clear("C"); }
 
 /// Round a hexagon the crossings ran through up to 0.141 mm.
@@ -167,6 +168,7 @@ fn the_links_round_a_hexagon_run_clear() { links_run_clear("hex@0.30"); }
 /// Round an L: the new pass runs 5 um off the last one, so a film of
 /// that stands under each landing; the plan is made all the same.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn the_links_round_an_l_run_clear() { links_run_clear("ACC-4"); }
 
 /// Trochoidal.

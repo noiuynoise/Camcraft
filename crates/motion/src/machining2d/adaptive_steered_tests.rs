@@ -288,6 +288,7 @@ fn helix_case(id: &str, area: &Region, stock: &Region, p: &PocketParams, cc: boo
 /// level, at no minimum radius and at 2 mm, on a tool that is not
 /// centre-cutting: generates, nothing blocking, named in the notes.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn closed_pocket_enters_with_a_helix() {
     let area = rect(-15.0, -15.0, 15.0, 15.0);
     let stock = rect(-30.0, -30.0, 30.0, 30.0);
@@ -330,6 +331,7 @@ fn the_budget_judges_the_plan_without_its_leads() {
 /// path judges clean. A piece helix is 3 mm (the planner's floor), and the
 /// op flies 3 mm.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn pieces_cut_off_enter_with_a_helix() {
     let all = crate::machining2d::adaptive::air_zones_fixtures::sheet_fixtures();
     for id in ["E5", "P5"] {

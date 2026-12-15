@@ -35,6 +35,7 @@ fn margin_plan(start: PassStart, p: &PocketParams) -> Result<WithAir, GenError> 
 /// (measured on the part's own polygon, not on the planner's areas), and
 /// the plan is flagged as from the air for the verdicts.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn the_margin_round_a_part_narrower_than_the_tool_is_planned_from_the_air() {
     let (_, _, part) = margin();
     for (start, leave) in [(PassStart::Outside, 0.0), (PassStart::Auto, 0.0), (PassStart::Outside, 0.5), (PassStart::Auto, 0.5)] {
@@ -200,6 +201,7 @@ fn the_user_case_plans_the_ring_and_names_each_throat_left_uncut() {
 /// The margin's 4 mm hole (a closed piece no cutter reaches) is named
 /// once; an area whose every piece is cut (the open fixtures) names none.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn only_a_piece_no_cutter_reaches_is_named_left_uncut() {
     let Ok((t, _)) = margin_plan(PassStart::Outside, &params()) else { panic!("margin") };
     let left = crate::machining2d::left_uncut_pieces(&t.notes);
@@ -235,6 +237,7 @@ fn d_bar() -> (Region, Region) {
 /// The D bar plans from the air under Outside and Auto, leaves none of
 /// the reachable stock, and no note names a loop that crosses itself.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_tessellated_round_end_plans_from_the_air_with_no_crossing_loop() {
     let (area, stock) = d_bar();
     for start in [PassStart::Outside, PassStart::Auto] {
@@ -291,6 +294,7 @@ fn uncut(t: &Toolpath, area: &Region, stock: &Region) -> Region {
 /// -X and 12 mm at +X, as operations: planned from the air, the cutter off
 /// the part, at most 1 mm2 left.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_band_on_some_sides_or_of_uneven_width_is_planned_from_the_air() {
     let part = rect(-20.0, -15.0, 20.0, 15.0);
     let mut bad = Vec::new();

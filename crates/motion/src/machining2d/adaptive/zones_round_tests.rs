@@ -40,6 +40,7 @@ fn the_plans_hold_a_small_minimum() {
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn the_plans_hold_a_wide_minimum() {
     hold(&["A", "B", "C", "E", "H", "P"], WIDE);
 }

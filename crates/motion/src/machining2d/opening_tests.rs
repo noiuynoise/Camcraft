@@ -58,6 +58,7 @@ fn guaranteed(name: &str, o: &Opening) -> f64 {
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn every_boundary_point_of_the_legal_centres_holds_a_lead_of_the_minimum_radius() {
     let mut seen = 0;
     for rho in [0.3, 1.0, 2.0, 5.0] {

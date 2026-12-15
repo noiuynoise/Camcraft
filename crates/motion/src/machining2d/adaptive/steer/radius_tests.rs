@@ -24,6 +24,7 @@ fn smallest(pts: &[Point2]) -> f64 {
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn no_pass_turns_under_the_minimum_radius() {
     const RHO: f64 = 2.0;
     let caps = Caps::default();

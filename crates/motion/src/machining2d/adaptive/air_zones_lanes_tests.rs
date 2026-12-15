@@ -55,6 +55,7 @@ fn a_lane_clears_the_long_channel_in_one_walk_with_no_loop_in_the_air() {
 /// A loop band narrower than the channel (the loop width asked): the lane
 /// cuts its slot, the passes after it the rest, under the same gates.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_loop_width_under_the_channels_leaves_the_walls_to_the_passes() {
     let z = laned("Q5t", Some(2.0));
     let reach = z.walks[0].iter().filter(|p| p.x.abs() < 60.0).map(|p| p.y.abs()).fold(0.0, f64::max);
@@ -63,6 +64,7 @@ fn a_loop_width_under_the_channels_leaves_the_walls_to_the_passes() {
 
 /// A piece of a zone that gets no loops says why, by name.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_piece_that_takes_no_lane_says_why() {
     let z = laned("E5t", None);
     for why in ["is no channel: it takes no lane", "is shorter than 1 x the tool radius: it takes no loops"] {

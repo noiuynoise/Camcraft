@@ -96,6 +96,7 @@ fn l_part_overhanging_the_plus_x_stock_edge() {
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn m_ring_4_mm_at_plus_x() {
     good("M");
 }
@@ -126,12 +127,14 @@ fn q_long_14_wide_channel_open_at_both_ends() {
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn r_40_wide_slot_open_at_plus_y_and_minus_y() {
     good("R");
 }
 
 /// Its passes that cut nothing were runs a crossing cut off in the air.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn s_concave_stock_round_a_boss() {
     good("S");
 }
@@ -160,6 +163,7 @@ fn h5_l_part_at_load_half() {
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn p5_channel_at_load_half() {
     good("P5");
 }
@@ -199,11 +203,13 @@ fn jt_two_islands_trochoidal() {
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn e5t_narrow_mouth_trochoidal_at_load_half() {
     good("E5t");
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn p5t_channel_trochoidal_at_load_half() {
     good("P5t");
 }

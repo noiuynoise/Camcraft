@@ -218,6 +218,7 @@ fn a_link_lifts_over_standing_stock_only() {
 /// so the laps turn back there instead of going over the plane each time,
 /// and no lap cuts over the limit.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn laps_of_a_c_turn_back_at_the_floor() {
     let Some((_, _, area, stock)) = shapes().into_iter().find(|s| s.0 == "T") else { panic!("no T") };
     let p = match plan(&area, &stock, &ask(None), LOAD, true, Caps::default()) {
@@ -284,6 +285,7 @@ fn a_plunge_is_refused_by_name() {
 /// notes. At no minimum radius the channel is cleared by one pass of loops
 /// instead of hundreds of crossings, under the limit.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_channel_is_looped_and_its_closing_by_the_radius_named() {
     let Some((_, _, area, stock)) = shapes().into_iter().find(|s| s.0 == "Q") else { panic!("no Q") };
     let caps = Caps::default();
@@ -308,6 +310,7 @@ fn a_channel_is_looped_and_its_closing_by_the_radius_named() {
 /// loops (their cutting halves and their ways back) never turn under it nor
 /// cut over the limit.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn loops_hold_a_minimum_radius_that_leaves_the_lane_open() {
     const RHO: f64 = 1.5;
     let Some((_, _, area, stock)) = shapes().into_iter().find(|s| s.0 == "Q") else { panic!("no Q") };
@@ -327,6 +330,7 @@ fn loops_hold_a_minimum_radius_that_leaves_the_lane_open() {
 /// Planning the same job twice gives the same plan, to the bit: the caps
 /// count work, not time, and nothing in the planner reads a clock.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_plan_is_the_same_twice() {
     let (area, stock) = pocket();
     let a = Ask { helix_r: 2.0, ..ask(None) };
@@ -414,6 +418,7 @@ fn a_high_load_cuts_where_every_turn_reads_under_the_target() {
 /// P5 end under 0.5 %; E and P end at the barren cap, with the rest outside
 /// every piece (E 2.3 %, P 3.2 % read on 2026-12-14), behind a typed stop.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_piece_cut_off_from_air_is_entered_and_cleared() {
     for (id, most) in [("E", 2.5), ("P", 3.4), ("E5", 0.5), ("P5", 0.5)] {
         let Some((_, _, area, stock, load)) = all_shapes().into_iter().find(|s| s.0 == id) else { panic!("no {id}") };

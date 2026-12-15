@@ -70,6 +70,7 @@ fn planned(id: &str, rho: Option<f64>) -> (Plan, f64) {
 /// planner read 0.144 there and the fine replay 0.1557 (gate-3 audit). The
 /// fine replay must read under the limit everywhere.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn q_replayed_fine_holds_the_limit() {
     let (p, secs) = planned("Q", None);
     let (worst, at) = fine(&p);
@@ -81,6 +82,7 @@ fn q_replayed_fine_holds_the_limit() {
 /// fine replay reads under the limit, and the gate-3 re-read on the
 /// planner's reach and cell tells the planner's worst to 0.001.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn every_steered_plan_replayed_fine_and_reread_holds() {
     let jobs: Vec<(&str, Option<f64>)> = ["ACC-2", "S", "T", "Q"].iter().flat_map(|&id| [(id, None), (id, Some(2.0))]).collect();
     let rows: Vec<(String, bool)> = std::thread::scope(|s| {

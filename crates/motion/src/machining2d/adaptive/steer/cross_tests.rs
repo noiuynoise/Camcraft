@@ -72,6 +72,7 @@ fn pairs(p: &Plan) -> Vec<((usize, usize), (usize, usize))> {
 /// minimum radius and at 2 mm, never cross each other or themselves. Read
 /// on the cuts: a loop's way back is posted as a lifted link.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn steered_walks_never_cross() {
     let cases: Vec<_> = [None, Some(2.0)].into_iter().flat_map(|rho| shapes().into_iter().map(move |(id, _, area, stock)| (id, rho, area, stock))).collect();
     let results: Vec<String> = std::thread::scope(|sc| {

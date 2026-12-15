@@ -132,6 +132,7 @@ fn oracle(s: &State) -> f64 {
 /// most in a tight bore (+0.52 % of D at 0.02 mm); slivers and films are
 /// printed and not held on that side.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn the_overlap_reads_the_exact_width() {
     let cells = [0.08, 0.04, 0.025, 0.02, 0.01];
     let mut worst = [(0.0f64, 0.0f64); 5];

@@ -238,6 +238,7 @@ fn a_plan_whose_links_all_miss_ends_and_leaves_more_than_the_rest_gate_takes() {
 /// returned to over the retract plane. The one run skipped starts in stock
 /// beside the tip, its lead on a posted walk: the passes after it cut it.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn the_diamond_on_the_stock_edge_is_cut_whole_past_its_route_budget() {
     let Some(f) = super::air_zones_fixtures::sheet_fixtures().into_iter().find(|f| f.id == "T") else { panic!("no T") };
     let a = ask_at(f.load);
@@ -320,6 +321,7 @@ fn readings() {
 /// Qt, Q5t. Covered: A-G, N, P, Q, T, V-AO, E5, H5, P5, V5, AE5, Et, E5t,
 /// P5t.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn every_planned_sheet_fixture_is_safe() {
     planned_sheet_fixtures_are_safe(|id| !SLOW_SHEET.contains(&id));
 }

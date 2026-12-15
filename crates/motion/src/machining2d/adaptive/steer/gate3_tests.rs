@@ -216,6 +216,7 @@ fn reread_dumped_plans() {
 /// JSON, the diamond a hole; and the steered plan replayed on it leaves
 /// under 0.1 % and no island.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn t_round_trips_with_its_hole_and_is_cleared() {
     use super::plan::{Caps, plan};
     use super::plan_tests::{ask, geo, shapes};

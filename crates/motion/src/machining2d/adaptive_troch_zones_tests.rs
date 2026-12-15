@@ -145,6 +145,7 @@ fn a_slot_that_ends_on_the_stock_edge_takes_a_lane_of_loops_from_the_air() {
 /// method cannot open at the default load is cleared by loops, then the
 /// bay behind it.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_narrow_mouth_is_opened_by_loops_then_the_bay() {
     let Ok(region) = rect(0.0, -12.0, 24.0, 12.0).union(&rect(23.0, -6.0, 45.0, 6.0)) else { panic!("union") };
     let p = params(10.0, -3.0);

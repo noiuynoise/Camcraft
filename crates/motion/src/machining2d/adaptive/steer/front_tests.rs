@@ -75,6 +75,7 @@ fn run(deg: f64, len: f64, n: usize, turn: f64) -> (Run, Region, Region) {
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn every_pass_on_a_straight_front_is_full_in_the_middle() {
     let mut doc = Vec::new();
     let mut over = 0.0f64;

@@ -137,6 +137,7 @@ fn open_of(area: &Region, p: &PocketParams) -> Region {
 }
 
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_slot_ending_on_the_stock_edge_is_planned_from_the_air() {
     let p = params(Entry3D::Helix);
     let t = cut(&slot(), PassStart::Outside, Some(stock()), &p);
@@ -148,6 +149,7 @@ fn a_slot_ending_on_the_stock_edge_is_planned_from_the_air() {
 /// the descent is reached by a floor link, its far corners included (the
 /// air-seeded growth before it needed a retract hop there).
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn the_open_bay_is_planned_from_the_air() {
     let p = params(Entry3D::Helix);
     let t = cut(&bay(), PassStart::Outside, Some(stock()), &p);
@@ -158,6 +160,7 @@ fn the_open_bay_is_planned_from_the_air() {
 /// The corner notch open on two edges is planned from the air at the
 /// default load (its returns take the chord where that is shorter).
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_corner_notch_is_planned_from_the_air() {
     let p = params(Entry3D::Helix);
     let notch = rect(10.0, 10.0, 35.0, 35.0);
@@ -236,6 +239,7 @@ fn a_narrow_mouth_keeps_the_named_fallback() {
 /// from the open side, no bore to grow out of); a ramp cannot be proved
 /// in the air, so it falls back, and the note says why.
 #[test]
+#[ignore = "heavy lane (release): a planner run over 60 s in debug - run with --release -- --ignored"]
 fn a_plunge_descends_in_the_air_and_a_ramp_falls_back_by_name() {
     let p = params(Entry3D::Plunge);
     let t = cut(&slot(), PassStart::Outside, Some(stock()), &p);
