@@ -182,8 +182,9 @@ fn plan_posts_and_verifies() {
             assert!(!w.iter().any(|w| matches!(w, Warning::CenterCutPlunge { .. })), "cc {cc} {entry:?}: V2");
             assert!(!w.iter().any(|w| matches!(w, Warning::EngagementExceeded { .. })), "cc {cc} {entry:?}: raster engagement advisory");
             // The last cut ends at the slot's closed end: no room for its exit
-            // arc, so that one lead is straight, counted and never smaller.
-            assert_eq!(out.stops, vec![SteerStop::LeadStraight { count: 1 }], "cc {cc} {entry:?}");
+            // arc, so that one lead is straight and has no XY arc, both
+            // counted and never smaller.
+            assert_eq!(out.stops, vec![SteerStop::LeadStraight { count: 2 }], "cc {cc} {entry:?}");
         }
     }
 }
@@ -212,7 +213,7 @@ fn stops_are_typed() {
     let out = post_hand(Entry3D::Helix, true, &plan).2.expect("posts");
     assert_eq!(
         out.stops,
-        vec![SteerStop::Barren { rest_pct: 7.5 }, SteerStop::LeadStraight { count: 1 }, SteerStop::ClosedLane { share_pct: 4.0 }]
+        vec![SteerStop::Barren { rest_pct: 7.5 }, SteerStop::LeadStraight { count: 2 }, SteerStop::ClosedLane { share_pct: 4.0 }]
     );
 }
 
@@ -596,4 +597,83 @@ fn ladder_fallback_notes_are_found() {
     assert_eq!(fallback_note(Entry3D::Helix, &[stand_in.clone(), restart.clone()]), Some(&stand_in));
     assert_eq!(fallback_note(Entry3D::Plunge, std::slice::from_ref(&restart)), Some(&restart));
     assert_eq!(fallback_note(Entry3D::Helix, &[]), None);
+}
+
+/// The hand plan's leads decided with the XY radius `xy` (the vertical ones 1 mm).
+fn hand_vleads(xy: f64) -> crate::machining2d::vlead::VLeads {
+    use super::mapped_leads;
+    let (area, stock, plan) = hand();
+    let p = params(Entry3D::Helix, None, true);
+    let (pz, ask) = prepared(&p).expect("the hand params prepare");
+    let map = crate::machining2d::adaptive::zones::Map::new(&area, &stock, &ask).expect("legal centres");
+    let (planned, _, _) = mapped_leads(&plan, &map.legal, pz.links.tune.lift(), Rule::Tail, Some(R), Some((1.0, 1.0, xy))).expect("maps");
+    let seat = planned.3.expect("a seat");
+    seat.vleads.map(|v| (*v).clone()).expect("leads were decided")
+}
+
+/// Each decided arc of the hand plan: (with an XY arc, without one).
+fn xy_split(v: &crate::machining2d::vlead::VLeads) -> (usize, usize) {
+    use crate::machining2d::vlead::VLead;
+    let all = std::iter::once(v.seat).chain(v.joins_in.iter().copied()).chain(v.joins_out.iter().copied()).chain(std::iter::once(v.last_out));
+    let arcs: Vec<_> = all.flatten().filter_map(|l| if let VLead::Arc(a) = l { Some(a) } else { None }).collect();
+    let fitted = arcs.iter().filter(|a| a.xy.is_some()).count();
+    (fitted, arcs.len() - fitted)
+}
+
+/// The XY lead count of the hand plan: how many fitted and how many did not.
+#[test]
+fn xy_leads_are_decided_and_counted_on_the_hand_plan() {
+    let v = hand_vleads(2.0);
+    let (fitted, plain) = xy_split(&v);
+    eprintln!("XY fit on the hand plan: fitted {fitted}, misfit {} (vertical misfit {}, arcs without XY {plain})", v.xy_misfit, v.misfit);
+    assert!(fitted >= 1, "the clear leads get their XY arc");
+    assert!(v.xy_misfit >= 1, "the last exit at the slot's closed end has no room");
+    let none = hand_vleads(0.0);
+    assert_eq!((xy_split(&none).0, none.xy_misfit), (0, 0), "radius 0: no XY arcs, none counted");
+}
+
+/// The posted path runs Z arc, then XY arc, then the pass: role Lead moves at
+/// the cut Z and cut feed, tangent where they meet the vertical arc and the
+/// cut; the same plan posts the same path.
+#[test]
+fn posted_path_runs_z_arc_then_xy_arc_then_the_pass() {
+    let (_, _, plan) = hand();
+    let (area, stock, out) = post_hand(Entry3D::Helix, true, &plan);
+    let out = out.expect("posts");
+    let path = &out.path.0;
+    let rs = roles(path);
+    let leads: Vec<usize> = (0..path.moves.len()).filter(|&i| rs[i] == Some(MoveRole::Lead)).collect();
+    assert!(!leads.is_empty(), "XY lead moves are posted");
+    let dir = |i: usize| {
+        let m = &path.moves[i];
+        let (dx, dy) = (m.to.x - m.from.x, m.to.y - m.from.y);
+        let l = dx.hypot(dy);
+        (l > 1e-9).then(|| (dx / l, dy / l))
+    };
+    for &i in &leads {
+        let m = &path.moves[i];
+        assert_eq!(m.kind, crate::cl::MoveKind::Feed, "a lead is a feed move");
+        assert!(m.from.z.abs() < 1e-9 && m.to.z.abs() < 1e-9, "at the cut Z: {m:?}");
+        assert_eq!(m.feed, Some(800.0), "at the cut feed");
+    }
+    let mut runs = 0;
+    for &i in &leads {
+        let (prev_lead, next_lead) = (i > 0 && rs[i - 1] == Some(MoveRole::Lead), rs.get(i + 1) == Some(&Some(MoveRole::Lead)));
+        for (edge, j) in [(!prev_lead, i.wrapping_sub(1)), (!next_lead, i + 1)] {
+            if !edge || j >= path.moves.len() {
+                continue;
+            }
+            runs += 1;
+            let (Some(a), Some(b)) = (dir(i), dir(j)) else { continue };
+            // The neighbour is a cut or a vertical arc's last/first chord.
+            assert!(matches!(rs[j], Some(MoveRole::Cut | MoveRole::Descent { in_air: true })), "a lead meets a cut or a vertical arc: {:?}", rs[j]);
+            assert!(a.0 * b.0 + a.1 * b.1 > 0.98, "tangent where the XY arc meets move {j}: {a:?} {b:?}");
+        }
+    }
+    assert!(runs >= 2, "entry and exit were both checked");
+    let w = judged(path, &area, &stock, true);
+    assert!(!w.iter().any(Warning::blocks_post), "blocking {w:?}");
+    let again = post_hand(Entry3D::Helix, true, &plan).2.expect("posts again");
+    assert_eq!(path.moves.len(), again.path.0.moves.len());
+    assert!(path.moves.iter().zip(&again.path.0.moves).all(|(m, n)| (m.from, m.to) == (n.from, n.to)), "deterministic");
 }

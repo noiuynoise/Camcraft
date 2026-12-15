@@ -6,7 +6,7 @@ use super::*;
 use crate::cl::MoveKind;
 use crate::machining2d::adaptive::air_zones_tests::rect;
 use crate::machining2d::adaptive::steer::grid::Grid;
-use crate::machining2d::vlead_map::{Decider, overlaps};
+use crate::machining2d::vlead_map::{Around, Decider, overlaps};
 
 fn arc(r: f64) -> VArc {
     VArc { at: Point2::new(4.0, -2.0), dir: Point2::new(0.6, 0.8), r, xy: None }
@@ -99,7 +99,7 @@ fn overlap_is_collinear_and_more_than_a_point() {
 }
 
 fn decider<'a>(open: &'a crate::geo2d::Region, r_in: f64, r_out: f64) -> Decider<'a> {
-    Decider { r_in, r_out, tool_r: 3.0, open, misfit: Vec::new() }
+    Decider { r_in, r_out, xy_r: 0.0, tool_r: 3.0, open, misfit: Vec::new(), xy_misfit: Vec::new(), xy_chords: Vec::new() }
 }
 
 /// An arc whose run-in stands in stock is a straight descent and counted,
@@ -132,7 +132,10 @@ fn radius_zero_is_straight_with_its_note_and_no_count() {
     assert_eq!(d.entry(&g, Point2::new(0.0, 0.0), dir), VLead::Straight);
     assert_eq!(d.exit(&g, Point2::new(0.0, 0.0), dir), VLead::Straight);
     assert!(d.misfit.is_empty(), "radius 0 is asked for, not a misfit");
-    assert_eq!(d.notes(), vec!["adaptive (steered): vertical lead radius 0: straight descents".to_string()]);
+    assert_eq!(
+        d.notes(),
+        vec!["adaptive (steered): vertical lead radius 0: straight descents".to_string(), "adaptive (steered): XY lead radius 0: no XY arcs".to_string()]
+    );
 }
 
 #[test]
@@ -173,4 +176,102 @@ fn xy_arcs_are_quarter_circles_tangent_at_both_ends() {
             assert_eq!(x.chords().len(), fan.len());
         }
     }
+}
+
+fn xy_decider<'a>(open: &'a crate::geo2d::Region, r_v: f64, r_xy: f64) -> Decider<'a> {
+    Decider { r_in: r_v, r_out: r_v, xy_r: r_xy, tool_r: 3.0, open, misfit: Vec::new(), xy_misfit: Vec::new(), xy_chords: Vec::new() }
+}
+
+/// A grid whose stock is all cut away about the origin.
+fn cleared() -> Grid {
+    let mut g = Grid::new(&rect(-30.0, -30.0, 30.0, 30.0), 0.5).expect("grid");
+    g.cut(Point2::new(-15.0, 0.0), Point2::new(15.0, 0.0), 14.0);
+    g
+}
+
+fn no_ran(_: (Point2, Point2)) -> bool {
+    false
+}
+
+/// A clear lead gets the XY arc of the asked radius, left of the pass, and
+/// the vertical arc at its far end along its tangent there.
+#[test]
+fn a_clear_lead_gets_the_asked_xy_arc_left_first() {
+    let open = rect(-30.0, -30.0, 30.0, 30.0);
+    let g = cleared();
+    let mut d = xy_decider(&open, 1.0, 2.0);
+    let b = Point2::new(0.0, 0.0);
+    let ar = Around { cuts: &[], skip: None, ran: &no_ran };
+    let VLead::Arc(a) = d.entry_led(&g, b, Some(Point2::new(1.0, 0.0)), &ar) else { panic!("an arc fits") };
+    let x = a.xy.expect("an XY arc");
+    assert!((x.r - 2.0).abs() < 1e-12 && x.ccw, "the asked radius, on the left");
+    assert!((x.to.x - b.x).abs() < 1e-12 && (x.to.y - b.y).abs() < 1e-12, "onto the pass start");
+    assert_eq!((a.at, a.r), (x.from, 1.0), "the vertical arc lands at the XY arc's far end");
+    let t = x.tangent(x.from);
+    assert!((a.dir.x - t.x).abs() < 1e-12 && (a.dir.y - t.y).abs() < 1e-12, "along the XY tangent there");
+    assert!(d.misfit.is_empty() && d.xy_misfit.is_empty());
+    // The exit mirrors it: the XY arc off the cut end, the vertical arc up from its end.
+    let VLead::Arc(o) = d.exit_led(&g, Point2::new(5.0, 0.0), Some(Point2::new(1.0, 0.0)), &ar) else { panic!("an arc fits") };
+    let y = o.xy.expect("an XY arc");
+    assert_eq!((o.at, o.r), (y.to, 1.0));
+    assert!((y.from.x - 5.0).abs() < 1e-12 && y.from.y.abs() < 1e-12);
+}
+
+/// A planar cut across the left arc (an earlier or a later item) sends the
+/// lead to the right side; a cut across both leaves no XY arc: the vertical
+/// lead at the pass point, never a smaller XY arc, counted and named.
+#[test]
+fn a_crossed_xy_arc_takes_the_other_side_or_is_a_counted_misfit() {
+    let open = rect(-30.0, -30.0, 30.0, 30.0);
+    let g = cleared();
+    let (b, din) = (Point2::new(0.0, 0.0), Some(Point2::new(1.0, 0.0)));
+    let mut d = xy_decider(&open, 1.0, 2.0);
+    let left_cut = [(Point2::new(-1.0, 0.1), Point2::new(-1.0, 1.0))];
+    let VLead::Arc(a) = d.entry_led(&g, b, din, &Around { cuts: &left_cut, skip: None, ran: &no_ran }) else { panic!("fits") };
+    assert!(a.xy.is_some_and(|x| !x.ccw), "the right side");
+    let both = [(Point2::new(-1.0, -1.0), Point2::new(-1.0, 1.0))];
+    let VLead::Arc(a) = d.entry_led(&g, b, din, &Around { cuts: &both, skip: None, ran: &no_ran }) else { panic!("fits at the pass point") };
+    assert!(a.xy.is_none() && a.at == b && (a.r - 1.0).abs() < 1e-12, "the vertical arc at the pass point");
+    assert_eq!(d.xy_misfit, vec![b]);
+    assert!(d.misfit.is_empty(), "the vertical lead fit");
+    assert!(d.notes().iter().any(|n| n.contains("1 XY leads do not fit") && n.contains("(0.00, 0.00)")), "{:?}", d.notes());
+    // The touching pass segment is the one that may be skipped.
+    let mut d = xy_decider(&open, 1.0, 2.0);
+    assert!(matches!(d.entry_led(&g, b, din, &Around { cuts: &both, skip: Some(0), ran: &no_ran }), VLead::Arc(a) if a.xy.is_some()));
+}
+
+/// An XY arc crosses no XY arc accepted before: the same pass point twice
+/// takes the left side, then the right.
+#[test]
+fn an_accepted_xy_arc_is_crossed_by_none() {
+    let open = rect(-30.0, -30.0, 30.0, 30.0);
+    let g = cleared();
+    let mut d = xy_decider(&open, 1.0, 2.0);
+    let ar = Around { cuts: &[], skip: None, ran: &no_ran };
+    let first = d.entry_led(&g, Point2::new(0.0, 0.0), Some(Point2::new(1.0, 0.0)), &ar);
+    let second = d.entry_led(&g, Point2::new(0.0, 0.0), Some(Point2::new(1.0, 0.0)), &ar);
+    assert!(matches!((first, second), (VLead::Arc(a), VLead::Arc(b)) if a.xy.is_some_and(|x| x.ccw) && b.xy.is_some_and(|x| !x.ccw)));
+    let third = d.entry_led(&g, Point2::new(0.0, 0.0), Some(Point2::new(1.0, 0.0)), &ar);
+    assert!(matches!(third, VLead::Arc(a) if a.xy.is_none()), "both sides taken: the vertical lead at the pass");
+    assert_eq!(d.xy_misfit.len(), 1);
+}
+
+/// Stock standing in the XY arc, or a vertical run over an earlier move,
+/// is no fit; radius 0 asks for no XY arcs and counts none.
+#[test]
+fn xy_arcs_need_clear_stock_and_a_free_run_and_radius_zero_asks_none() {
+    let open = rect(-30.0, -30.0, 30.0, 30.0);
+    let (b, din) = (Point2::new(0.0, 0.0), Some(Point2::new(1.0, 0.0)));
+    let ar = Around { cuts: &[], skip: None, ran: &no_ran };
+    let mut d = xy_decider(&open, 1.0, 2.0);
+    let full = Grid::new(&rect(-30.0, -30.0, 30.0, 30.0), 0.5).expect("grid");
+    assert_eq!(d.entry_led(&full, b, din, &ar), VLead::Straight, "stock stands everywhere");
+    assert_eq!((d.xy_misfit.len(), d.misfit.len()), (1, 1));
+    let mut d = xy_decider(&open, 1.0, 2.0);
+    let over = |_: (Point2, Point2)| true;
+    let VLead::Arc(a) = d.entry_led(&cleared(), b, din, &Around { cuts: &[], skip: None, ran: &over }) else { panic!("the fallback arc") };
+    assert!(a.xy.is_none(), "every vertical run is over an earlier move: no XY arc");
+    let mut d = xy_decider(&open, 1.0, 0.0);
+    let VLead::Arc(a) = d.entry_led(&cleared(), b, din, &ar) else { panic!("fits") };
+    assert!(a.xy.is_none() && d.xy_misfit.is_empty(), "radius 0: no XY arcs, none counted");
 }

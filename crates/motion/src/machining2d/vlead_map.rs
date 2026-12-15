@@ -10,16 +10,33 @@ use crate::geo2d::{Point2, Region};
 
 use super::adaptive::steer::grid::Grid;
 use super::adaptive::steer::link::{GOUGE_TOL, LINK_FIT};
-use super::vlead::{VArc, VLead};
+use super::adaptive_steered::{Seg, hit};
+use super::chord_clear::chord_clears_on_lattice;
+use super::vlead::{VArc, VLead, XyArc};
 
 /// The radii asked and what did not fit so far.
 pub(super) struct Decider<'a> {
     pub r_in: f64,
     pub r_out: f64,
+    /// The XY lead radius (0: no XY arcs).
+    pub xy_r: f64,
     pub tool_r: f64,
     pub open: &'a Region,
     /// The floor points where an arc did not fit and the descent is straight.
     pub misfit: Vec<Point2>,
+    /// The pass points where no XY arc fit (the vertical lead is at the pass).
+    pub xy_misfit: Vec<Point2>,
+    /// The chords of every XY arc accepted so far.
+    pub xy_chords: Vec<Seg>,
+}
+
+/// What an XY lead must keep clear of besides the stock: every planar cut of
+/// the plan but the one touching pass segment `skip`, and `ran`, which says
+/// the vertical run of the lead (the segment) runs over an earlier move.
+pub(super) struct Around<'a> {
+    pub cuts: &'a [Seg],
+    pub skip: Option<usize>,
+    pub ran: &'a dyn Fn(Seg) -> bool,
 }
 
 /// The unit direction `a` -> `b`; `None` for a zero-length or non-finite one.
@@ -55,20 +72,30 @@ impl Decider<'_> {
         self.tool_r - GOUGE_TOL - LINK_FIT
     }
 
+    /// The entry arc onto `at` along `dir` if its drop and run-in fit.
+    fn entry_arc(&self, g: &Grid, at: Point2, dir: Point2, xy: Option<XyArc>) -> Option<VArc> {
+        let r = self.r_in;
+        let arc = VArc { at, dir, r, xy };
+        let s = arc.run_end(-1.0);
+        (g.clear(s, s, self.tool_r) && g.clear(s, at, self.side()) && chord_clears_on_lattice(self.open, s, at)).then_some(arc)
+    }
+
+    /// The exit arc off `at` along `dir` if its run-out and top fit.
+    fn exit_arc(&self, g: &Grid, at: Point2, dir: Point2, xy: Option<XyArc>) -> Option<VArc> {
+        let r = self.r_out;
+        let arc = VArc { at, dir, r, xy };
+        let e = arc.run_end(1.0);
+        (g.clear(at, e, self.side()) && g.clear(e, e, self.tool_r) && chord_clears_on_lattice(self.open, at, e)).then_some(arc)
+    }
+
     /// The entry lead onto `at` moving along `dir` (`None`: no heading).
     pub(super) fn entry(&mut self, g: &Grid, at: Point2, dir: Option<Point2>) -> VLead {
-        let r = self.r_in;
-        if !(r.is_finite() && r > 0.0) {
+        if !(self.r_in.is_finite() && self.r_in > 0.0) {
             return VLead::Straight;
         }
-        let arc = dir.map(|dir| VArc { at, dir, r, xy: None });
-        let fits = arc.is_some_and(|a| {
-            let s = a.run_end(-1.0);
-            g.clear(s, s, self.tool_r) && g.clear(s, at, self.side()) && super::chord_clear::chord_clears_on_lattice(self.open, s, at)
-        });
-        match arc {
-            Some(a) if fits => VLead::Arc(a),
-            _ => {
+        match dir.and_then(|d| self.entry_arc(g, at, d, None)) {
+            Some(a) => VLead::Arc(a),
+            None => {
                 self.misfit.push(at);
                 VLead::Straight
             }
@@ -77,21 +104,69 @@ impl Decider<'_> {
 
     /// The exit lead leaving `at` along `dir`.
     pub(super) fn exit(&mut self, g: &Grid, at: Point2, dir: Option<Point2>) -> VLead {
-        let r = self.r_out;
-        if !(r.is_finite() && r > 0.0) {
+        if !(self.r_out.is_finite() && self.r_out > 0.0) {
             return VLead::Straight;
         }
-        let arc = dir.map(|dir| VArc { at, dir, r, xy: None });
-        let fits = arc.is_some_and(|a| {
-            let e = a.run_end(1.0);
-            g.clear(at, e, self.side()) && g.clear(e, e, self.tool_r) && super::chord_clear::chord_clears_on_lattice(self.open, at, e)
-        });
-        match arc {
-            Some(a) if fits => VLead::Arc(a),
-            _ => {
+        match dir.and_then(|d| self.exit_arc(g, at, d, None)) {
+            Some(a) => VLead::Arc(a),
+            None => {
                 self.misfit.push(at);
                 VLead::Straight
             }
+        }
+    }
+
+    /// Is the XY arc clear of standing stock, inside the legal centres, and
+    /// across no planar cut of the plan nor an XY arc accepted before?
+    fn xy_fits(&self, g: &Grid, x: &XyArc, ar: &Around) -> bool {
+        let (lo, hi) = (Point2::new(x.c.x - x.r, x.c.y - x.r), Point2::new(x.c.x + x.r, x.c.y + x.r));
+        let near = |t: &Seg| t.0.x.max(t.1.x) >= lo.x && t.0.x.min(t.1.x) <= hi.x && t.0.y.max(t.1.y) >= lo.y && t.0.y.min(t.1.y) <= hi.y;
+        let cuts: Vec<Seg> = ar.cuts.iter().enumerate().filter(|(k, t)| Some(*k) != ar.skip && near(t)).map(|(_, &t)| t).collect();
+        let others: Vec<Seg> = self.xy_chords.iter().copied().filter(near).collect();
+        let crosses = |c: Seg| cuts.iter().chain(others.iter()).any(|&t| hit(c, t) || overlaps(c, t));
+        let chords = x.chords();
+        !chords.is_empty() && chords.iter().all(|&(p, q)| g.clear(p, q, self.side()) && chord_clears_on_lattice(self.open, p, q) && !crosses((p, q)))
+    }
+
+    /// Try the XY arc on each side (left of the pass first), the vertical
+    /// arc proved at its far end. Counts an XY misfit where none fits.
+    fn xy_lead(&mut self, g: &Grid, pass: Point2, d: Point2, inn: bool, ar: &Around) -> Option<VLead> {
+        let (rv, ry) = if inn { (self.r_in, self.xy_r) } else { (self.r_out, self.xy_r) };
+        if !(rv.is_finite() && rv > 0.0 && ry.is_finite() && ry > 0.0) {
+            return None;
+        }
+        for left in [true, false] {
+            let x = if inn { XyArc::lead_in(pass, d, ry, left) } else { XyArc::lead_out(pass, d, ry, left) };
+            let far = if inn { x.from } else { x.to };
+            let t = x.tangent(far);
+            let arc = if inn { self.entry_arc(g, far, t, Some(x)) } else { self.exit_arc(g, far, t, Some(x)) };
+            let Some(arc) = arc else { continue };
+            let run = if inn { (arc.run_end(-1.0), far) } else { (far, arc.run_end(1.0)) };
+            if (ar.ran)(run) || !self.xy_fits(g, &x, ar) {
+                continue;
+            }
+            self.xy_chords.extend(x.chords());
+            return Some(VLead::Arc(arc));
+        }
+        self.xy_misfit.push(pass);
+        None
+    }
+
+    /// The entry lead onto the pass start `b` (the pass leaves along `din`):
+    /// by an XY arc and a vertical arc at its far end where they fit, else
+    /// the vertical lead at `b` as [`Decider::entry`].
+    pub(super) fn entry_led(&mut self, g: &Grid, b: Point2, din: Option<Point2>, ar: &Around) -> VLead {
+        match din.and_then(|d| self.xy_lead(g, b, d, true, ar)) {
+            Some(l) => l,
+            None => self.entry(g, b, din),
+        }
+    }
+
+    /// The exit lead off the cut end `a` (reached along `dout`), as [`Decider::entry_led`].
+    pub(super) fn exit_led(&mut self, g: &Grid, a: Point2, dout: Option<Point2>, ar: &Around) -> VLead {
+        match dout.and_then(|d| self.xy_lead(g, a, d, false, ar)) {
+            Some(l) => l,
+            None => self.exit(g, a, dout),
         }
     }
 
@@ -106,6 +181,9 @@ impl Decider<'_> {
         if self.r_in <= 0.0 || self.r_out <= 0.0 {
             out.push("adaptive (steered): vertical lead radius 0: straight descents".to_string());
         }
+        if self.xy_r <= 0.0 {
+            out.push("adaptive (steered): XY lead radius 0: no XY arcs".to_string());
+        }
         if !self.misfit.is_empty() {
             let at: Vec<String> = self.misfit.iter().take(6).map(|p| format!("({:.2}, {:.2})", p.x, p.y)).collect();
             let more = if self.misfit.len() > 6 { ", ..." } else { "" };
@@ -114,6 +192,11 @@ impl Decider<'_> {
                 self.misfit.len(),
                 at.join(", ")
             ));
+        }
+        if !self.xy_misfit.is_empty() {
+            let at: Vec<String> = self.xy_misfit.iter().take(6).map(|p| format!("({:.2}, {:.2})", p.x, p.y)).collect();
+            let more = if self.xy_misfit.len() > 6 { ", ..." } else { "" };
+            out.push(format!("adaptive (steered): {} XY leads do not fit: none at {}{more}", self.xy_misfit.len(), at.join(", ")));
         }
         out
     }

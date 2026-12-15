@@ -24,7 +24,7 @@ use super::pass_start::{PassStart, StartSide};
 use super::pocket::{PocketParams, PocketStrategy};
 use super::pocket_air_seat::zone_ask;
 use super::vlead::{VLead, VLeads};
-use super::vlead_map::{Decider, overlaps, unit};
+use super::vlead_map::{Around, Decider, overlaps, unit};
 use super::pocket_hsm::{EntryRoom, PLAN_TOL, Planned, in_air, over_budget, triangle_about};
 
 /// The share of the plan's walks the steer planner stopped short of, or lanes
@@ -172,7 +172,7 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     let map = Map::new(region, stock, ask).map_err(|e| refuse(format!("the legal centres: {e}")))?;
     let lift = pz.links.tune.lift();
     let (mut planned, vias, origin) =
-        mapped_leads(steered, &map.legal, lift, Rule::Tail, Some(r), Some(pz.links.tune.vlead(pz.tool_diameter))).map_err(refuse)?;
+        mapped_leads(steered, &map.legal, lift, Rule::Tail, Some(r), Some(vlead_radii(pz))).map_err(refuse)?;
     // Every helix the plan put in must be the one the ladder flies: the op's
     // radius, never shrunk or swapped for another entry.
     let mut helices = 0usize;
@@ -205,7 +205,7 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
         left.push(n);
     }
     planned.1.extend(left.into_iter().map(|n| format!("adaptive (steered): {n}")));
-    let straight = planned.3.as_ref().and_then(|e| e.vleads.as_ref()).map_or(0, |v| v.misfit);
+    let straight = planned.3.as_ref().and_then(|e| e.vleads.as_ref()).map_or(0, |v| v.misfit + v.xy_misfit);
     let open = map.legal.clone();
     let side = StartSide { start: PassStart::Outside, stock: side.stock.clone().or_else(|| Some(stock.clone())), around_part: side.around_part };
     let emit = |planned: Planned| -> Result<Toolpath, GenError> {
@@ -263,6 +263,12 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
         stops.push(SteerStop::ClosedLane { share_pct: steered.closed_pct });
     }
     Ok(SteeredOut { path: (path, true), stops })
+}
+
+/// The lead radii asked: vertical in, vertical out, XY.
+fn vlead_radii(pz: &PocketParams) -> (f64, f64, f64) {
+    let (vin, vout) = pz.links.tune.vlead(pz.tool_diameter);
+    (vin, vout, pz.links.tune.xy_lead(pz.tool_diameter))
 }
 
 /// The posted path's travel: cut (cut and lead moves), air + lift (the
@@ -329,7 +335,7 @@ pub(in crate::machining2d) enum Rule {
     OverLow,
 }
 
-type Seg = (Point2, Point2);
+pub(in crate::machining2d) type Seg = (Point2, Point2);
 
 /// One mapped walk: a plan walk, or one loop's cutting half of a loop walk
 /// (`Walk::spans`: the half and its 1 mm taper). `back` is the way-back
@@ -347,7 +353,7 @@ fn segs(poly: &[Point2]) -> Vec<Seg> {
 }
 
 /// Segments `s` and `t` cross properly (a bounding-box test first).
-fn hit(s: Seg, t: Seg) -> bool {
+pub(in crate::machining2d) fn hit(s: Seg, t: Seg) -> bool {
     s.0.x.min(s.1.x) <= t.0.x.max(t.1.x)
         && t.0.x.min(t.1.x) <= s.0.x.max(s.1.x)
         && s.0.y.min(s.1.y) <= t.0.y.max(t.1.y)
@@ -416,16 +422,17 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
 
 /// The mapping; with `proof: Some(r)` (the tool's radius) every high
 /// return's drop and ramp are proved clear on a replay of the plan's own grid
-/// (see [`ramp_in`]), else refused by name; with `radii: Some((in, out))` (and a proof) every air
+/// (see [`ramp_in`]), else refused by name; with `radii: Some((in, out, xy))` (and a proof) every air
 /// entry and exit is led by a vertical arc of that radius where it fits
-/// (`vlead`), else posted straight and counted.
+/// (`vlead`), else posted straight and counted; an XY arc of radius `xy`
+/// (0: none) leads onto the pass at the cut plane where it fits, else counted.
 pub(in crate::machining2d) fn mapped_leads(
     p: &Plan,
     open: &Region,
     lift: f64,
     rule: Rule,
     proof: Option<f64>,
-    radii: Option<(f64, f64)>,
+    radii: Option<(f64, f64, f64)>,
 ) -> Result<Mapped, String> {
     let mut items: Vec<Item> = Vec::new();
     for (wi, w) in p.walks.iter().enumerate() {
@@ -475,6 +482,15 @@ pub(in crate::machining2d) fn mapped_leads(
         }
     }
     let rungs = lifts(lift);
+    // Every planar cut segment of the plan, and each item's first and last
+    // (the ones that touch its XY leads): an XY lead crosses no other.
+    let mut cuts: Vec<Seg> = Vec::new();
+    let mut own: Vec<(Option<usize>, Option<usize>)> = Vec::new();
+    for it in &items {
+        let k = it.pts.len().saturating_sub(1);
+        own.push(if k > 0 { (Some(cuts.len()), Some(cuts.len() + k - 1)) } else { (None, None) });
+        cuts.extend(segs(&it.pts));
+    }
     // The low traverses so far: (segment, rung).
     let mut low: Vec<(Seg, usize)> = Vec::new();
     // The descending runs so far (XY), every link's.
@@ -485,7 +501,7 @@ pub(in crate::machining2d) fn mapped_leads(
     // The plan's own grid replayed item by item: what stands when a link onto
     // item `i` runs (the planner reads each link on the grid after the earlier
     // walks are cut).
-    let mut dec = radii.zip(proof).map(|((r_in, r_out), tool_r)| Decider { r_in, r_out, tool_r, open, misfit: Vec::new() });
+    let mut dec = radii.zip(proof).map(|((r_in, r_out, xy_r), tool_r)| Decider { r_in, r_out, xy_r, tool_r, open, misfit: Vec::new(), xy_misfit: Vec::new(), xy_chords: Vec::new() });
     let mut lseat: Option<VLead> = None;
     let mut grid = match proof {
         Some(r) => {
@@ -494,7 +510,8 @@ pub(in crate::machining2d) fn mapped_leads(
                 g.cut(c, c, r + rh);
             } else if let Some(d) = dec.as_mut() {
                 // The air seat's entry lead, proved on the stock before any cut.
-                lseat = Some(d.entry(&g, seed, items[0].pts.get(1).and_then(|&c| unit(seed, c))));
+                let ar = Around { cuts: &cuts, skip: own[0].0, ran: &|_| false };
+                lseat = Some(d.entry_led(&g, seed, items[0].pts.get(1).and_then(|&c| unit(seed, c)), &ar));
             }
             cut_item(&mut g, &items[0].pts, r);
             Some((g, r))
@@ -592,18 +609,18 @@ pub(in crate::machining2d) fn mapped_leads(
                     (Some(d), Some((g, _))) => {
                         let Some(din) = unit(b, c) else { return Err(format!("walk {i} has no heading")) };
                         let dout = items[i - 1].pts.len().checked_sub(2).and_then(|k| items[i - 1].pts.get(k)).and_then(|&q| unit(q, a));
-                        let out = d.exit(g, a, dout);
-                        let inn = d.entry(g, b, Some(din));
                         // An arc's run over an earlier ramp or floor traverse
                         // (collinear: the crossing law's read) is a straight
-                        // descent, counted.
+                        // descent, counted (an XY-led arc tries the other side).
                         let ran = |s: Seg| ramps.iter().chain(low.iter().map(|(t, _)| t)).any(|&t| hit(s, t) || overlaps(s, t));
+                        let out = d.exit_led(g, a, dout, &Around { cuts: &cuts, skip: own[i - 1].1, ran: &ran });
+                        let inn = d.entry_led(g, b, Some(din), &Around { cuts: &cuts, skip: own[i].0, ran: &ran });
                         let out = match out {
-                            VLead::Arc(x) if ran((a, x.run_end(1.0))) => d.demote(a),
+                            VLead::Arc(x) if x.xy.is_none() && ran((a, x.run_end(1.0))) => d.demote(a),
                             o => o,
                         };
                         let inn = match inn {
-                            VLead::Arc(x) if ran((x.run_end(-1.0), b)) => d.demote(b),
+                            VLead::Arc(x) if x.xy.is_none() && ran((x.run_end(-1.0), b)) => d.demote(b),
                             o => o,
                         };
                         let d0 = match inn {
@@ -621,9 +638,11 @@ pub(in crate::machining2d) fn mapped_leads(
                     _ => None,
                 };
                 if let Some((out, inn, d0)) = led {
-                    ramps.push((d0, b));
+                    // The vertical runs stand at the arcs' far ends (A), the pass
+                    // points where no XY arc leads.
+                    ramps.push((d0, if let VLead::Arc(x) = inn { x.at } else { b }));
                     if let VLead::Arc(x) = out {
-                        ramps.push((a, x.run_end(1.0)));
+                        ramps.push((x.at, x.run_end(1.0)));
                     }
                     let via = match (kind, by_tail, back) {
                         (_, _, true) => Via::BackHigh,
@@ -701,7 +720,8 @@ pub(in crate::machining2d) fn mapped_leads(
     let last_out = match (dec.as_mut(), grid.as_ref(), items.last()) {
         (Some(d), Some((g, _)), Some(it)) => it.pts.last().map(|&e| {
             let dir = it.pts.len().checked_sub(2).and_then(|k| it.pts.get(k)).and_then(|&q| unit(q, e));
-            d.exit(g, e, dir)
+            let skip = own.last().and_then(|o| o.1);
+            d.exit_led(g, e, dir, &Around { cuts: &cuts, skip, ran: &|_| false })
         }),
         _ => None,
     };
@@ -761,6 +781,7 @@ pub(in crate::machining2d) fn mapped_leads(
             joins_out: lout,
             last_out,
             misfit: d.misfit.len(),
+            xy_misfit: d.xy_misfit.len(),
         }));
     }
     let pieces = helix.iter().skip(1).flatten().filter(|e| e.1 > 0.0).count();
