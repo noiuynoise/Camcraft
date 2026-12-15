@@ -114,8 +114,10 @@ pub(crate) fn vlead_refusal(method: machining2d::AdaptiveMethod, tune: &crate::l
         machining2d::AdaptiveMethod::Spiral => "Spiral",
         machining2d::AdaptiveMethod::Trochoidal => "Trochoidal",
     };
-    (tune.vlead_in.is_some() || tune.vlead_out.is_some())
-        .then(|| format!("the {name} method does not read the vertical lead radius: clear it or pick the Steered method"))
+    if tune.vlead_in.is_some() || tune.vlead_out.is_some() {
+        return Some(format!("the {name} method does not read the vertical lead radius: clear it or pick the Steered method"));
+    }
+    tune.xy_lead.is_some().then(|| format!("the {name} method does not read the XY lead radius: clear it or pick the Steered method"))
 }
 
 /// The note a Steered plan's stop leaves on the path, and its reader below:

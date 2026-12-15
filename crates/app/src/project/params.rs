@@ -371,6 +371,9 @@ pub enum ParamsDto {
         /// Steered vertical lead-out radius (mm); absent is the default - no version step.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         vertical_lead_out: Option<f64>,
+        /// Steered XY lead radius (mm), in and out; absent is the default - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        xy_lead_radius: Option<f64>,
         /// #1733 arc turns: absent (written only when ON) is the sharp
         /// walk every earlier file held - no version step.
         #[serde(default, skip_serializing_if = "is_false")]

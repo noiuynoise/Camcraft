@@ -368,6 +368,7 @@ impl ParamsDto {
                     link_feed: tune.link_feed,
                     vertical_lead_in: tune.vlead_in,
                     vertical_lead_out: tune.vlead_out,
+                    xy_lead_radius: tune.xy_lead,
                     rest: (*rest).map(Into::into),
                     corner_relief: cr_to_dto(corner_relief),
                     tilt: (*tilt).map(Into::into),
@@ -1845,6 +1846,7 @@ impl ParamsDto {
                 link_feed,
                 vertical_lead_in,
                 vertical_lead_out,
+                xy_lead_radius,
                 blend_turns,
                 blend_radius,
                 rest,
@@ -1895,7 +1897,7 @@ impl ParamsDto {
                     return_feed: *return_feed,
                     loop_width: *loop_width,
                 },
-                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed, vlead_in: *vertical_lead_in, vlead_out: *vertical_lead_out, xy_lead: None },
+                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed, vlead_in: *vertical_lead_in, vlead_out: *vertical_lead_out, xy_lead: *xy_lead_radius },
                 blend_turns: *blend_turns,
                 blend_radius: *blend_radius,
                 rest: (*rest).map(Into::into),
@@ -3201,6 +3203,27 @@ mod face_holes_law {
 #[cfg(test)]
 mod vlead_file_law {
     use super::*;
+
+    fn adaptive_xy(x: Option<f64>) -> OpParams {
+        let mut p = adaptive(None, None);
+        if let OpParams::Adaptive2D { tune, .. } = &mut p {
+            tune.xy_lead = x;
+        }
+        p
+    }
+
+    /// Unset stays absent in the file; set survives a round trip.
+    #[test]
+    fn the_file_carries_the_xy_lead_radius_only_when_set() {
+        let s = serde_json::to_string(&ParamsDto::from_params(&adaptive_xy(None))).expect("json");
+        assert!(!s.contains("xy_lead"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::Adaptive2D { tune, .. } if tune.xy_lead.is_none()));
+        let s = serde_json::to_string(&ParamsDto::from_params(&adaptive_xy(Some(0.0)))).expect("json");
+        assert!(s.contains("\"xy_lead_radius\":0.0"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::Adaptive2D { tune, .. } if tune.xy_lead == Some(0.0)));
+    }
 
     fn adaptive(i: Option<f64>, o: Option<f64>) -> OpParams {
         let kind = crate::operation::KindInfo::ALL.iter().position(|k| k.ty == crate::operation::OpType::Adaptive2D).unwrap_or(0);

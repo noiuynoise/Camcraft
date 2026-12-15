@@ -52,6 +52,10 @@ fn a_vertical_lead_radius_is_refused_by_name_outside_steered() {
     assert!(vlead_refusal(Trochoidal, &set).is_some_and(|w| w.contains("Trochoidal")));
     assert_eq!(vlead_refusal(Steered, &set), None);
     assert_eq!(vlead_refusal(Spiral, &AdaptiveTune::NONE), None);
+    let xy = AdaptiveTune { xy_lead: Some(1.0), ..AdaptiveTune::NONE };
+    assert!(vlead_refusal(Spiral, &xy).is_some_and(|w| w.contains("the Spiral method does not read the XY lead radius")));
+    assert!(vlead_refusal(Trochoidal, &xy).is_some_and(|w| w.contains("Trochoidal")));
+    assert_eq!(vlead_refusal(Steered, &xy), None);
 }
 
 #[test]
