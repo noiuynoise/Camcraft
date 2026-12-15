@@ -244,10 +244,8 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     }
     let path = emit(planned)?;
     // Counted after the arc fit, as posted: the path holds every level.
-    if !led {
-        if let Some(why) = over_budget(&travel(&path), 1) {
-            return Err(refuse(why));
-        }
+    if !led && let Some(why) = over_budget(&travel(&path), 1) {
+        return Err(refuse(why));
     }
     let mut stops = Vec::new();
     let rest_pct = steered.rest_pct;
