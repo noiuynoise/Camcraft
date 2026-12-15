@@ -237,7 +237,10 @@ fn a_crossed_xy_arc_takes_the_other_side_or_is_a_counted_misfit() {
     assert!(d.notes().iter().any(|n| n.contains("1 XY leads do not fit") && n.contains("(0.00, 0.00)")), "{:?}", d.notes());
     // The touching pass segment is the one that may be skipped.
     let mut d = xy_decider(&open, 1.0, 2.0);
-    assert!(matches!(d.entry_led(&g, b, din, &Around { cuts: &both, skip: Some(0), earlier: 0, ran: &no_ran }), VLead::Arc(a) if a.xy.is_some()));
+    assert!(
+        matches!(d.entry_led(&g, b, din, &Around { cuts: &both, skip: Some(0), earlier: 0, ran: &no_ran }), VLead::Arc(a) if a.xy.is_none()),
+        "even the own segment is refused where it is crossed properly"
+    );
 }
 
 /// An XY arc crosses no XY arc accepted before: the same pass point twice
@@ -246,13 +249,16 @@ fn a_crossed_xy_arc_takes_the_other_side_or_is_a_counted_misfit() {
 fn an_accepted_xy_arc_is_crossed_by_none() {
     let open = rect(-30.0, -30.0, 30.0, 30.0);
     let g = cleared();
-    let mut d = xy_decider(&open, 1.0, 2.0);
     let ar = Around { cuts: &[], skip: None, earlier: 0, ran: &no_ran };
-    let first = d.entry_led(&g, Point2::new(0.0, 0.0), Some(Point2::new(1.0, 0.0)), &ar);
-    let second = d.entry_led(&g, Point2::new(0.0, 0.0), Some(Point2::new(1.0, 0.0)), &ar);
-    assert!(matches!((first, second), (VLead::Arc(a), VLead::Arc(b)) if a.xy.is_some_and(|x| x.ccw) && b.xy.is_some_and(|x| !x.ccw)));
-    let third = d.entry_led(&g, Point2::new(0.0, 0.0), Some(Point2::new(1.0, 0.0)), &ar);
-    assert!(matches!(third, VLead::Arc(a) if a.xy.is_none()), "both sides taken: the vertical lead at the pass");
+    let (b, din) = (Point2::new(0.0, 0.0), Some(Point2::new(1.0, 0.0)));
+    // An arc accepted before that crosses the left arc: the right side is taken.
+    let mut d = xy_decider(&open, 1.0, 2.0);
+    d.xy_chords.push((Point2::new(-1.0, 0.0), Point2::new(-1.0, 1.5)));
+    assert!(matches!(d.entry_led(&g, b, din, &ar), VLead::Arc(a) if a.xy.is_some_and(|x| !x.ccw)));
+    // One that crosses both: the vertical lead at the pass point, counted.
+    let mut d = xy_decider(&open, 1.0, 2.0);
+    d.xy_chords.push((Point2::new(-1.0, -1.5), Point2::new(-1.0, 1.5)));
+    assert!(matches!(d.entry_led(&g, b, din, &ar), VLead::Arc(a) if a.xy.is_none()), "both sides taken: the vertical lead at the pass");
     assert_eq!(d.xy_misfit.len(), 1);
 }
 
@@ -323,4 +329,28 @@ fn an_xy_arc_crosses_an_earlier_cut_and_not_a_later_one() {
     let VLead::Arc(a) = d.entry_led(&g, b, din, &Around { cuts: &both, skip: None, earlier: 0, ran: &no_ran }) else { panic!("fits") };
     assert!(a.xy.is_none(), "across a later cut: refused on both sides");
     assert_eq!(d.xy_misfit, vec![b]);
+}
+
+/// The posted cuts are fitted arcs, off the planned polylines: a chord within
+/// the margin of a later segment is refused (0.005 mm beside), 0.05 mm
+/// beside is clear; the own pass segment is met at the join without refusal.
+#[test]
+fn an_xy_chord_beside_a_later_segment_is_refused() {
+    let open = rect(-30.0, -30.0, 30.0, 30.0);
+    let g = cleared();
+    let (b, din) = (Point2::new(0.0, 0.0), Some(Point2::new(1.0, 0.0)));
+    // The left arc runs from (-2, 2) to the origin; the vertical segment at its start x.
+    let mut d = xy_decider(&open, 1.0, 2.0);
+    let near = [(Point2::new(-2.005, 1.0), Point2::new(-2.005, 3.0))];
+    let VLead::Arc(a) = d.entry_led(&g, b, din, &Around { cuts: &near, skip: None, earlier: 0, ran: &no_ran }) else { panic!("fits") };
+    assert!(a.xy.is_some_and(|x| !x.ccw), "0.005 mm beside the left arc: the right side");
+    let far = [(Point2::new(-2.05, 1.0), Point2::new(-2.05, 3.0))];
+    let mut d = xy_decider(&open, 1.0, 2.0);
+    let VLead::Arc(a) = d.entry_led(&g, b, din, &Around { cuts: &far, skip: None, earlier: 0, ran: &no_ran }) else { panic!("fits") };
+    assert!(a.xy.is_some_and(|x| x.ccw), "0.05 mm beside: clear, the left side");
+    // The own pass segment touches at the pass point: the join is exempt.
+    let own = [(b, Point2::new(10.0, 0.0))];
+    let mut d = xy_decider(&open, 1.0, 2.0);
+    let VLead::Arc(a) = d.entry_led(&g, b, din, &Around { cuts: &own, skip: Some(0), earlier: 0, ran: &no_ran }) else { panic!("fits") };
+    assert!(a.xy.is_some_and(|x| x.ccw), "the tangent join is no crossing");
 }

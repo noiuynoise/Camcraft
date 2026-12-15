@@ -55,6 +55,42 @@ pub(super) fn cut_lead(g: &mut Grid, l: &VLead, r: f64) {
     }
 }
 
+/// How near (mm) an XY lead's chord may pass a segment it must not cross: the
+/// emitter posts cuts as fitted arcs, off the planned polylines by up to the
+/// fit tolerance, so a near-touch of the planned geometry can cross as posted.
+pub(super) const CROSS_MARGIN: f64 = 0.01;
+/// The part of the lead's own pass segment near the pass point (the tangent
+/// join) where the margin test is not made.
+const JOIN_REACH: f64 = 0.1;
+
+/// The distance from `p` to the segment `s`.
+fn point_seg(p: Point2, s: Seg) -> f64 {
+    let (dx, dy) = (s.1.x - s.0.x, s.1.y - s.0.y);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 > 1e-24 { (((p.x - s.0.x) * dx + (p.y - s.0.y) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    (p.x - (s.0.x + t * dx)).hypot(p.y - (s.0.y + t * dy))
+}
+
+/// The least distance between segments `s` and `t` (0 where they cross).
+pub(super) fn seg_dist(s: Seg, t: Seg) -> f64 {
+    if hit(s, t) {
+        return 0.0;
+    }
+    point_seg(s.0, t).min(point_seg(s.1, t)).min(point_seg(t.0, s)).min(point_seg(t.1, s))
+}
+
+/// Does `c` pass within [`CROSS_MARGIN`] of `t` at a place farther than
+/// [`JOIN_REACH`] from `pass`?
+fn near_off_join(c: Seg, t: Seg, pass: Point2) -> bool {
+    let len = (c.1.x - c.0.x).hypot(c.1.y - c.0.y);
+    let n = (len / (0.25 * CROSS_MARGIN)).ceil().clamp(1.0, 4000.0) as usize;
+    (0..=n).any(|k| {
+        let f = k as f64 / n as f64;
+        let q = Point2::new(c.0.x + f * (c.1.x - c.0.x), c.0.y + f * (c.1.y - c.0.y));
+        (q.x - pass.x).hypot(q.y - pass.y) > JOIN_REACH && point_seg(q, t) <= CROSS_MARGIN
+    })
+}
+
 /// The unit direction `a` -> `b`; `None` for a zero-length or non-finite one.
 pub(super) fn unit(a: Point2, b: Point2) -> Option<Point2> {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
@@ -151,12 +187,17 @@ impl Decider<'_> {
     /// Is the XY arc cutting at most the load on the standing stock, inside
     /// the legal centres, and across no planar cut of the plan that runs
     /// after it nor an XY arc accepted before?
-    fn xy_fits(&self, g: &Grid, x: &XyArc, ar: &Around) -> bool {
-        let (lo, hi) = (Point2::new(x.c.x - x.r, x.c.y - x.r), Point2::new(x.c.x + x.r, x.c.y + x.r));
+    fn xy_fits(&self, g: &Grid, x: &XyArc, pass: Point2, ar: &Around) -> bool {
+        let m = x.r + 2.0 * CROSS_MARGIN;
+        let (lo, hi) = (Point2::new(x.c.x - m, x.c.y - m), Point2::new(x.c.x + m, x.c.y + m));
         let near = |t: &Seg| t.0.x.max(t.1.x) >= lo.x && t.0.x.min(t.1.x) <= hi.x && t.0.y.max(t.1.y) >= lo.y && t.0.y.min(t.1.y) <= hi.y;
         let cuts: Vec<Seg> = ar.cuts.iter().enumerate().filter(|(k, t)| Some(*k) != ar.skip && *k >= ar.earlier && near(t)).map(|(_, &t)| t).collect();
+        let own: Option<Seg> = ar.skip.and_then(|k| ar.cuts.get(k).copied());
         let others: Vec<Seg> = self.xy_chords.iter().copied().filter(near).collect();
-        let crosses = |c: Seg| cuts.iter().chain(others.iter()).any(|&t| hit(c, t) || overlaps(c, t));
+        let crosses = |c: Seg| {
+            cuts.iter().chain(others.iter()).any(|&t| hit(c, t) || overlaps(c, t) || seg_dist(c, t) <= CROSS_MARGIN)
+                || own.is_some_and(|t| hit(c, t) || near_off_join(c, t, pass))
+        };
         let chords = x.chords();
         if !(self.cell.is_finite() && self.cell > 0.0 && self.load.is_finite() && self.load >= 0.0 && self.tool_r > 0.0) {
             return false;
@@ -179,7 +220,7 @@ impl Decider<'_> {
             let arc = if inn { self.entry_arc(g, far, t, Some(x)) } else { self.exit_arc(g, far, t, Some(x)) };
             let Some(arc) = arc else { continue };
             let run = if inn { (arc.run_end(-1.0), far) } else { (far, arc.run_end(1.0)) };
-            if (ar.ran)(run) || !self.xy_fits(g, &x, ar) {
+            if (ar.ran)(run) || !self.xy_fits(g, &x, pass, ar) {
                 continue;
             }
             self.xy_chords.extend(x.chords());
