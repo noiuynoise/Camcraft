@@ -15,6 +15,7 @@ pub(in crate::mcp) fn finding(op: &str, w: &Warning) -> Value {
         Warning::SweepHit { at, .. } => ("sweep_hit", *at),
         Warning::RapidInStock { at } => ("rapid_in_stock", *at),
         Warning::FeedLinkInStock { at, .. } => ("feed_link_in_stock", *at),
+        Warning::LeadOverLoad { at, .. } => ("lead_over_load", *at),
         Warning::AirDescentHitsStock { at, .. } => ("air_descent_hits_stock", *at),
         Warning::RapidNotJudged { at } => ("rapid_not_judged", *at),
         Warning::CenterCutPlunge { at } => ("center_cut_plunge", *at),

@@ -250,6 +250,10 @@ pub enum Warning {
     /// 2D Adaptive, Steered method: `count` vertical leads did not fit and were
     /// posted as a straight descent; `at` is the first cut. Advisory.
     SteeredLeadStraight { at: usize, count: usize },
+    /// 2D Adaptive, Steered method: the lead move at `at` meets `pct` % of the
+    /// tool diameter in radial engagement, past the operation's load of
+    /// `limit_pct` % (the lead law, [`super::LeadLaw`]). Blocks the post.
+    LeadOverLoad { at: usize, pct: f64, limit_pct: f64 },
 }
 
 impl Warning {

@@ -67,7 +67,7 @@ fn the_rest_group_moves_the_stamp() {
     assert_eq!(on, digest(&pocket(Some(PREV))), "the stamp is a function");
 }
 
-fn adaptive(rest: Option<RestParams>) -> OpParams {
+pub(super) fn adaptive(rest: Option<RestParams>) -> OpParams {
     OpParams::Adaptive2D {
         tune: Default::default(),
         rest,

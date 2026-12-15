@@ -32,6 +32,7 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::SweepHit { .. }
         | Warning::RapidInStock { .. }
         | Warning::FeedLinkInStock { .. }
+        | Warning::LeadOverLoad { .. }
         | Warning::AirDescentHitsStock { .. }
         | Warning::RapidInPart { .. }
         | Warning::CenterCutPlunge { .. }
@@ -119,6 +120,7 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::SteeredStopped { at: 0, rest_pct: 3.0 },
         Warning::SteeredLaneClosed { at: 0, share_pct: 1.0 },
         Warning::SteeredLeadStraight { at: 0, count: 2 },
+        Warning::LeadOverLoad { at: 0, pct: 30.0, limit_pct: 20.0 },
     ]
 }
 
@@ -171,6 +173,7 @@ mod tests {
             Warning::SteeredStopped { .. } => 37,
             Warning::SteeredLaneClosed { .. } => 38,
             Warning::SteeredLeadStraight { .. } => 39,
+            Warning::LeadOverLoad { .. } => 40,
         }
     }
 
