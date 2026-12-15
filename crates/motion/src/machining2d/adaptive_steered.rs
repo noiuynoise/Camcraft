@@ -8,7 +8,7 @@
 //! public machining handbooks' account of adaptive clearing and the public
 //! G-code standards; no third-party code.
 
-use crate::cl::{MoveKind, MoveRole, Toolpath, role_in};
+use crate::cl::{MoveRole, Toolpath, role_in};
 use crate::entry::{Entry3D, dive_room};
 use crate::geo2d::{Point2, Region};
 use crate::machining3d::LevelSeam;
@@ -262,12 +262,9 @@ fn travel(path: &Toolpath) -> Travel {
     let mut t = Travel { moves: path.moves.len(), ..Travel::default() };
     for (i, m) in path.moves.iter().enumerate() {
         let len = (m.to.x - m.from.x).hypot(m.to.y - m.from.y).hypot(m.to.z - m.from.z);
-        // A straight rapid down onto an arc's top (or the plunge height) is the
-        // way into the next cut, not a detour: the budget counts the links.
-        let down = m.kind == MoveKind::Rapid && m.to.x == m.from.x && m.to.y == m.from.y && m.to.z < m.from.z;
         match role_in(&path.roles, i) {
             Some(MoveRole::Cut | MoveRole::Lead) => t.cut += len,
-            Some(MoveRole::FloorLink | MoveRole::AwayLink) if !down => t.air += len,
+            Some(MoveRole::FloorLink | MoveRole::AwayLink) => t.air += len,
             _ => {}
         }
     }
