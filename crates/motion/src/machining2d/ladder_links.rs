@@ -68,6 +68,11 @@ pub(super) fn descend(
 ) -> Cuts {
     let cur = b.at();
     let leg = Point2::new(cur.x, cur.y);
+    if let Some(&e) = lv.pass.first()
+        && super::vlead::seat(b, e, lv.z, tz, m).is_some()
+    {
+        return Vec::new();
+    }
     match cert {
         Some(cen) => {
             let l = Lvl { cen, passes: lv.passes, pass: lv.pass, walk: lv.walk, mat_top: lv.mat_top, lift_mat_top: lv.lift_mat_top };
@@ -121,6 +126,7 @@ pub(super) fn level_link(
     let cur = b.at();
     let at = Point2::new(cur.x, cur.y);
     let lift = |b: &mut PathBuilder, to: f64| {
+        super::vlead::level_exit(b, m);
         super::move_role::away_lift(b, to, lv.lift_mat_top, m.hop_z, &m.links.approach);
     };
     let dove = match (m.links.level, cert) {

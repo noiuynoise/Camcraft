@@ -168,7 +168,7 @@ fn seated(region: &Region, stock: &Region, p: &PocketParams, ask: &ZoneAsk, (who
     } else {
         notes.extend(super::zone_left::corners_left(region, stock, &open, &z.walks, p).map_err(|e| e.to_string())?.into_iter().map(|n| format!("{who}: {n}")));
     }
-    let seat = EntryRoom { seed: found, clear: boundary_dist(&open, found) - 1e-6, helix_r, tess, in_air: true, restart_r: None };
+    let seat = EntryRoom { seed: found, clear: boundary_dist(&open, found) - 1e-6, helix_r, tess, in_air: true, restart_r: None, vleads: None };
     Ok(((z.walks, notes, PocketStrategy::Adaptive, Some(seat), z.joins), open))
 }
 

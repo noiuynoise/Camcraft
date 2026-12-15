@@ -36,6 +36,8 @@ pub(crate) struct EntryRoom {
     /// the seat's (a seat in free air at radius 0 whose later pieces are
     /// entered by a helix); `None`: the seat's `helix_r`.
     pub restart_r: Option<f64>,
+    /// The Steered plan's vertical leads; `None` for every other plan.
+    pub vleads: Option<std::sync::Arc<super::vlead::VLeads>>,
 }
 
 /// The Adaptive pocket's passes: the HSM plan, or - when it would leave
@@ -233,7 +235,7 @@ pub(crate) fn choose_entry(center: &Region, p: &PocketParams, notes: &mut Vec<St
             "entry: a helix of radius {hr0:.3} does not fit the area - radius {hr:.3}, the widest it holds with room to spiral out, used"
         ));
     }
-    Ok(Some(EntryRoom { seed, clear: boundary_dist(center, seed) - 1e-6, helix_r: hr, tess, in_air: false, restart_r: None }))
+    Ok(Some(EntryRoom { seed, clear: boundary_dist(center, seed) - 1e-6, helix_r: hr, tess, in_air: false, restart_r: None, vleads: None }))
 }
 
 /// Cutter-center walks for an Adaptive pocket, the plan's notes, the

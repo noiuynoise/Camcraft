@@ -180,6 +180,9 @@ pub(super) struct Motion {
     /// air at the seed whatever the entry kind and the helix radius of the
     /// later restarts, and it is not an axial feed through material.
     pub(super) seat_straight: bool,
+    /// Only the Steered plan: the vertical arc at each air entry and exit
+    /// the mapper decided (`vlead`); `None` leaves every move as ever.
+    pub(super) vleads: Option<std::sync::Arc<super::vlead::VLeads>>,
 }
 
 impl Motion {
@@ -214,7 +217,14 @@ impl Motion {
             air: None,
             air_seat: None,
             seat_straight: false,
+            vleads: None,
         }
+    }
+
+    /// The Steered plan's vertical leads (see `vlead`).
+    pub(super) fn with_vleads(mut self, v: Option<std::sync::Arc<super::vlead::VLeads>>) -> Self {
+        self.vleads = v;
+        self
     }
 
     /// The Steered plan's air seat drops straight (see `seat_straight`).
@@ -416,7 +426,9 @@ pub(super) fn walk_one_level(
             ws.st.begin_level(dove);
         } else if ws.last_cut_z == Some(z) {
             if let Some(Some(ret)) = m.micro.get(pi) {
-                super::microlift::link(b, ret, z, lift_mat_top, m);
+                if !super::vlead::high_link(b, ret, pi, z, lift_mat_top, m) {
+                    super::microlift::link(b, ret, z, lift_mat_top, m);
+                }
             } else {
                 pass_link(b, &lv, m, links_cert, &mut ws.st);
             }

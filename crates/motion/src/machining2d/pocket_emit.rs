@@ -117,7 +117,8 @@ pub(super) fn emit_pocket_passes(
         .with_ring_links(ring_links)
         .with_air(air)
         .with_air_seat(room.as_ref().filter(|e| e.in_air).map(|e| (e.seed, e.helix_r)))
-        .with_seat_straight(room.as_ref().is_some_and(|e| e.in_air && e.restart_r.is_some()));
+        .with_seat_straight(room.as_ref().is_some_and(|e| e.in_air && e.restart_r.is_some()))
+        .with_vleads(room.as_ref().and_then(|e| e.vleads.clone()));
     let fitted: Option<Vec<Vec<Seg>>> = fit.map(|tol| passes.iter().map(|p| fit_pass(p, tol)).collect());
     // #1733: the corner arcs asked for. They round the walks as fitted
     // (a pass with no fit: its own chords).
@@ -161,6 +162,7 @@ pub(super) fn emit_pocket_passes(
                 Some(&Cert::Region(links_center)),
             )
         };
+        super::vlead::level_exit(b, &motion);
         super::move_role::away_lift(b, p.clearance_z, last_mat_top, motion.hop_z, &p.links.approach);
     };
     // #2240: enforce the crossing law on every arc-fitted pocket pass,

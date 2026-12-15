@@ -23,6 +23,8 @@ use super::face::GenError;
 use super::pass_start::{PassStart, StartSide};
 use super::pocket::{PocketParams, PocketStrategy};
 use super::pocket_air_seat::zone_ask;
+use super::vlead::{VLead, VLeads};
+use super::vlead_map::{Decider, unit};
 use super::pocket_hsm::{EntryRoom, PLAN_TOL, Planned, in_air, over_budget, triangle_about};
 
 /// The share of the plan's walks the steer planner stopped short of, or lanes
@@ -170,7 +172,8 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     pz.validate().map_err(|e| refuse(format!("the helix entry: {e}")))?;
     let map = Map::new(region, stock, ask).map_err(|e| refuse(format!("the legal centres: {e}")))?;
     let lift = pz.links.tune.lift();
-    let (mut planned, vias, origin) = mapped_on(steered, &map.legal, lift, Rule::Tail, Some(r)).map_err(refuse)?;
+    let (mut planned, vias, origin) =
+        mapped_leads(steered, &map.legal, lift, Rule::Tail, Some(r), Some(pz.links.tune.vlead(pz.tool_diameter))).map_err(refuse)?;
     // Every helix the plan put in must be the one the ladder flies: the op's
     // radius, never shrunk or swapped for another entry.
     let mut helices = 0usize;
@@ -203,6 +206,7 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
         left.push(n);
     }
     planned.1.extend(left.into_iter().map(|n| format!("adaptive (steered): {n}")));
+    let straight = planned.3.as_ref().and_then(|e| e.vleads.as_ref()).map_or(0, |v| v.misfit);
     let open = map.legal.clone();
     let side = StartSide { start: PassStart::Outside, stock: side.stock.clone().or_else(|| Some(stock.clone())), around_part: side.around_part };
     let path = super::pocket_over::pocket_over_planned(
@@ -242,6 +246,9 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
         Some(Stop::Steps) => stops.push(SteerStop::Steps { rest_pct }),
         Some(Stop::Unreached { .. }) => stops.push(SteerStop::Unreached { rest_pct }),
         None => {}
+    }
+    if straight > 0 {
+        stops.push(SteerStop::LeadStraight { count: straight });
     }
     if steered.notes.iter().any(|n| n.starts_with("LEFT BY THE MINIMUM RADIUS")) {
         stops.push(SteerStop::ClosedLane { share_pct: steered.closed_pct });
@@ -389,13 +396,28 @@ fn tail_segs(poly: &[Point2], h: f64) -> Vec<Seg> {
 /// link that is neither, a walk with no link or two.
 #[cfg(test)]
 pub(in crate::machining2d) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<Mapped, String> {
-    mapped_on(p, open, lift, rule, None)
+    mapped_leads(p, open, lift, rule, None, None)
 }
 
-/// [`mapped`]; with `proof: Some(r)` (the tool's radius) every high return's
-/// drop and ramp are proved clear on a replay of the plan's own grid (see
-/// [`ramp_in`]), else refused by name.
+/// [`mapped_leads`] with no leads.
+#[cfg(test)]
 pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule: Rule, proof: Option<f64>) -> Result<Mapped, String> {
+    mapped_leads(p, open, lift, rule, proof, None)
+}
+
+/// The mapping; with `proof: Some(r)` (the tool's radius) every high
+/// return's drop and ramp are proved clear on a replay of the plan's own grid
+/// (see [`ramp_in`]), else refused by name; with `radii: Some((in, out))` (and a proof) every air
+/// entry and exit is led by a vertical arc of that radius where it fits
+/// (`vlead`), else posted straight and counted.
+pub(in crate::machining2d) fn mapped_leads(
+    p: &Plan,
+    open: &Region,
+    lift: f64,
+    rule: Rule,
+    proof: Option<f64>,
+    radii: Option<(f64, f64)>,
+) -> Result<Mapped, String> {
     let mut items: Vec<Item> = Vec::new();
     for (wi, w) in p.walks.iter().enumerate() {
         if w.spans.is_empty() {
@@ -471,11 +493,16 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
     // The plan's own grid replayed item by item: what stands when a link onto
     // item `i` runs (the planner reads each link on the grid after the earlier
     // walks are cut).
+    let mut dec = radii.zip(proof).map(|((r_in, r_out), tool_r)| Decider { r_in, r_out, tool_r, open, misfit: Vec::new() });
+    let mut lseat: Option<VLead> = None;
     let mut grid = match proof {
         Some(r) => {
             let mut g = Grid::new(&p.reach, p.cell).map_err(|e| format!("the replay of the plan's grid: {e}"))?;
             if let Some((c, rh)) = helix[0] {
                 g.cut(c, c, r + rh);
+            } else if let Some(d) = dec.as_mut() {
+                // The air seat's entry lead, proved on the stock before any cut.
+                lseat = Some(d.entry(&g, seed, items[0].pts.get(1).and_then(|&c| unit(seed, c))));
             }
             cut_item(&mut g, &items[0].pts, r);
             Some((g, r))
@@ -483,6 +510,7 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
         None => None,
     };
     let mut joins = vec![None];
+    let (mut lin, mut lout): (Vec<Option<VLead>>, Vec<Option<VLead>>) = (vec![None], vec![None]);
     let via_in = |rh: f64| if rh > 0.0 { Via::Helix } else { Via::Plunge };
     let mut vias = vec![helix[0].map_or(Via::Air, |(_, rh)| via_in(rh))];
     for i in 1..n {
@@ -495,6 +523,8 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
             && let Some((c, rh)) = helix[items[i].origin.0]
         {
             joins.push(None);
+            lin.push(None);
+            lout.push(None);
             vias.push(via_in(rh));
             if let Some(l) = into[items[i].origin.0] {
                 bar(l, &mut low, &mut ramps);
@@ -567,6 +597,48 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
                 if len <= 1e-9 {
                     return Err(format!("walk {i} has no heading"));
                 }
+                // Vertical leads: exit arc, rapid across, rapid down, entry arc;
+                // no ramp in air and no head legs flown (`vlead`).
+                let led = match (dec.as_mut(), grid.as_ref()) {
+                    (Some(d), Some((g, _))) => {
+                        let Some(din) = unit(b, c) else { return Err(format!("walk {i} has no heading")) };
+                        let dout = items[i - 1].pts.len().checked_sub(2).and_then(|k| items[i - 1].pts.get(k)).and_then(|&q| unit(q, a));
+                        let out = d.exit(g, a, dout);
+                        let inn = d.entry(g, b, Some(din));
+                        let d0 = match inn {
+                            VLead::Arc(x) => x.run_end(-1.0),
+                            VLead::Straight if d.straight_ok(g, b) => Point2::new(b.x - STRAIGHT * din.x, b.y - STRAIGHT * din.y),
+                            VLead::Straight => {
+                                return Err(format!(
+                                    "the return onto item {i}: stock stands in the straight descent onto ({:.2}, {:.2}): refused (feed link in stock)",
+                                    b.x, b.y
+                                ));
+                            }
+                        };
+                        Some((out, inn, d0))
+                    }
+                    _ => None,
+                };
+                if let Some((out, inn, d0)) = led {
+                    ramps.push((d0, b));
+                    if let VLead::Arc(x) = out {
+                        ramps.push((a, x.run_end(1.0)));
+                    }
+                    let via = match (kind, by_tail, back) {
+                        (_, _, true) => Via::BackHigh,
+                        (LinkKind::Over, _, _) => Via::Over,
+                        (_, true, _) => Via::TailHigh,
+                        _ => Via::FloorHigh,
+                    };
+                    joins.push(Some(Return { lift, high: true, up: vec![], via: vec![], down: vec![d0, b] }));
+                    vias.push(via);
+                    lin.push(Some(inn));
+                    lout.push(Some(out));
+                    if let Some((g, r)) = grid.as_mut() {
+                        cut_item(g, &items[i].pts, *r);
+                    }
+                    continue;
+                }
                 // A pass's head rides the link (the legs after the link's own:
                 // an over's three, a floor's one), all lifted, down to the cut
                 // at X: the planner cleared it, so it is posted as is and X
@@ -587,6 +659,8 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
                         _ => Via::FloorHigh,
                     };
                     joins.push(Some(Return { lift, high: true, up: vec![], via: vec![], down: tail }));
+                    lin.push(None);
+                    lout.push(None);
                     vias.push(via);
                     if let Some((g, r)) = grid.as_mut() {
                         cut_item(g, &items[i].pts, *r);
@@ -614,14 +688,26 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
         };
         joins.push(Some(ret));
         vias.push(via);
+        if lin.len() < joins.len() {
+            lin.push(None);
+            lout.push(None);
+        }
         if let Some((g, r)) = grid.as_mut() {
             cut_item(g, &items[i].pts, *r);
         }
     }
+    // The exit that ends each level: the last cut's end, on the grid with every cut.
+    let last_out = match (dec.as_mut(), grid.as_ref(), items.last()) {
+        (Some(d), Some((g, _)), Some(it)) => it.pts.last().map(|&e| {
+            let dir = it.pts.len().checked_sub(2).and_then(|k| it.pts.get(k)).and_then(|&q| unit(q, e));
+            d.exit(g, e, dir)
+        }),
+        _ => None,
+    };
     let origin: Vec<(usize, usize)> = items.iter().map(|it| it.origin).collect();
     let walks: Vec<Vec<Point2>> = items.into_iter().map(|it| it.pts).collect();
     let mut notes = p.notes.iter().map(|s| format!("adaptive (steered): {s}")).collect::<Vec<_>>();
-    let seat = match helix[0] {
+    let mut seat = match helix[0] {
         // Walk 0 in the material by a plunge, as the entry asks: seated at
         // the seed with a helix radius of 0, in the material.
         Some((c, rh)) if rh <= 0.0 => {
@@ -634,7 +720,7 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
                 "adaptive (steered): enters the closed pocket with a straight plunge at ({:.2}, {:.2}), as the entry setting asks; the plunge is exempt from the radial load limit",
                 c.x, c.y
             ));
-            EntryRoom { seed: found, clear: boundary_dist(open, found) - 1e-6, helix_r: 0.0, tess, in_air: false, restart_r: None }
+            EntryRoom { seed: found, clear: boundary_dist(open, found) - 1e-6, helix_r: 0.0, tess, in_air: false, restart_r: None, vleads: None }
         }
         // Walk 0 in the material (a closed pocket): seated as
         // `pocket_hsm::choose_entry` seats a helix, its centre the seed and
@@ -649,7 +735,7 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
                 "adaptive (steered): enters the closed pocket with a helix of radius {rh:.2} mm about ({:.2}, {:.2}); the helix descent is exempt from the radial load limit, the first pass starts tangent on its cleared disc",
                 c.x, c.y
             ));
-            EntryRoom { seed: found, clear: boundary_dist(open, found) - 1e-6, helix_r: rh, tess, in_air: false, restart_r: None }
+            EntryRoom { seed: found, clear: boundary_dist(open, found) - 1e-6, helix_r: rh, tess, in_air: false, restart_r: None, vleads: None }
         }
         // As `seated` builds it with a helix radius of 0: the triangle the
         // ladder's `dive_room` finds the seed in, and the room about it.
@@ -663,9 +749,19 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
             // later restarts with the helix the plan flew for it.
             let restart_r = Some(helix.iter().skip(1).flatten().map(|e| e.1).find(|r| *r > 0.0).unwrap_or(0.0));
             notes.push(format!("adaptive (steered): descends straight in the air at ({:.2}, {:.2}) whatever the entry setting", seed.x, seed.y));
-            EntryRoom { seed: found, clear: boundary_dist(open, found) - 1e-6, helix_r: 0.0, tess, in_air: true, restart_r }
+            EntryRoom { seed: found, clear: boundary_dist(open, found) - 1e-6, helix_r: 0.0, tess, in_air: true, restart_r, vleads: None }
         }
     };
+    if let Some(d) = &dec {
+        notes.extend(d.notes());
+        seat.vleads = Some(std::sync::Arc::new(VLeads {
+            seat: lseat,
+            joins_in: lin,
+            joins_out: lout,
+            last_out,
+            misfit: d.misfit.len(),
+        }));
+    }
     let pieces = helix.iter().skip(1).flatten().filter(|e| e.1 > 0.0).count();
     if pieces > 0 {
         notes.push(format!(
