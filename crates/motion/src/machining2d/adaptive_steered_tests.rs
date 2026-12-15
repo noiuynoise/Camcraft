@@ -14,7 +14,8 @@ use crate::cl::{MoveRole, Toolpath};
 use crate::entry::Entry3D;
 use crate::geo2d::{Point2, Region};
 use crate::load::DEFAULT_OPTIMAL_LOAD as LOAD;
-use crate::verify::{Mode, ToolGeom, VerifyContext, Warning, verify};
+use crate::pathkernel::load::PLAN_TOL;
+use crate::verify::{LeadLaw, Mode, ToolGeom, VerifyContext, Warning, verify};
 
 const R: f64 = 5.0;
 const TOP: f64 = 10.0;
@@ -71,6 +72,7 @@ fn judged(path: &Toolpath, area: &Region, stock: &Region, centre_cut: bool) -> V
         gouge_tol: 0.01,
         z_tol: 1e-6,
         center_cutting: Some(centre_cut),
+        lead_law: Some(LeadLaw { load: LOAD * (1.0 + PLAN_TOL) }),
         ..Default::default()
     };
     verify(path, &cx)
@@ -606,7 +608,7 @@ fn hand_vleads(xy: f64) -> crate::machining2d::vlead::VLeads {
     let p = params(Entry3D::Helix, None, true);
     let (pz, ask) = prepared(&p).expect("the hand params prepare");
     let map = crate::machining2d::adaptive::zones::Map::new(&area, &stock, &ask).expect("legal centres");
-    let (planned, _, _) = mapped_leads(&plan, &map.legal, pz.links.tune.lift(), Rule::Tail, Some(R), Some((1.0, 1.0, xy))).expect("maps");
+    let (planned, _, _) = mapped_leads(&plan, &map.legal, pz.links.tune.lift(), Rule::Tail, Some(R), Some((1.0, 1.0, xy, LOAD * (1.0 + PLAN_TOL)))).expect("maps");
     let seat = planned.3.expect("a seat");
     seat.vleads.map(|v| (*v).clone()).expect("leads were decided")
 }

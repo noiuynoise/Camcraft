@@ -10,6 +10,7 @@ use crate::geo2d::{Point2, Region};
 
 use super::adaptive::steer::grid::Grid;
 use super::adaptive::steer::link::{GOUGE_TOL, LINK_FIT};
+use super::adaptive::steer::overlap::Cutter;
 use super::adaptive_steered::{Seg, hit};
 use super::chord_clear::chord_clears_on_lattice;
 use super::vlead::{VArc, VLead, XyArc};
@@ -21,6 +22,10 @@ pub(super) struct Decider<'a> {
     /// The XY lead radius (0: no XY arcs).
     pub xy_r: f64,
     pub tool_r: f64,
+    /// The most radial engagement (of D) an XY lead may cut (the planner's limit).
+    pub load: f64,
+    /// The replay grid's cell: the stations of the engagement read are at most this far apart.
+    pub cell: f64,
     pub open: &'a Region,
     /// The floor points where an arc did not fit and the descent is straight.
     pub misfit: Vec<Point2>,
@@ -36,7 +41,18 @@ pub(super) struct Decider<'a> {
 pub(super) struct Around<'a> {
     pub cuts: &'a [Seg],
     pub skip: Option<usize>,
+    /// The first `earlier` of `cuts` run before the lead in path order: a Lead may cross them (DE).
+    pub earlier: usize,
     pub ran: &'a dyn Fn(Seg) -> bool,
+}
+
+/// Cut an XY lead's chords out of the replayed grid (nothing for another lead).
+pub(super) fn cut_lead(g: &mut Grid, l: &VLead, r: f64) {
+    if let VLead::Arc(VArc { xy: Some(x), .. }) = l {
+        for (p, q) in x.chords() {
+            g.cut(p, q, r);
+        }
+    }
 }
 
 /// The unit direction `a` -> `b`; `None` for a zero-length or non-finite one.
@@ -116,16 +132,37 @@ impl Decider<'_> {
         }
     }
 
-    /// Is the XY arc clear of standing stock, inside the legal centres, and
-    /// across no planar cut of the plan nor an XY arc accepted before?
+    /// Does the cutter on the chord `p -> q` meet standing stock of at most
+    /// the load at every station (a step of at most the cell, heading along
+    /// the chord)?
+    fn chord_load_ok(&self, g: &Grid, cutter: &Cutter, p: Point2, q: Point2) -> bool {
+        let Some(u) = unit(p, q) else { return false };
+        let len = (q.x - p.x).hypot(q.y - p.y);
+        let n = (len / self.cell).ceil().max(1.0);
+        if !n.is_finite() || n > 1e6 {
+            return false;
+        }
+        (0..=n as usize).all(|k| {
+            let t = len * k as f64 / n;
+            cutter.upto(g, Point2::new(p.x + u.x * t, p.y + u.y * t), u, self.load) <= self.load
+        })
+    }
+
+    /// Is the XY arc cutting at most the load on the standing stock, inside
+    /// the legal centres, and across no planar cut of the plan that runs
+    /// after it nor an XY arc accepted before?
     fn xy_fits(&self, g: &Grid, x: &XyArc, ar: &Around) -> bool {
         let (lo, hi) = (Point2::new(x.c.x - x.r, x.c.y - x.r), Point2::new(x.c.x + x.r, x.c.y + x.r));
         let near = |t: &Seg| t.0.x.max(t.1.x) >= lo.x && t.0.x.min(t.1.x) <= hi.x && t.0.y.max(t.1.y) >= lo.y && t.0.y.min(t.1.y) <= hi.y;
-        let cuts: Vec<Seg> = ar.cuts.iter().enumerate().filter(|(k, t)| Some(*k) != ar.skip && near(t)).map(|(_, &t)| t).collect();
+        let cuts: Vec<Seg> = ar.cuts.iter().enumerate().filter(|(k, t)| Some(*k) != ar.skip && *k >= ar.earlier && near(t)).map(|(_, &t)| t).collect();
         let others: Vec<Seg> = self.xy_chords.iter().copied().filter(near).collect();
         let crosses = |c: Seg| cuts.iter().chain(others.iter()).any(|&t| hit(c, t) || overlaps(c, t));
         let chords = x.chords();
-        !chords.is_empty() && chords.iter().all(|&(p, q)| g.clear(p, q, self.side()) && chord_clears_on_lattice(self.open, p, q) && !crosses((p, q)))
+        if !(self.cell.is_finite() && self.cell > 0.0 && self.load.is_finite() && self.load >= 0.0 && self.tool_r > 0.0) {
+            return false;
+        }
+        let cutter = Cutter::new(self.tool_r, self.cell);
+        !chords.is_empty() && chords.iter().all(|&(p, q)| self.chord_load_ok(g, &cutter, p, q) && chord_clears_on_lattice(self.open, p, q) && !crosses((p, q)))
     }
 
     /// Try the XY arc on each side (left of the pass first), the vertical

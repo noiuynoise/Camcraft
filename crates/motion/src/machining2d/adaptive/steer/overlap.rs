@@ -23,7 +23,7 @@ const RIM_CELLS: f64 = 0.75;
 const RIM_GAP: f64 = 1.0;
 
 /// The leading half of the cutter, sampled evenly across the travel.
-pub(super) struct Cutter {
+pub(in crate::machining2d) struct Cutter {
     pub r: f64,
     /// (ahead, left) of each place, from the right side to the left.
     rim: Vec<(f64, f64)>,

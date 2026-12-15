@@ -13,7 +13,7 @@ mod front;
 pub(in crate::machining2d) mod grid;
 pub(in crate::machining2d) mod link;
 mod loops;
-mod overlap;
+pub(in crate::machining2d) mod overlap;
 pub(in crate::machining2d) mod path;
 pub(in crate::machining2d) mod plan;
 
