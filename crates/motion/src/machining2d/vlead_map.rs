@@ -29,7 +29,28 @@ pub(super) fn unit(a: Point2, b: Point2) -> Option<Point2> {
     (len.is_finite() && len > 1e-9).then(|| Point2::new(dx / len, dy / len))
 }
 
+/// Segments `s` and `t` run along one line and share more than a point: the
+/// post's crossing law reads that as a crossing when their z bands meet.
+pub(super) fn overlaps(s: (Point2, Point2), t: (Point2, Point2)) -> bool {
+    const ON_LINE: f64 = 1e-3;
+    let Some(d) = unit(s.0, s.1) else { return false };
+    let len = (s.1.x - s.0.x).hypot(s.1.y - s.0.y);
+    let at = |p: Point2| {
+        let (x, y) = (p.x - s.0.x, p.y - s.0.y);
+        (x * d.x + y * d.y, (x * d.y - y * d.x).abs())
+    };
+    let (u0, w0) = at(t.0);
+    let (u1, w1) = at(t.1);
+    w0 <= ON_LINE && w1 <= ON_LINE && u0.max(u1).min(len) - u0.min(u1).max(0.0) > ON_LINE
+}
+
 impl Decider<'_> {
+    /// An arc that would run over an earlier move is a straight descent too.
+    pub(super) fn demote(&mut self, at: Point2) -> VLead {
+        self.misfit.push(at);
+        VLead::Straight
+    }
+
     fn side(&self) -> f64 {
         self.tool_r - GOUGE_TOL - LINK_FIT
     }

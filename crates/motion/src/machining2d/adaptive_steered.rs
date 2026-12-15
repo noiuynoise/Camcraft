@@ -24,7 +24,7 @@ use super::pass_start::{PassStart, StartSide};
 use super::pocket::{PocketParams, PocketStrategy};
 use super::pocket_air_seat::zone_ask;
 use super::vlead::{VLead, VLeads};
-use super::vlead_map::{Decider, unit};
+use super::vlead_map::{Decider, overlaps, unit};
 use super::pocket_hsm::{EntryRoom, PLAN_TOL, Planned, in_air, over_budget, triangle_about};
 
 /// The share of the plan's walks the steer planner stopped short of, or lanes
@@ -576,7 +576,7 @@ pub(in crate::machining2d) fn mapped_leads(
         let tail_free = |k: usize| {
             rule == Rule::Chord || {
                 let t = tail_segs(&poly, rungs[k]);
-                !t.iter().any(|&s| ramps.iter().any(|&r| hit(s, r)) || clear_of.iter().any(|&f| near(s, f)))
+                !t.iter().any(|&s| ramps.iter().any(|&r| hit(s, r) || (dec.is_some() && overlaps(s, r))) || clear_of.iter().any(|&f| near(s, f)))
             }
         };
         let floor_rung = (kind == LinkKind::Floor).then(|| (0..rungs.len()).find(|&k| chord_free(k) && tail_free(k))).flatten();
@@ -605,6 +605,18 @@ pub(in crate::machining2d) fn mapped_leads(
                         let dout = items[i - 1].pts.len().checked_sub(2).and_then(|k| items[i - 1].pts.get(k)).and_then(|&q| unit(q, a));
                         let out = d.exit(g, a, dout);
                         let inn = d.entry(g, b, Some(din));
+                        // An arc's run over an earlier ramp or floor traverse
+                        // (collinear: the crossing law's read) is a straight
+                        // descent, counted.
+                        let ran = |s: Seg| ramps.iter().chain(low.iter().map(|(t, _)| t)).any(|&t| hit(s, t) || overlaps(s, t));
+                        let out = match out {
+                            VLead::Arc(x) if ran((a, x.run_end(1.0))) => d.demote(a),
+                            o => o,
+                        };
+                        let inn = match inn {
+                            VLead::Arc(x) if ran((x.run_end(-1.0), b)) => d.demote(b),
+                            o => o,
+                        };
                         let d0 = match inn {
                             VLead::Arc(x) => x.run_end(-1.0),
                             VLead::Straight if d.straight_ok(g, b) => Point2::new(b.x - STRAIGHT * din.x, b.y - STRAIGHT * din.y),
