@@ -29,6 +29,7 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         | Warning::SweepHit { at, .. }
         | Warning::RapidInStock { at }
         | Warning::FeedLinkInStock { at, .. }
+        | Warning::LeadOverLoad { at, .. }
         | Warning::AirDescentHitsStock { at, .. }
         | Warning::RapidNotJudged { at }
         | Warning::CenterCutPlunge { at }

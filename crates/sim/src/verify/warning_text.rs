@@ -164,6 +164,11 @@ impl core::fmt::Display for Warning {
                 "the feed link at move {at} runs through standing stock ({mm:.3} mm deep): the post is refused - \
                  lift the link clear of the stock, or cut that stock first"
             ),
+            Warning::LeadOverLoad { at, pct, limit_pct } => write!(
+                f,
+                "the lead at move {at} meets {pct:.1}% of the tool diameter in stock, over the {limit_pct:.1}% load of the operation: \
+                 the post is refused - a larger lead radius or a lower load keeps the lead within the load"
+            ),
             Warning::AirDescentHitsStock { at, mm } => write!(
                 f,
                 "the descent at move {at} was planned in free air but meets standing stock ({mm:.3} mm deep): the post \

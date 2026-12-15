@@ -89,6 +89,8 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             Warning::SteeredStopped { .. } => (241, false),
             Warning::SteeredLaneClosed { .. } => (242, false),
             Warning::SteeredLeadStraight { .. } => (243, false),
+            // The Steered plan's lead past the load law - blocking, one per move.
+            Warning::LeadOverLoad { .. } => (244, false),
             // A lathe holder's rub (#369) splits part from stock too.
             Warning::HolderHit { part, .. } => (212 + *part as u8, false),
         }
@@ -104,6 +106,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::SweepHit { at, .. }
             | Warning::RapidInStock { at }
             | Warning::FeedLinkInStock { at, .. }
+            | Warning::LeadOverLoad { at, .. }
             | Warning::AirDescentHitsStock { at, .. }
             | Warning::RapidNotJudged { at }
             | Warning::CenterCutPlunge { at }

@@ -84,6 +84,18 @@ pub(crate) struct SteeredAsks {
 
 const STEERED_AVOID_REFUSAL: &str = "the Steered method does not read \"Do not touch\" items: remove them or pick the Spiral method";
 
+/// The lead law of an op (user DD2): `Some` for the Steered 2D Adaptive only,
+/// at the load limit its planner asks (`optimal_load x (1 + PLAN_TOL)`, as
+/// `prepared` of the motion crate sets `ZoneAsk::limit`).
+pub(crate) fn steered_lead_law(params: &OpParams) -> Option<verify::LeadLaw> {
+    match params {
+        OpParams::Adaptive2D { method: machining2d::AdaptiveMethod::Steered, optimal_load, .. } => {
+            Some(verify::LeadLaw { load: optimal_load * (1.0 + crate::pathkernel::load::PLAN_TOL) })
+        }
+        _ => None,
+    }
+}
+
 /// The refusal text, by name, of the first option the Steered plan does not
 /// read; `None` when it reads all the op asks.
 pub(crate) fn steered_refusal(a: &SteeredAsks) -> Option<String> {
@@ -4940,6 +4952,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 // V2, law (d5): the tool's own centre-cut state arms the
                 // plunge check everywhere, not only in the thin zone.
                 center_cutting: Some(tool.center_cutting),
+                // User DD2: the Steered 2D Adaptive's leads may cut, judged
+                // by the load law; every other op keeps law V1.
+                lead_law: steered_lead_law(&params),
             };
             // The picks' touching bodies, read as their union
             // (M13.11); empty for one body.
@@ -5351,6 +5366,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 plunge_stepdown: None,
                 thin_stock: None,
                 center_cutting: Some(tool.center_cutting),
+                lead_law: None,
             };
             let mut warns = verify::verify_bodies(&path, &ctx_plane, &m_gen.bodies);
             // #1091: the dive re-read under the tool, in the plane's frame.

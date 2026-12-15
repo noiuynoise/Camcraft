@@ -60,3 +60,44 @@ leads; the measured extra post time is in the PR notes. Pinned by
 its leads although the shipped path alone reads over 1.5x).
 
 **Cost to change later.** Small: one extra mapping and one measure in `post()`.
+
+## #steered-entries - XY arc leads (v1): clear of stock, crossing nothing, one radius
+
+**Decided.** Every vertical lead arc of a Steered plan (the walk-0 air seat,
+each led high join in and out, each level's last exit) may carry an XY quarter
+arc at the cut Z (user DD, DD6): the vertical arc lands level at the XY arc's
+start A along its tangent, the XY arc runs onto the pass start tangent to the
+pass; the exit is the mirror. Role Lead, cut feed, posted as short Feed lines
+within `FAN_SAGITTA` (as the vertical arcs). Radius: one op field for in and
+out, `xy_lead_radius` (tune `xy_lead`), default 0.9 of the minimum cutting
+radius (DG), else 0.1 D; 0 = no XY arcs (a plain note). Written only when set;
+Spiral/Trochoidal refuse a set value by name. The side is tried left of the
+pass first, then right; the first that fits wins (deterministic).
+
+An XY arc fits only when, on the replayed grid, every chord is clear of
+standing stock (tool radius less `GOUGE_TOL + LINK_FIT`, the vertical run-in's
+figure), lies in the legal centres, and crosses no planar cut of the plan
+(earlier or later) and no XY arc accepted before; and the vertical arc proves
+at A as before. A misfit (DF) gets no XY arc: the vertical lead is decided at
+the pass point exactly as before (and may itself be straight). Both kinds of
+misfit are counted in the one advisory `SteeredLeadStraight` warning (its text
+is now lead-generic) and named in notes with their places. Never a smaller arc.
+
+**Why.** The verify laws are unchanged (brief): V1 (`feed_link.rs`) judges a
+Lead move as a link, so a Lead that cuts standing stock blocks the post; and
+law (a) (`crossing.rs`) has no exception for a Lead crossing an EARLIER pass
+(DE). The stricter reading is the one these laws prove safe today.
+
+**Considered and dropped.** An arc that cuts with load growing from zero (DD2)
+and DE's crossing of earlier passes: both need a verify law change (V1 reading
+a Lead's cut against the load limit; law (a) exempting Lead against an earlier
+move at the same Z). Separate in/out radii: one value is enough for a first
+hand test, the DTO can add an out field later without a version step.
+
+**Open.** (1) XY arcs that cut and DE crossings (law changes above). (2) A
+straight vertical descent (vertical radius 0 or misfit) gets no XY arc. (3)
+Stay-down (low) links (DB) get no XY arcs. (4) The fit rate on larger shapes
+is measured in the app tests, not tuned.
+
+**Cost to change later.** Small: the XY proof is one function
+(`Decider::xy_fits` in `vlead_map.rs`); loosening it follows a law change.
