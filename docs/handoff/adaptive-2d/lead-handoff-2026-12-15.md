@@ -70,11 +70,13 @@ camcraft-mcp SKILL.md text needs the process route.
 
 ## Agent topology (user rules)
 
-- The lead creates managers (Opus) only. **Every worker uses profile
-  minimax** (user, 2026-12-15: "instruct all workers to be minimax"); put it
-  in each manager brief. Suggested with the rebuild: set
-  `defaultProfiles.worker: minimax` in `.machines/project.yaml`. A smart-worker is for investigation only, at most 2
-  live.
+- The lead creates managers (Opus) only.
+- **Every new worker uses `profile: "minimax"`** (user, 2026-12-15). This
+  covers the lead's own workers and every manager's workers. Write it into
+  each manager brief. Suggested with the rebuild: set
+  `defaultProfiles.worker: minimax` in `.machines/project.yaml`.
+- Smart-workers are the exception: they keep their own profile, are for
+  investigation only (no edits), and at most 2 are live.
 - Use the minimum model and effort for each task.
 - Nothing goes to main, NeoTech or PR #4's branch. The lead never merges. The
   user's own part is never read. Synthetic shapes only.
