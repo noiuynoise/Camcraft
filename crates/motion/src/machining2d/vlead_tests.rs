@@ -9,7 +9,7 @@ use crate::machining2d::adaptive::steer::grid::Grid;
 use crate::machining2d::vlead_map::{Decider, overlaps};
 
 fn arc(r: f64) -> VArc {
-    VArc { at: Point2::new(4.0, -2.0), dir: Point2::new(0.6, 0.8), r }
+    VArc { at: Point2::new(4.0, -2.0), dir: Point2::new(0.6, 0.8), r, xy: None }
 }
 
 fn on_circle(a: &VArc, z: f64, p: Point3) -> f64 {
@@ -143,4 +143,34 @@ fn no_heading_is_straight() {
     let mut d = decider(&open, 1.0, 1.0);
     assert_eq!(d.entry(&g, Point2::new(0.0, 0.0), None), VLead::Straight);
     assert_eq!(d.misfit.len(), 1);
+}
+
+#[test]
+fn xy_arcs_are_quarter_circles_tangent_at_both_ends() {
+    let b = Point2::new(3.0, 1.0);
+    let d = Point2::new(0.6, -0.8);
+    for left in [true, false] {
+        for (x, inn) in [(XyArc::lead_in(b, d, 1.5, left), true), (XyArc::lead_out(b, d, 1.5, left), false)] {
+            let pass_end = if inn { x.to } else { x.from };
+            assert!((pass_end.x - b.x).abs() < 1e-12 && (pass_end.y - b.y).abs() < 1e-12, "meets the pass at b");
+            let t = x.tangent(b);
+            assert!((t.x - d.x).abs() < 1e-9 && (t.y - d.y).abs() < 1e-9, "tangent on the pass at b: {t:?}");
+            // The far end's tangent is the normal: a quarter circle.
+            let far = if inn { x.from } else { x.to };
+            let tf = x.tangent(far);
+            assert!((tf.x * d.x + tf.y * d.y).abs() < 1e-9, "quarter turn");
+            let fan = x.fan();
+            assert!(fan.len() > 2);
+            let last = fan[fan.len() - 1];
+            assert!((last.x - x.to.x).abs() < 1e-12 && (last.y - x.to.y).abs() < 1e-12);
+            let mut prev = x.from;
+            for p in &fan {
+                assert!(((p.x - x.c.x).hypot(p.y - x.c.y) - 1.5).abs() < 1e-9, "on the circle");
+                let mid = Point2::new((prev.x + p.x) / 2.0, (prev.y + p.y) / 2.0);
+                assert!(1.5 - (mid.x - x.c.x).hypot(mid.y - x.c.y) <= FAN_SAGITTA + 1e-9, "sagitta");
+                prev = *p;
+            }
+            assert_eq!(x.chords().len(), fan.len());
+        }
+    }
 }

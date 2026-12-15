@@ -42,11 +42,14 @@ pub struct AdaptiveTune {
     pub vlead_in: Option<f64>,
     /// The radius of the vertical lead-out arc (mm); `None` as for the lead-in.
     pub vlead_out: Option<f64>,
+    /// The radius of the XY lead arcs at the cut plane, in and out (mm);
+    /// `None` is the default of [`AdaptiveTune::xy_lead`].
+    pub xy_lead: Option<f64>,
 }
 
 impl AdaptiveTune {
     /// Nothing set: every earlier file.
-    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None, vlead_in: None, vlead_out: None };
+    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None, vlead_in: None, vlead_out: None, xy_lead: None };
 
     /// The lift of a floor link (mm).
     #[must_use]
@@ -60,6 +63,14 @@ impl AdaptiveTune {
     pub fn vlead(&self, tool_d: f64) -> (f64, f64) {
         let d = self.min_radius.map_or(0.1 * tool_d, |r| 0.5 * r);
         (self.vlead_in.unwrap_or(d), self.vlead_out.unwrap_or(d))
+    }
+
+    /// The XY lead radius (in and out) for a tool of diameter `tool_d` (mm):
+    /// the set value, else 0.1 D, or 0.9 of the minimum cutting radius when
+    /// one is set (a lead a little under it always fits the legal centres).
+    #[must_use]
+    pub fn xy_lead(&self, tool_d: f64) -> f64 {
+        self.xy_lead.unwrap_or_else(|| self.min_radius.map_or(0.1 * tool_d, |r| 0.9 * r))
     }
 
     /// Why a setting cannot be cut, whatever the tool; `None` where each
@@ -80,6 +91,9 @@ impl AdaptiveTune {
         }
         if let Some(v) = self.vlead_out.filter(|v| !(v.is_finite() && *v >= 0.0)) {
             return Some(format!("vertical lead-out radius must be a number of at least 0 mm, not {v}"));
+        }
+        if let Some(v) = self.xy_lead.filter(|v| !(v.is_finite() && *v >= 0.0)) {
+            return Some(format!("XY lead radius must be a number of at least 0 mm, not {v}"));
         }
         None
     }
@@ -184,6 +198,19 @@ mod tests {
             assert!(i.refusal().is_some_and(|w| w.starts_with("vertical lead-in radius")));
             let o = AdaptiveTune { vlead_out: Some(v), ..AdaptiveTune::NONE };
             assert!(o.refusal().is_some_and(|w| w.starts_with("vertical lead-out radius")));
+        }
+    }
+
+    #[test]
+    fn xy_lead_defaults_and_refusal() {
+        assert!((AdaptiveTune::NONE.xy_lead(10.0) - 1.0).abs() < 1e-12, "0.1 D");
+        let t = AdaptiveTune { min_radius: Some(2.0), ..AdaptiveTune::NONE };
+        assert!((t.xy_lead(10.0) - 1.8).abs() < 1e-12, "0.9 of the minimum radius");
+        let t = AdaptiveTune { min_radius: Some(2.0), xy_lead: Some(0.0), ..AdaptiveTune::NONE };
+        assert_eq!((t.xy_lead(10.0), t.refusal()), (0.0, None));
+        for v in [f64::NAN, f64::INFINITY, -0.5] {
+            let t = AdaptiveTune { xy_lead: Some(v), ..AdaptiveTune::NONE };
+            assert!(t.refusal().is_some_and(|w| w.starts_with("XY lead radius")));
         }
     }
 

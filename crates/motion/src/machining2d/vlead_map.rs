@@ -61,7 +61,7 @@ impl Decider<'_> {
         if !(r.is_finite() && r > 0.0) {
             return VLead::Straight;
         }
-        let arc = dir.map(|dir| VArc { at, dir, r });
+        let arc = dir.map(|dir| VArc { at, dir, r, xy: None });
         let fits = arc.is_some_and(|a| {
             let s = a.run_end(-1.0);
             g.clear(s, s, self.tool_r) && g.clear(s, at, self.side()) && super::chord_clear::chord_clears_on_lattice(self.open, s, at)
@@ -81,7 +81,7 @@ impl Decider<'_> {
         if !(r.is_finite() && r > 0.0) {
             return VLead::Straight;
         }
-        let arc = dir.map(|dir| VArc { at, dir, r });
+        let arc = dir.map(|dir| VArc { at, dir, r, xy: None });
         let fits = arc.is_some_and(|a| {
             let e = a.run_end(1.0);
             g.clear(at, e, self.side()) && g.clear(e, e, self.tool_r) && super::chord_clear::chord_clears_on_lattice(self.open, at, e)

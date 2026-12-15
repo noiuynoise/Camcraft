@@ -1895,7 +1895,7 @@ impl ParamsDto {
                     return_feed: *return_feed,
                     loop_width: *loop_width,
                 },
-                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed, vlead_in: *vertical_lead_in, vlead_out: *vertical_lead_out },
+                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed, vlead_in: *vertical_lead_in, vlead_out: *vertical_lead_out, xy_lead: None },
                 blend_turns: *blend_turns,
                 blend_radius: *blend_radius,
                 rest: (*rest).map(Into::into),

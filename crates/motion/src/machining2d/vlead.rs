@@ -24,11 +24,99 @@ const MAX_CHORDS: usize = 4096;
 
 /// One vertical arc: the floor point it lands on (entry) or leaves (exit),
 /// the unit XY direction of motion there, and its radius (= its drop).
+/// With `xy`, the XY lead arc at the cut plane between `at` and the pass:
+/// an entry lands on `at` = `xy.from` and runs the XY arc onto the pass
+/// start; an exit runs the XY arc off the cut end onto `at` = `xy.to`,
+/// then rises. `dir` is then the XY arc's tangent at `at`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct VArc {
     pub at: Point2,
     pub dir: Point2,
     pub r: f64,
+    pub xy: Option<XyArc>,
+}
+
+/// One XY lead arc at the cut plane: a quarter circle about `c` of radius
+/// `r`, run from `from` to `to`, counter-clockwise when `ccw`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct XyArc {
+    pub c: Point2,
+    pub r: f64,
+    pub from: Point2,
+    pub to: Point2,
+    pub ccw: bool,
+}
+
+impl XyArc {
+    /// The unit normal of the unit `d` on its `left` side (else its right).
+    fn normal(d: Point2, left: bool) -> Point2 {
+        let s = if left { 1.0 } else { -1.0 };
+        Point2::new(-s * d.y, s * d.x)
+    }
+
+    /// The lead-in onto the pass start `b`, which the pass leaves along the
+    /// unit `d`: a quarter circle from the `left` (of `d`) side, starting at
+    /// `b - r d + r n` heading `-n` and ending at `b` heading `d`.
+    pub(crate) fn lead_in(b: Point2, d: Point2, r: f64, left: bool) -> XyArc {
+        let n = Self::normal(d, left);
+        let c = Point2::new(b.x + r * n.x, b.y + r * n.y);
+        XyArc { c, r, from: Point2::new(c.x - r * d.x, c.y - r * d.y), to: b, ccw: left }
+    }
+
+    /// The lead-out off the cut end `a`, reached along the unit `d`: a
+    /// quarter circle to the `left` (of `d`) side, from `a` heading `d` to
+    /// `a + r d + r n` heading `n`.
+    pub(crate) fn lead_out(a: Point2, d: Point2, r: f64, left: bool) -> XyArc {
+        let n = Self::normal(d, left);
+        let c = Point2::new(a.x + r * n.x, a.y + r * n.y);
+        XyArc { c, r, from: a, to: Point2::new(c.x + r * d.x, c.y + r * d.y), ccw: left }
+    }
+
+    /// The unit tangent of motion at `p` on the circle.
+    pub(crate) fn tangent(&self, p: Point2) -> Point2 {
+        let len = (p.x - self.c.x).hypot(p.y - self.c.y);
+        let (x, y) = if len > 0.0 { ((p.x - self.c.x) / len, (p.y - self.c.y) / len) } else { (0.0, 0.0) };
+        if self.ccw { Point2::new(-y, x) } else { Point2::new(y, -x) }
+    }
+
+    /// The chord points from `from` (left out) to `to` (exact, last), each
+    /// chord's sagitta within [`FAN_SAGITTA`]; empty for a bad radius.
+    pub(crate) fn fan(&self) -> Vec<Point2> {
+        if !(self.r.is_finite() && self.r > 0.0) {
+            return Vec::new();
+        }
+        let tau = std::f64::consts::TAU;
+        let a0 = (self.from.y - self.c.y).atan2(self.from.x - self.c.x);
+        let a1 = (self.to.y - self.c.y).atan2(self.to.x - self.c.x);
+        let sweep = if self.ccw { (a1 - a0).rem_euclid(tau) } else { -(a0 - a1).rem_euclid(tau) };
+        let step = 2.0 * (1.0 - (FAN_SAGITTA / self.r).min(1.0)).acos();
+        let n = if step.is_finite() && step > 0.0 && sweep.is_finite() {
+            ((sweep.abs() / step).ceil() as usize).clamp(1, MAX_CHORDS)
+        } else {
+            MAX_CHORDS
+        };
+        let mut pts: Vec<Point2> = (1..n)
+            .map(|k| {
+                let t = a0 + sweep * k as f64 / n as f64;
+                Point2::new(self.c.x + self.r * t.cos(), self.c.y + self.r * t.sin())
+            })
+            .collect();
+        pts.push(self.to);
+        pts
+    }
+
+    /// The posted chords as segments, from `from` to `to`.
+    pub(crate) fn chords(&self) -> Vec<(Point2, Point2)> {
+        let mut prev = self.from;
+        self.fan()
+            .into_iter()
+            .map(|p| {
+                let s = (prev, p);
+                prev = p;
+                s
+            })
+            .collect()
+    }
 }
 
 /// A decided lead: an arc, or none (radius 0, or it did not fit).
@@ -97,18 +185,35 @@ fn post_fan(b: &mut PathBuilder, pts: &[Point3], feed: f64) {
     });
 }
 
+/// The XY lead arc at plane `z`, role Lead at the cut feed.
+fn post_xy(b: &mut PathBuilder, x: &XyArc, z: f64, feed: f64) {
+    super::move_role::tagged(b, MoveRole::Lead, |b| {
+        for p in x.fan() {
+            b.push(MoveKind::Feed, Point3::new(p.x, p.y, z), Some(feed));
+        }
+    });
+}
+
 /// Rapid to the entry arc's top over `travel` (a plane the tool may cross
-/// at), then the arc onto `a.at` at plane `z`.
+/// at), then the arc onto `a.at` at plane `z`, then its XY arc (if any)
+/// onto the pass start.
 pub(crate) fn enter(b: &mut PathBuilder, a: &VArc, z: f64, travel: f64, feed: f64) {
     let s = a.run_end(-1.0);
     let top = z + a.r;
     super::move_role::rapid(b, Point3::new(s.x, s.y, travel.max(top)));
     super::move_role::rapid(b, Point3::new(s.x, s.y, top));
     post_fan(b, &a.fan(z, true), feed);
+    if let Some(x) = &a.xy {
+        post_xy(b, x, z, feed);
+    }
 }
 
-/// The exit arc from where the tool stands (the cut's end, at `a.at`).
+/// The exit from where the tool stands (the cut's end): its XY arc (if
+/// any) onto `a.at`, then the vertical arc up.
 pub(crate) fn leave(b: &mut PathBuilder, a: &VArc, z: f64, feed: f64) {
+    if let Some(x) = &a.xy {
+        post_xy(b, x, z, feed);
+    }
     post_fan(b, &a.fan(z, false), feed);
 }
 
