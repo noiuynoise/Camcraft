@@ -94,10 +94,48 @@ a Lead's cut against the load limit; law (a) exempting Lead against an earlier
 move at the same Z). Separate in/out radii: one value is enough for a first
 hand test, the DTO can add an out field later without a version step.
 
-**Open.** (1) XY arcs that cut and DE crossings (law changes above). (2) A
-straight vertical descent (vertical radius 0 or misfit) gets no XY arc. (3)
-Stay-down (low) links (DB) get no XY arcs. (4) The fit rate on larger shapes
-is measured in the app tests, not tuned.
+**Open.** (1) Superseded by the next entry (XY arcs that cut, DE crossings).
+(2) A straight vertical descent (vertical radius 0 or misfit) gets no XY arc.
+(3) Stay-down (low) links (DB) get no XY arcs. (4) The fit rate is measured in
+the app tests, not tuned.
 
 **Cost to change later.** Small: the XY proof is one function
 (`Decider::xy_fits` in `vlead_map.rs`); loosening it follows a law change.
+
+## #steered-entries - The lead law: an XY lead may cut under the load (DD2) and cross an earlier pass (DE)
+
+**Decided** (lead's order citing user decisions DD2 and DE, which win over the
+earlier "verify laws unchanged"). Two narrow verify changes, armed only by the
+new `VerifyContext::lead_law = Some(LeadLaw { load })`, which the app sets for
+the Steered 2D Adaptive op alone (`generate::steered_lead_law`, load =
+`optimal_load * (1 + PLAN_TOL)`, the planner's own `ZoneAsk::limit`). Every
+other op passes `None` and keeps both laws byte-identical.
+- DD2: a role-Lead move is not judged by V1 (feed link in stock); the new law
+  `verify/lead_load.rs` reads its engagement (the user's overlap: width of
+  standing stock the leading half meets, across travel, over D) and blocks
+  past `load + 0.01` with `Warning::LeadOverLoad`. Floor and away links keep
+  V1. Gouge and the other stock laws are unchanged; the vertical part of a lead
+  is role Descent and stays clear of stock (DD1, V3).
+- DE: law (a) does not count a role-Lead feed crossing an EARLIER role-Cut feed
+  at the same planar Z. Lead against a later move, Lead/Lead, Lead against a
+  link, Cut/Cut and Cut/link still block.
+- Planner: the XY arc's chords read the steer overlap on the replayed grid at
+  most the load at every station (engagement starts at zero: A is proven clear
+  by the vertical arc); they may cross cuts that run before the lead, never
+  later ones nor another lead, with a 0.01 mm margin (posted cuts are fitted
+  arcs, off the planned polylines by up to the fit tolerance); an accepted
+  lead is cut on the replay grid before the next item.
+
+Pinned: `crates/sim/tests/gouge_laws/crossing_lead.rs` (every pair outside
+the exemption still crosses; `None` keeps the law), `crates/sim/tests/
+reach_laws/feed_link.rs` (Lead over the load blocks; the same Lead with `None`
+is V1's `FeedLinkInStock`; a floor link under the law is still V1), the
+decider tests in `vlead_tests.rs`.
+
+**Considered and dropped.** Exempting a Lead against every earlier move (links
+too): DE names earlier passes only. Leaving V1 on and tagging the XY arc as
+Cut: the user asked for role Lead.
+
+**Risk.** The planner's limit and the app's are the same expression in two
+crates (`PLAN_TOL` of motion and of pathkernel, both 0.05); if one changes the
+law may read a lead over a limit the planner held.
