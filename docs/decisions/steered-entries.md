@@ -1,8 +1,8 @@
 ## #steered-entries - The out-of-cut limit allows the vertical leads' own geometry
 
 **Decided.** The steered adapter's out-of-cut limit is
-`NONCUT_PER_CUT * cut + allowance`, where the allowance is the sum of two
-terms, both read off what was posted:
+`NONCUT_PER_CUT * cut + allowance`, where the allowance is the sum of three
+terms, all read off what was posted:
 
 1. **2 r for each posted lead arc** (in or out; a Straight lead adds
    nothing): the arc's XY run plus its rise. Read off the path
@@ -13,8 +13,15 @@ terms, both read off what was posted:
    seat rapids to before it feeds (`FeedStart::rapid_stop(plunge_height,
    mat_top, hop_z)`, the ladder's descent height, never a fixed number), or
    the travel plane when it has none. Told by `vlead::seat` into
-   `VLeads::seat_drop` as it posts. Joins (high returns) get no such term:
-   their rapid down is shorter than before.
+   `VLeads::entry_drop` as it posts.
+3. **The join's drop**: at each high-return join, led by an arc or Straight,
+   where the ladder's own link would end in a feed `Plunge` from the hop plane
+   (its gap and crossing fallbacks), `max(0, hop - landing)`: `landing` is the
+   arc's top `z + r`, or `z + lift` for a Straight lead. `vlead::high_link`
+   finds the case by probing the ladder's own link on a copy of the builder,
+   and tells `VLeads::entry_drop` as it posts. Where the ladder's link rides a
+   profile (a counted rapid, then counted floor feeds) nothing moved from feed
+   to rapid, and the term is 0.
 
 It applies only where the plan carries vertical leads (`EntryRoom.vleads`);
 with leads off, or every radius 0 (a Straight lead posts the ladder's own
@@ -34,9 +41,15 @@ The flat part is the arcs' own run (about 2 r in all). The larger part is a
 change of what is counted, not extra motion: the ladder's seat used to rapid
 down to the feed-start stop (12 mm over the cut here) and feed the rest, an
 uncounted `Descent`; the ordered arc rapids straight down to its top, and a
-rapid counts as air. The same vertical motion changed role. A join's rapid
-down ends at `z + r` rather than at `z + lift`, so it is shorter, not longer.
-No move is added or doubled.
+rapid counts as air. The same vertical motion changed role. Likewise a high
+return whose ladder link ended in a feed plunge from the hop plane now ends in
+a counted rapid down to the landing. No move is added or doubled.
+
+Open: the closed pocket (`closed_pocket_enters_with_a_helix`, rho None) is
+green at the helix base (`968e43587`, no leads) and over the limit with the
+leads on (2686 mm out of cut against 2398). Its 72 high returns (24 for each of
+three levels) all ride the ladder's profile (a counted rapid and floor feeds,
+no plunge), so the third term is 0 there and the cause is elsewhere.
 
 **Considered and dropped.**
 - (a) Leave vertical rapid-downs out of `travel()`: a blanket change of what
@@ -48,9 +61,4 @@ No move is added or doubled.
 - (d) Keep the old rapid stop and feed the rest down in air before the arc:
   breaks the ordered rapid straight down to the arc's start height.
 
-**Cost to change later.** Small: two helpers and one call in `post()`.
-
-**Not mine, noted.** On this base the closed pocket (`closed_pocket_enters_with_a_helix`,
-rho None: 2560 mm against 2398 mm) and plan P5 (503 mm against 475 mm) are
-over the budget with the arcs off; the allowance neither causes nor cures
-them. They belong to the helix-entry branch.
+**Cost to change later.** Small: two helpers, one probe in `high_link` and one call in `post()`.

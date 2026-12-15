@@ -49,9 +49,10 @@ pub(crate) struct VLeads {
     pub joins_out: Vec<Option<VLead>>,
     pub last_out: Option<VLead>,
     pub misfit: usize,
-    /// What the posted seat arcs drop by rapid that the ladder's own seat
-    /// fed (mm, summed over the levels); read by the adapter's budget.
-    pub seat_drop: Tally,
+    /// What the posted leads drop by rapid where the ladder's own entry fed
+    /// or plunged (seat arcs, and the high-return joins that the old link
+    /// plunged; mm, summed over the levels); read by the adapter's budget.
+    pub entry_drop: Tally,
 }
 
 /// A running sum of lengths (mm) that a shared, immutable lead set collects
@@ -182,7 +183,7 @@ pub(super) fn seat(b: &mut PathBuilder, e: Point2, z: f64, tz: f64, mat_top: f64
         Ok(Some(hz)) if hz.is_finite() && hz < from && hz > z => hz,
         _ => from,
     };
-    leads.seat_drop.add(stop - (z + a.r));
+    leads.entry_drop.add(stop - (z + a.r));
     enter(b, &a, z, tz, m.feed);
     Some(())
 }
@@ -209,6 +210,19 @@ pub(super) fn high_link(b: &mut PathBuilder, ret: &Return, pi: usize, z: f64, ma
     let hop = m.hop_z.max(z + ret.lift).max(z + r_of(inn)).max(z + r_of(out));
     if let VLead::Arc(x) = out {
         leave(b, x, z, m.feed);
+    }
+    let landing = z + match inn {
+        VLead::Arc(x) => x.r,
+        VLead::Straight => ret.lift,
+    };
+    // Where the ladder's own link would end in a plunge (the gap and the
+    // crossing fallbacks), the descent to the landing is an uncounted feed
+    // there and a counted rapid here: that stretch is told to the budget.
+    let n0 = b.moves().len();
+    let mut old = b.clone();
+    super::microlift::link(&mut old, ret, z, mat_top, m);
+    if old.moves().get(n0..).is_some_and(|ms| ms.iter().any(|mv| mv.kind == MoveKind::Plunge)) {
+        leads.entry_drop.add((hop - landing).max(0.0));
     }
     let hz = fed_retract::switch_z(a, mat_top, m.hop_z);
     super::move_role::tagged(b, MoveRole::AwayLink, |b| fed_retract::lift_up(b, hop, hz, a.retract_feed));

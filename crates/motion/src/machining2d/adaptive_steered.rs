@@ -236,7 +236,7 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     // that the ladder's own seat fed from its feed-start stop. The limit
     // allows both (steered only; none without leads).
     if let Some(l) = &led {
-        t.air = (t.air - lead_allowance(&path) - l.seat_drop.get()).max(0.0);
+        t.air = (t.air - lead_allowance(&path) - l.entry_drop.get()).max(0.0);
     }
     if let Some(why) = over_budget(&t, 1) {
         return Err(refuse(why));
@@ -773,7 +773,7 @@ pub(in crate::machining2d) fn mapped_leads(
             joins_out: lout,
             last_out,
             misfit: d.misfit.len(),
-            seat_drop: Default::default(),
+            entry_drop: Default::default(),
         }));
     }
     let pieces = helix.iter().skip(1).flatten().filter(|e| e.1 > 0.0).count();

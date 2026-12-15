@@ -168,10 +168,49 @@ fn a_second_emit_of_the_same_lead_set_does_not_grow_the_seat_tally() {
     let emit = || {
         let _m = Motion::new(30.0, None, 800.0, 400.0).with_vleads(Some(set.clone()));
         // One seat of this emit drops 3.5 mm by rapid.
-        set.seat_drop.add(3.5);
-        set.seat_drop.get()
+        set.entry_drop.add(3.5);
+        set.entry_drop.get()
     };
     let first = emit();
     let second = emit();
     assert!((first - 3.5).abs() < 1e-12 && (second - 3.5).abs() < 1e-12, "first {first}, second {second}");
+}
+
+/// A high return at plane 0 after a prior plane 0.01 above it (the ladder's
+/// gap case: its own link plunges from the hop plane).
+fn high_join(gap: bool, inn: VLead) -> (f64, usize) {
+    use super::super::levels::Motion;
+    let leads = std::sync::Arc::new(VLeads { joins_in: vec![Some(inn)], joins_out: vec![Some(VLead::Straight)], ..VLeads::default() });
+    let m = Motion::new(30.0, None, 800.0, 400.0).with_vleads(Some(leads.clone()));
+    let mut b = PathBuilder::new(Point3::new(-10.0, 0.0, 5.0));
+    if gap {
+        b.push(MoveKind::Rapid, Point3::new(-10.0, 0.0, 0.01), None);
+        b.push(MoveKind::Feed, Point3::new(10.0, 0.0, 0.01), Some(500.0));
+        b.push(MoveKind::Rapid, Point3::new(0.0, -10.0, 5.0), None);
+        b.push(MoveKind::Plunge, Point3::new(0.0, -10.0, 0.0), Some(150.0));
+        b.push(MoveKind::Rapid, Point3::new(0.0, -10.0, 5.0), None);
+        b.push(MoveKind::Plunge, Point3::new(0.0, -10.0, 0.0), Some(150.0));
+        b.push(MoveKind::Feed, Point3::new(0.0, -5.0, 0.0), Some(500.0));
+    } else {
+        b = PathBuilder::new(Point3::new(0.0, -5.0, 0.0));
+    }
+    let ret = Return { lift: 1.0, high: true, up: vec![Point2::new(0.0, -3.0)], via: vec![Point2::new(0.0, 3.0)], down: vec![Point2::new(0.0, 5.0)] };
+    assert!(high_link(&mut b, &ret, 0, 0.0, 0.0, &m), "led");
+    (leads.entry_drop.get(), b.moves().len())
+}
+
+#[test]
+fn a_high_join_where_the_ladder_plunges_tells_the_budget_its_rapid_drop() {
+    let arc = VLead::Arc(VArc { at: Point2::new(0.0, 5.0), dir: Point2::new(0.0, 1.0), r: 1.0 });
+    // Hop plane 30; the arc's top is 1: the ladder's feed-plunge from the
+    // hop is now a rapid down to the top.
+    let (d, _) = high_join(true, arc);
+    assert!((d - 29.0).abs() < 1e-9, "arc join: {d}");
+    // A straight join lands at the lift (1.0): the same drop.
+    let (d, _) = high_join(true, VLead::Straight);
+    assert!((d - 29.0).abs() < 1e-9, "straight join: {d}");
+    // Where the ladder's link rides a profile (a counted rapid and feeds)
+    // nothing moved from feed to rapid: no allowance.
+    let (d, _) = high_join(false, arc);
+    assert_eq!(d, 0.0, "profile join");
 }
