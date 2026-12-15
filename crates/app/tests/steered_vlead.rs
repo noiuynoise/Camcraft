@@ -129,6 +129,57 @@ fn off_plane(a: (f64, f64), b: (f64, f64), p: (f64, f64)) -> f64 {
     if len < 1e-9 { (p.0 - a.0).hypot(p.1 - a.1) } else { ((p.0 - a.0) * dy - (p.1 - a.1) * dx).abs() / len }
 }
 
+/// XY heading of a move, `None` when it has no XY length.
+fn heading(m: &camcraft_app::cl::Move) -> Option<(f64, f64)> {
+    let (dx, dy) = (m.to.x - m.from.x, m.to.y - m.from.y);
+    let l = dx.hypot(dy);
+    (l > 1e-9).then(|| (dx / l, dy / l))
+}
+
+/// The Lead runs of a path: `(first move, last move + 1)`.
+fn lead_runs(p: &Toolpath) -> Vec<(usize, usize)> {
+    let mut runs: Vec<(usize, usize)> = Vec::new();
+    for i in 0..p.moves.len() {
+        if p.role_of(i) != Some(MoveRole::Lead) {
+            continue;
+        }
+        match runs.last_mut() {
+            Some(r) if r.1 == i => r.1 = i + 1,
+            _ => runs.push((i, i + 1)),
+        }
+    }
+    runs
+}
+
+/// Where an XY lead run joins its neighbours there is no kink: the move before
+/// and the move after (the vertical arc's chord, or the pass's cut move) head
+/// the way the XY chord next to them does (the fan's chords differ from the
+/// tangent by half their own turn, so a small tolerance).
+fn tangent_joins(id: &str, p: &Toolpath) {
+    const TOL: f64 = 0.12; // radians; chord of the XY fan vs the tangent
+    for (s, e) in lead_runs(p) {
+        // (neighbour index, the XY move next to it, which side)
+        let mut joins = Vec::new();
+        if s > 0 {
+            joins.push((s - 1, s, "before"));
+        }
+        if e < p.moves.len() {
+            joins.push((e, e - 1, "after"));
+        }
+        for (i, j, name) in joins {
+            let (outer, inner) = (&p.moves[i], &p.moves[j]);
+            let (Some(a), Some(b)) = (heading(outer), heading(inner)) else { continue };
+            let dot = a.0 * b.0 + a.1 * b.1;
+            let kind = p.role_of(i);
+            assert!(dot > TOL.cos(), "{id}: a kink {name} the XY lead run at {s}: move {i} ({kind:?}) turns {:.3} rad onto the lead", dot.clamp(-1.0, 1.0).acos());
+            if matches!(kind, Some(MoveRole::Descent { in_air: true })) {
+                let xy = (outer.to.x - outer.from.x).hypot(outer.to.y - outer.from.y);
+                assert!((outer.to.z - outer.from.z).abs() <= 0.15 * xy, "{id}: the vertical arc at {i} meets the XY lead {name} steeply");
+            }
+        }
+    }
+}
+
 fn check(s: &Shape) {
     let id = s.id;
     let (path, warnings, post) = made(s);
@@ -174,6 +225,7 @@ fn check(s: &Shape) {
         // Every chord stays within the arc's own height.
         assert!(run.iter().all(|mv| mv.to.z >= a.z.min(b.z) - 1e-9 && mv.to.z <= a.z.max(b.z) + 1e-9), "{id}: the air run at {s} leaves its height");
     }
+    tangent_joins(id, p);
     let arcs = runs.iter().filter(|&&(s, e)| (p.moves[e - 1].to.x - p.moves[s].from.x).hypot(p.moves[e - 1].to.y - p.moves[s].from.y) > 1e-6).count();
     println!("{id}: moves {}, air runs {} (entries {entries}, exits {exits}, arcs {arcs}), notes {:?}", p.moves.len(), runs.len(), p.notes);
     // Three levels, each entered by an arc in air.

@@ -127,6 +127,32 @@ fn dump_app_steered_plans() {
     }
 }
 
+/// The count in a "N <what> leads do not fit" note, 0 when there is none.
+fn misfit_count(p: &camcraft_app::cl::Toolpath, what: &str) -> usize {
+    let key = format!(" {what} leads do not fit");
+    p.notes.iter().filter(|n| n.contains(&key)).filter_map(|n| n.split("adaptive (steered): ").nth(1)?.split_whitespace().next()?.parse::<usize>().ok()).sum()
+}
+
+/// Prints, per shape and minimum radius, the XY arcs posted (runs of `Lead`
+/// moves) against the XY and vertical misfits of the notes.
+#[test]
+#[ignore = "slow: generates the four shapes twice; prints the XY fit table"]
+fn xy_lead_fit_table() {
+    use camcraft_app::cl::MoveRole;
+    for (label, r) in [("r=None", None), ("r=2", Some(2.0))] {
+        for s in shapes(r) {
+            match generate(&s) {
+                Ok((p, _)) => {
+                    let idx: Vec<usize> = (0..p.moves.len()).filter(|&i| p.role_of(i) == Some(MoveRole::Lead)).collect();
+                    let runs = idx.iter().enumerate().filter(|&(k, &i)| k == 0 || idx[k - 1] + 1 != i).count();
+                    eprintln!("XYFIT {label} {}: xy arcs {runs}, xy misfits {}, vertical misfits {}", s.id, misfit_count(&p, "XY"), misfit_count(&p, "vertical"));
+                }
+                Err(e) => eprintln!("XYFIT {label} {}: REFUSED {e}", s.id),
+            }
+        }
+    }
+}
+
 // `Outcome` is part of the acceptance module's surface; keep the import used.
 #[allow(dead_code)]
 fn _outcome(_: Outcome) {}
