@@ -102,7 +102,7 @@ pub(super) fn emit_pocket_passes(
             segs
         }
     };
-    let helix_r = room.as_ref().map_or(p.helix_radius, |e| e.helix_r);
+    let helix_r = room.as_ref().map_or(p.helix_radius, |e| e.restart_r.unwrap_or(e.helix_r));
     let motion = Motion::new(p.clearance_z, p.retract_z, p.feed, p.plunge_feed)
         .with_entry(p.entry, helix_r)
         .with_arc_radius(p.tool_diameter)

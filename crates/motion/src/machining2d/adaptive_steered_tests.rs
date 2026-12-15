@@ -6,7 +6,7 @@ use crate::machining2d::adaptive::air_zones_tests::{poly, rect};
 use crate::machining2d::adaptive::steer::link::{Leg, Link, LinkKind};
 use crate::machining2d::adaptive::steer::path::End;
 use crate::machining2d::adaptive::steer::plan::{Plan, Stop, Walk};
-use super::{Rule, SteerStop, SteeredOut, adaptive_op_steered, mapped, mapped_on, post, prepared, ramp_in};
+use super::{Rule, SteerStop, SteeredOut, Via, adaptive_op_steered, mapped, mapped_on, post, prepared, ramp_in};
 use crate::machining2d::adaptive::steer::grid::Grid;
 use crate::machining2d::pass_start::{PassStart, StartSide};
 use crate::machining2d::pocket::{PocketParams, PocketStrategy};
@@ -122,7 +122,7 @@ fn hand() -> (Region, Region, Plan) {
 fn post_hand(entry: Entry3D, cc: bool, plan: &Plan) -> (Region, Region, Result<SteeredOut, String>) {
     let (area, stock, _) = hand();
     let p = params(entry, None, cc);
-    let (pz, ask) = prepared(&p);
+    let (pz, ask) = prepared(&p).expect("the hand params prepare");
     let out = post(&area, &pz, &side(&stock), &stock, &ask, plan).map_err(|e| e.to_string());
     (area, stock, out)
 }
@@ -260,6 +260,7 @@ fn closed_pocket_enters_with_a_helix() {
     let stock = rect(-30.0, -30.0, 30.0, 30.0);
     for rho in [None, Some(2.0)] {
         let mut p = params(Entry3D::Helix, rho, false);
+        p.helix_radius = 3.0;
         p.stepdown = TOP / 3.0;
         let (out, n) = helix_case(&format!("POCKET {rho:?}"), &area, &stock, &p, false);
         let path = &out.path.0;
@@ -291,20 +292,83 @@ fn pieces_cut_off_enter_with_a_helix() {
 }
 
 /// A piece helix the op does not fly at its radius is refused by name, not
-/// shrunk: E5's 2 mm plan (a 3 mm piece helix) posted with the op's helix
-/// radius set to 2.5 mm.
+/// shrunk: E5's 2 mm plan (a 3 mm piece helix, the op's radius as set)
+/// posted with the op's helix radius changed to 2.5 mm.
 #[test]
 fn piece_helix_radius_mismatch_is_refused_by_name() {
     let all = crate::machining2d::adaptive::air_zones_fixtures::sheet_fixtures();
     let Some(f) = all.iter().find(|f| f.id == "E5") else { panic!("no fixture E5") };
     let mut p = params(Entry3D::Helix, Some(2.0), false);
     p.optimal_load = f.load;
-    let (mut pz, ask) = prepared(&p);
+    p.helix_radius = 3.0;
+    let (mut pz, ask) = prepared(&p).expect("E5 params prepare");
     let pl = crate::machining2d::adaptive::steer::plan::plan(&f.area, &f.stock, &ask, pz.optimal_load, false, Default::default()).expect("E5 plans");
     assert!(pl.links.iter().any(|(i, l)| *i > 0 && l.kind == LinkKind::Helix), "E5 at 2 mm plans a piece helix");
     pz.helix_radius = 2.5;
     let e = post(&f.area, &pz, &side(&f.stock), &f.stock, &ask, &pl).err().map(|e| e.to_string()).unwrap_or_else(|| panic!("a 2.5 mm op helix is refused"));
     assert!(e.contains("needs a radius of 3.00 mm") && e.contains("set the helix radius to 3.00 mm"), "{e}");
+}
+
+/// The entry is the op's, as set, and a missing or unfit parameter is
+/// refused by name, never replaced: a helix with no radius, a helix under
+/// the minimum cutting radius, a ramp or arc entry into a closed pocket, a
+/// plunge by a tool that is not centre-cutting. A plunge by a centre-cutting
+/// tool is judged by the planner's load law (the pass after it cannot leave
+/// the tool-wide hole under the limit) and that refusal is named.
+#[test]
+fn entry_is_the_ops_and_refused_by_name() {
+    let area = rect(-15.0, -15.0, 15.0, 15.0);
+    let stock = rect(-30.0, -30.0, 30.0, 30.0);
+    let mut p = params(Entry3D::Helix, None, false);
+    for bad in [0.0, -1.0, f64::NAN] {
+        p.helix_radius = bad;
+        let e = run(&area, &stock, &p, false).expect_err("a helix with no radius is refused");
+        assert!(e.contains("helix radius") || (bad.is_nan() && e.contains("must be finite")), "{bad}: {e}");
+    }
+    let mut p = params(Entry3D::Helix, Some(2.0), false);
+    p.helix_radius = 1.0;
+    let e = run(&area, &stock, &p, false).expect_err("a helix under the minimum radius is refused");
+    assert!(e.contains("under the minimum cutting radius"), "{e}");
+    for entry in [Entry3D::Ramp, Entry3D::Arc] {
+        let p = params(entry, None, true);
+        let e = run(&area, &stock, &p, true).expect_err("a ramp or arc entry into a closed pocket is refused");
+        assert!(e.contains("is not implemented in Steered 2D Adaptive") && e.contains("set the entry to Helix or Plunge"), "{entry:?}: {e}");
+    }
+    let p = params(Entry3D::Plunge, None, false);
+    let e = run(&area, &stock, &p, false).expect_err("a plunge by a tool that is not centre-cutting is refused");
+    assert!(e.contains(crate::approach::CENTER_CUT_REFUSAL), "{e}");
+    let p = params(Entry3D::Plunge, None, true);
+    let e = run(&area, &stock, &p, true).expect_err("the pass after a plunge in a closed pocket breaks the load law");
+    assert!(e.contains("after the plunge") && e.contains("under the load limit"), "{e}");
+}
+
+/// A plunge link onto walk 0 (the op's entry is a plunge) maps as a plunge,
+/// not refused and not swapped for a helix; one that is not a straight
+/// descent at the walk start is refused.
+#[test]
+fn mapper_maps_a_walk_zero_plunge() {
+    let (_, stock) = slot();
+    let a = Point2::new(0.0, 0.0);
+    let b = Point2::new(10.0, 0.0);
+    let walk = |pts: Vec<Point2>| Walk { pts: pts.clone(), loads: vec![0.2; pts.len()], end: End::OutOfCut, against: false, loops: 0, spans: Vec::new() };
+    let plan = |at: Point2| Plan {
+        keep: Region::default(),
+        reach: Region::default(),
+        walks: vec![walk(vec![a, b])],
+        links: vec![(0, Link { kind: LinkKind::Plunge, legs: vec![Leg { a: at, za: 15.0, b: at, zb: 0.0 }], by_part: false, by_stock: false })],
+        notes: Vec::new(),
+        limit: 0.0,
+        bite: 0.0,
+        rest_pct: 0.0,
+        cell: 1.0,
+        left: Vec::new(),
+        closed_pct: 0.0,
+        stop: None,
+    };
+    let (_, vias, _) = mapped(&plan(a), &stock, 1.0, Rule::Tail).unwrap_or_else(|e| panic!("a walk 0 plunge maps: {e}"));
+    assert_eq!(vias.first(), Some(&Via::Plunge), "{vias:?}");
+    let e = mapped(&plan(Point2::new(3.0, 0.0)), &stock, 1.0, Rule::Tail).err().unwrap_or_default();
+    assert!(e.contains("not a straight descent at its start"), "{e}");
 }
 
 /// No stock outline: refused before anything is planned.

@@ -154,7 +154,7 @@ pub(super) fn plan_core(arm: Entry3D, zig: bool, l: &Lvl, leg: Point2, z: f64, p
     {
         return Descent::Named(Box::new(r), format!("entry: {why} - the helix stands down to a ramp along the first cut"));
     }
-    let Some(why) = axial_why(&d, l).filter(|_| !m.links.approach.center_cutting) else {
+    let Some(why) = axial_why(&d, l, m).filter(|_| !m.links.approach.center_cutting) else {
         return d;
     };
     if arm != Entry3D::Helix

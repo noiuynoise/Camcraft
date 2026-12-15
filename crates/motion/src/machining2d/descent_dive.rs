@@ -27,7 +27,9 @@ use super::levels::{Cert, Motion};
 /// under the retract plane, then the feed. A zero plunge height feeds
 /// the whole way, as every pre-M11.3 path did.
 pub(super) fn feed_down(b: &mut PathBuilder, xy: Point2, z: f64, mat_top: f64, m: &Motion, feed: f64) {
-    feed_down_over(b, xy, z, mat_top, m, feed, true);
+    // A plunge inside the seat proved in free air (`EntryRoom::in_air`)
+    // is off the stock; the verifier still judges the posted move.
+    feed_down_over(b, xy, z, mat_top, m, feed, !super::move_role::in_seat(m, xy));
 }
 
 /// [`feed_down`] with an explicit `over_stock` signal (#5438): callers that
@@ -103,11 +105,13 @@ pub(super) fn link_at_depth(
 /// a plunge, a substituted dive, a sweep-capped arc whose top sits under
 /// the material's top (the rest of its drop is an axial feed), a ramp
 /// "chord" with no run? `Some(why)` for the centre-cutting law to stand
-/// a helix or ramp in.
-pub(super) fn axial_why(d: &Descent, l: &Lvl) -> Option<&'static str> {
+/// a helix or ramp in. A plunge inside the seat the planner proved in
+/// free air (`EntryRoom::in_air`) drops through no material: not axial.
+pub(super) fn axial_why(d: &Descent, l: &Lvl, m: &Motion) -> Option<&'static str> {
     const EPS: f64 = 1e-6;
     let e = l.pass.first()?;
     match d {
+        Descent::Plunge(p) if super::move_role::in_seat(m, *p) => None,
         Descent::Plunge(_) => Some("the plunge arm"),
         Descent::Sub(why) => Some(*why),
         Descent::Arc(lead, zf) if lead.top < zf - EPS && lead.top < l.mat_top - EPS => {
@@ -289,7 +293,7 @@ pub(super) fn entry_restart(b: &PathBuilder, l: &Lvl, leg: Point2, z: f64, from:
             }
         }
         Descent::Sub(why) => *why,
-        _ => match axial_why(&d, l) {
+        _ => match axial_why(&d, l, m) {
             None if moves_clear(b, &d, l, z, plane, m) => return d,
             None => "the entry would cross prior cuts",
             Some(why) => why,

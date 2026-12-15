@@ -244,7 +244,7 @@ fn pocket() -> (Region, Region) {
 #[test]
 fn a_closed_pocket_is_entered_by_a_helix() {
     let (area, stock) = pocket();
-    let a = Ask { helix_r: 2.0, ..ask(None) };
+    let a = Ask { helix_r: 3.0, ..ask(None) };
     let p = match plan(&area, &stock, &a, LOAD, false, Caps::default()) {
         Ok(p) => p,
         Err(e) => panic!("refused: {e}"),
@@ -417,7 +417,7 @@ fn a_high_load_cuts_where_every_turn_reads_under_the_target() {
 fn a_piece_cut_off_from_air_is_entered_and_cleared() {
     for (id, most) in [("E", 2.5), ("P", 3.4), ("E5", 0.5), ("P5", 0.5)] {
         let Some((_, _, area, stock, load)) = all_shapes().into_iter().find(|s| s.0 == id) else { panic!("no {id}") };
-        let p = match plan(&area, &stock, &ask_load(Some(2.0), load), load, true, Caps::default()) {
+        let p = match plan(&area, &stock, &Ask { helix_r: 3.0, ..ask_load(Some(2.0), load) }, load, true, Caps::default()) {
             Ok(p) => p,
             Err(e) => panic!("{id} refused: {e}"),
         };
