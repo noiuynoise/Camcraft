@@ -107,15 +107,27 @@ pub(crate) fn steered_refusal(a: &SteeredAsks) -> Option<String> {
     Some(format!("the Steered method does not read {what}: {option}"))
 }
 
+/// A vertical lead radius set under a method that does not read it: refused by name.
+pub(crate) fn vlead_refusal(method: machining2d::AdaptiveMethod, tune: &crate::links::AdaptiveTune) -> Option<String> {
+    let name = match method {
+        machining2d::AdaptiveMethod::Steered => return None,
+        machining2d::AdaptiveMethod::Spiral => "Spiral",
+        machining2d::AdaptiveMethod::Trochoidal => "Trochoidal",
+    };
+    (tune.vlead_in.is_some() || tune.vlead_out.is_some())
+        .then(|| format!("the {name} method does not read the vertical lead radius: clear it or pick the Steered method"))
+}
+
 /// The note a Steered plan's stop leaves on the path, and its reader below:
 /// the stop goes to the verify step as an advisory warning, the way a corner
 /// left by a minimum radius does.
 const STEERED_STOP_NOTE: &str = "steered stop:";
 
 fn steered_stop_note(stop: &crate::machining2d::SteerStop) -> String {
-    use crate::machining2d::SteerStop::{Barren, ClosedLane, Passes, Steps, Unreached};
+    use crate::machining2d::SteerStop::{Barren, ClosedLane, LeadStraight, Passes, Steps, Unreached};
     match stop {
         Barren { rest_pct } | Passes { rest_pct } | Steps { rest_pct } | Unreached { rest_pct } => format!("{STEERED_STOP_NOTE} stopped {rest_pct:.4}"),
+        LeadStraight { count } => format!("{STEERED_STOP_NOTE} lead-straight {count}"),
         ClosedLane { share_pct } => format!("{STEERED_STOP_NOTE} lane-closed {share_pct:.4}"),
     }
 }
@@ -135,6 +147,7 @@ pub fn steered_stops(path: &Toolpath) -> Vec<Warning> {
             match kind {
                 "stopped" => Some(Warning::SteeredStopped { at, rest_pct: v }),
                 "lane-closed" => Some(Warning::SteeredLaneClosed { at, share_pct: v }),
+                "lead-straight" if v >= 0.0 && v.fract() == 0.0 => Some(Warning::SteeredLeadStraight { at, count: v as usize }),
                 _ => None,
             }
         })
@@ -1379,6 +1392,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     troch_set: *troch != machining2d::AdaptiveTrochParams::default(),
                 })
             {
+                return Err(GenError::Invalid(why));
+            }
+            if let Some(why) = vlead_refusal(*method, tune) {
                 return Err(GenError::Invalid(why));
             }
             // #1446: the rest group's refusals stand at generation too (a

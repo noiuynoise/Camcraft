@@ -207,6 +207,11 @@ impl core::fmt::Display for Warning {
                 "the minimum cutting radius closes the steered adaptive lane to {share_pct:.2}% of the stock in the area, \
                  so the plan does not reach it (the first cut is move {at}) - a smaller radius or a rest pass reaches it (this finding does not hold the post)"
             ),
+            Warning::SteeredLeadStraight { at, count } => write!(
+                f,
+                "{count} vertical lead(s) of the steered adaptive plan did not fit and were posted as a straight descent \
+                 (the first cut is move {at}) - a smaller vertical lead radius may fit (this finding does not hold the post)"
+            ),
             Warning::AreaLeftUncut { at, x_mm, y_mm, z_mm, width_mm, tool_mm, leave_mm } => {
                 let needs = tool_mm + 2.0 * leave_mm.max(0.0);
                 let width = width_mm.map_or_else(|| "of a width not measured".to_owned(), |w| format!("{w:.3} mm wide"));

@@ -41,3 +41,26 @@ fn the_first_option_in_order_names_the_refusal() {
     let rest = SteeredAsks { avoid: true, corner_relief: true, blend_turns: true, open_band: true, around_band: true, troch_set: true, ..NONE };
     assert!(why(rest).contains("Do not touch"));
 }
+
+#[test]
+fn a_vertical_lead_radius_is_refused_by_name_outside_steered() {
+    use super::vlead_refusal;
+    use crate::links::AdaptiveTune;
+    use crate::machining2d::AdaptiveMethod::{Spiral, Steered, Trochoidal};
+    let set = AdaptiveTune { vlead_out: Some(1.0), ..AdaptiveTune::NONE };
+    assert!(vlead_refusal(Spiral, &set).is_some_and(|w| w.contains("the Spiral method does not read the vertical lead radius")));
+    assert!(vlead_refusal(Trochoidal, &set).is_some_and(|w| w.contains("Trochoidal")));
+    assert_eq!(vlead_refusal(Steered, &set), None);
+    assert_eq!(vlead_refusal(Spiral, &AdaptiveTune::NONE), None);
+}
+
+#[test]
+fn steered_stops_reads_the_lead_straight_note() {
+    use crate::cl::Toolpath;
+    let mut p = Toolpath::new(Vec::new());
+    p.notes.push("steered stop: lead-straight 3".to_owned());
+    p.notes.push("steered stop: lead-straight -1".to_owned());
+    let got = super::steered_stops(&p);
+    assert_eq!(got.len(), 1);
+    assert!(matches!(got[0], crate::verify::Warning::SteeredLeadStraight { count: 3, .. }), "{got:?}");
+}

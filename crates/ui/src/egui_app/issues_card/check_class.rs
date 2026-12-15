@@ -67,6 +67,7 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::CornerLeft { .. }
         | Warning::SteeredStopped { .. }
         | Warning::SteeredLaneClosed { .. }
+        | Warning::SteeredLeadStraight { .. }
         | Warning::AreaLeftUncut { .. } => CheckClass::Advisory,
     }
 }
@@ -117,6 +118,7 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::CornerLeft { at: 0, x_mm: -5.0, y_mm: -5.0, z_mm: 0.0, area_mm2: 10.5, share_pct: 0.2, radius_mm: 2.0 },
         Warning::SteeredStopped { at: 0, rest_pct: 3.0 },
         Warning::SteeredLaneClosed { at: 0, share_pct: 1.0 },
+        Warning::SteeredLeadStraight { at: 0, count: 2 },
     ]
 }
 
@@ -168,6 +170,7 @@ mod tests {
             Warning::StockDeclared { .. } => 36,
             Warning::SteeredStopped { .. } => 37,
             Warning::SteeredLaneClosed { .. } => 38,
+            Warning::SteeredLeadStraight { .. } => 39,
         }
     }
 

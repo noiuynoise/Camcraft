@@ -38,16 +38,28 @@ pub struct AdaptiveTune {
     /// The feed of the links between walks (mm/min): their rise, their
     /// route and their plain landing ramp. `None` is the cut feed.
     pub link_feed: Option<f64>,
+    /// The radius of the vertical lead-in arc (mm); `None` is the default of [`AdaptiveTune::vlead`].
+    pub vlead_in: Option<f64>,
+    /// The radius of the vertical lead-out arc (mm); `None` as for the lead-in.
+    pub vlead_out: Option<f64>,
 }
 
 impl AdaptiveTune {
     /// Nothing set: every earlier file.
-    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None };
+    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None, vlead_in: None, vlead_out: None };
 
     /// The lift of a floor link (mm).
     #[must_use]
     pub fn lift(&self) -> f64 {
         self.microlift.unwrap_or(DEFAULT_FLOOR_LIFT)
+    }
+
+    /// The vertical lead radii (in, out) for a tool of diameter `tool_d` (mm):
+    /// each set value, else 0.1 D, or half the minimum cutting radius when one is set.
+    #[must_use]
+    pub fn vlead(&self, tool_d: f64) -> (f64, f64) {
+        let d = self.min_radius.map_or(0.1 * tool_d, |r| 0.5 * r);
+        (self.vlead_in.unwrap_or(d), self.vlead_out.unwrap_or(d))
     }
 
     /// Why a setting cannot be cut, whatever the tool; `None` where each
@@ -62,6 +74,12 @@ impl AdaptiveTune {
         }
         if let Some(v) = self.link_feed.filter(|v| !(v.is_finite() && *v > 0.0)) {
             return Some(format!("link feed must be a number above 0, not {v}"));
+        }
+        if let Some(v) = self.vlead_in.filter(|v| !(v.is_finite() && *v >= 0.0)) {
+            return Some(format!("vertical lead-in radius must be a number of at least 0 mm, not {v}"));
+        }
+        if let Some(v) = self.vlead_out.filter(|v| !(v.is_finite() && *v >= 0.0)) {
+            return Some(format!("vertical lead-out radius must be a number of at least 0 mm, not {v}"));
         }
         None
     }
@@ -143,7 +161,7 @@ mod tests {
             says(AdaptiveTune { microlift: Some(v), ..AdaptiveTune::NONE }, "microlift height");
             says(AdaptiveTune { link_feed: Some(v), ..AdaptiveTune::NONE }, "link feed");
         }
-        let t = AdaptiveTune { min_radius: Some(2.0), microlift: Some(1.0), link_feed: Some(3000.0) };
+        let t = AdaptiveTune { min_radius: Some(2.0), microlift: Some(1.0), link_feed: Some(3000.0), ..AdaptiveTune::NONE };
         assert_eq!(t.refusal(), None);
         assert_eq!(t.lift_refusal(5.0), None, "five rungs just fit");
         assert!(t.lift_refusal(4.9).is_some_and(|w| w.contains("at most 0.980 mm")));
@@ -152,6 +170,21 @@ mod tests {
         assert_eq!(t.arc_under_min_radius("corner arc", 2.0), None);
         assert!(t.arc_under_min_radius("corner arc", 1.5).is_some_and(|w| w.starts_with("the corner arc of 1.500 mm")));
         assert!(t.arc_under_min_radius("corner arc", f64::NAN).is_some());
+    }
+
+    #[test]
+    fn vlead_defaults_and_refusal() {
+        assert_eq!(AdaptiveTune::NONE.vlead(10.0), (1.0, 1.0));
+        let t = AdaptiveTune { min_radius: Some(2.0), ..AdaptiveTune::NONE };
+        assert_eq!(t.vlead(10.0), (1.0, 1.0));
+        let t = AdaptiveTune { vlead_in: Some(0.0), vlead_out: Some(3.0), ..AdaptiveTune::NONE };
+        assert_eq!((t.vlead(10.0), t.refusal()), ((0.0, 3.0), None));
+        for v in [f64::NAN, f64::INFINITY, -0.5] {
+            let i = AdaptiveTune { vlead_in: Some(v), ..AdaptiveTune::NONE };
+            assert!(i.refusal().is_some_and(|w| w.starts_with("vertical lead-in radius")));
+            let o = AdaptiveTune { vlead_out: Some(v), ..AdaptiveTune::NONE };
+            assert!(o.refusal().is_some_and(|w| w.starts_with("vertical lead-out radius")));
+        }
     }
 
     #[test]

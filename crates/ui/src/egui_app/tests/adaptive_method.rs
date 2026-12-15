@@ -128,3 +128,18 @@ fn the_link_feed_shows_for_both_methods_and_the_microlift_height_for_spiral() {
     off.run();
     assert_eq!(off.query_all_by_label("Link feed").count(), 0, "Offset2D hides Link feed");
 }
+
+#[test]
+fn the_vertical_lead_rows_show_for_steered_only() {
+    let mut harness = passes_of(OpType::Adaptive2D);
+    for label in ["Vertical lead-in radius", "Vertical lead-out radius"] {
+        assert_eq!(harness.query_all_by_label(label).count(), 0, "Spiral hides {label}");
+    }
+    if let OpParams::Adaptive2D { method, .. } = &mut harness.state_mut().state.op_ui.params {
+        *method = AdaptiveMethod::Steered;
+    }
+    harness.run();
+    for label in ["Vertical lead-in radius", "Vertical lead-out radius"] {
+        assert_eq!(harness.query_all_by_label(label).count(), 1, "Steered shows {label}");
+    }
+}
