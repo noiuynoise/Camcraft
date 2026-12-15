@@ -1,5 +1,7 @@
 # 2D Adaptive: handoff (2026-12-14)
 
+> Container rebuild handoff: see `lead-handoff-2026-12-15.md` first.
+
 Start here. This replaces `docs/handoff/adaptive-rework.md` for the 2D work.
 
 ## In one paragraph
