@@ -86,8 +86,9 @@ With a 2 mm minimum radius some shapes stopped early (S 83 % left, T 95 %, P fam
 ## Open faults and questions
 - Minimum radius plans: 19 of the 2 mm exports held near-zero-length cutting chords reading over the limit (up to 25.6 %), and
   two small 1 mm plans read 15.7 % and 16.4 %. Not explained.
-- Posting: the whole-program stock simulation still read the setup stock when last checked, so rest machining from a picked contour
-  may be blocked at the post. Check on `stock-contour`.
+- Posting: the post-level stock simulation still reads the setup stock, not a picked contour (`SetupStockAssumed`). That can only
+  over-block (a false RapidInStock), never pass an unsafe rapid. `steered_picked_contour` posts a Steered ACC-2 with a contour 5 mm
+  inside the setup stock without a block. A rest-machining case from a picked contour is not tested. See `docs/decisions/steered-app-arm.md`.
 - Patents titled "Engagement milling" (US 7451013, 7577490, 7831332, 8000834) came up in a search and were not opened. The user was
   told to have them checked before a release.
 - `varstep` cites two papers its author did not read. Do not copy that provenance line.

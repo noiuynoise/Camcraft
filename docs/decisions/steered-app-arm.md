@@ -56,3 +56,18 @@ Text for `.claude/skills/camcraft-mcp/SKILL.md` (a process file; not edited here
   with `the Steered method does not read <what>: <fix>`. The refusal leaves the op unchanged.
 - Generate also refuses Steered with "Do not touch" items, or with the open-edge or
   around-the-part bands; these depend on the geometry, so they are not known at edit time.
+
+## Picked contour at post
+
+- The whole-program stock simulation at the post reads the SETUP stock, not the picked
+  contour (`posting_sim.rs` -> `stock_sim::simulate_for_post` -> `carry::walk` ->
+  `stock_grid(setup)`). The setup stock holds at least all the stock the contour declares,
+  so the simulation can only see MORE stock than the plan assumed. It can over-block (a
+  false RapidInStock). It cannot pass a rapid that is unsafe in the declared stock.
+- The test `steered_picked_contour_is_the_plan_stock_and_posts` (release, synthetic) makes a
+  Steered ACC-2 with a contour inset 5 mm from the setup stock. It proves: the plan's cuts
+  reach less far than the plan on the setup stock and stay within the contour plus one tool
+  radius; the first descent is in air and the part stays clear; verify gives no blocking
+  warning and says `StockDeclared`; and the post passes.
+- Chosen: leave `posting_sim` and `stock_sim` unchanged. Dropped: making the post read the
+  contour (outside this task). Not proven: a case where the setup stock would falsely block.
