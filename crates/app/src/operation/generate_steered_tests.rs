@@ -4,7 +4,7 @@
 //!
 //! Provenance: our own wording; no outside source.
 
-use super::{SteeredAsks, steered_refusal};
+use super::{OpParams, SteeredAsks, steered_refusal};
 
 const NONE: SteeredAsks = SteeredAsks { rest: false, avoid: false, corner_relief: false, blend_turns: false, open_band: false, around_band: false, troch_set: false };
 
@@ -67,4 +67,19 @@ fn steered_stops_reads_the_lead_straight_note() {
     let got = super::steered_stops(&p);
     assert_eq!(got.len(), 1);
     assert!(matches!(got[0], crate::verify::Warning::SteeredLeadStraight { count: 3, .. }), "{got:?}");
+}
+
+/// User DD2: only the Steered 2D Adaptive carries the lead law, at the
+/// planner's load limit.
+#[test]
+fn only_the_steered_op_sets_the_lead_law() {
+    let mut p = super::rest_op_tests::adaptive(None);
+    let OpParams::Adaptive2D { method, optimal_load, .. } = &mut p else { panic!("not adaptive") };
+    *optimal_load = 0.2;
+    *method = crate::machining2d::AdaptiveMethod::Steered;
+    let law = super::steered_lead_law(&p).map(|l| l.load);
+    assert!(law.is_some_and(|l| (l - 0.2 * (1.0 + crate::pathkernel::load::PLAN_TOL)).abs() < 1e-12), "{law:?}");
+    let OpParams::Adaptive2D { method, .. } = &mut p else { panic!("not adaptive") };
+    *method = crate::machining2d::AdaptiveMethod::Spiral;
+    assert!(super::steered_lead_law(&p).is_none());
 }

@@ -57,6 +57,11 @@ pub(super) fn feed_link(path: &Toolpath, cx: &VerifyContext, rest: &Rest, cutter
         {
             continue;
         }
+        if let (Some(law), Some(MoveRole::Lead)) = (cx.lead_law, path.role_of(i)) {
+            // User DD2: a lead may cut; the load law judges it, not V1.
+            warns.extend(super::lead_load::lead_over_load(m, i, law.load, cx, rest, cutter));
+            continue;
+        }
         if let Some(mm) = worst_in_stock(m, i, cx, rest, cutter, LINK_FIT) {
             warns.push(Warning::FeedLinkInStock { at: i, mm });
         }

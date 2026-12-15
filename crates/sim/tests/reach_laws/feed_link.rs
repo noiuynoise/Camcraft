@@ -11,7 +11,7 @@
 use camcraft_sim::cl::{ArcMove, ArcPlane, Move, MoveKind, MoveRole, RoleSpan, Toolpath};
 use camcraft_sim::geo2d::{Loop, Point2, Region};
 use camcraft_sim::geometry::Point3;
-use camcraft_sim::verify::{Mode, ToolGeom, VerifyContext, Warning, verify};
+use camcraft_sim::verify::{LeadLaw, Mode, ToolGeom, VerifyContext, Warning, verify};
 
 fn rect(h: f64) -> Region {
     let l = Loop::new(vec![Point2::new(-h, -h), Point2::new(h, -h), Point2::new(h, h), Point2::new(-h, h)]);
@@ -36,6 +36,14 @@ fn feed(a: (f64, f64, f64), b: (f64, f64, f64)) -> Move {
 /// The (V1) convictions of `moves`, tagged by `roles`, over a 30 x 30 block
 /// whose top is Z 26.
 fn judged(moves: Vec<Move>, roles: Vec<RoleSpan>) -> Vec<Warning> {
+    judged_law(moves, roles, None)
+        .into_iter()
+        .filter(|w| matches!(w, Warning::FeedLinkInStock { .. }))
+        .collect()
+}
+
+/// Every warning of `moves` under the lead law `law`.
+fn judged_law(moves: Vec<Move>, roles: Vec<RoleSpan>, law: Option<LeadLaw>) -> Vec<Warning> {
     let p = Toolpath { roles, moves, cycles: Vec::new(), notes: Vec::new(), comps: Vec::new(), threads: Vec::new(), probes: Vec::new(), breaks: Vec::new(), plasma: None };
     let (region, footprint) = (rect(40.0), rect(15.0));
     let tool = ToolGeom { radius: 5.0, nose_radius: 0.0, flute_len: 30.0, shank_radius: 5.0, shank_len: 20.0, holder_radius: 5.0, holder_len: 1.0 };
@@ -48,9 +56,10 @@ fn judged(moves: Vec<Move>, roles: Vec<RoleSpan>) -> Vec<Warning> {
         clearance_z: 46.0,
         gouge_tol: 0.01,
         z_tol: 1e-6,
+        lead_law: law,
         ..Default::default()
     };
-    verify(&p, &cx).into_iter().filter(|w| matches!(w, Warning::FeedLinkInStock { .. })).collect()
+    verify(&p, &cx)
 }
 
 fn span(first: usize, last: usize, role: MoveRole) -> RoleSpan {
@@ -159,4 +168,51 @@ fn a_link_through_a_wall_of_a_tenth_or_two_blocks_the_post() {
     let moves = vec![feed((-20.0, 0.0, 10.0), (20.0, 0.0, 10.0)), feed((-10.0, 0.1, 10.0), (10.0, 0.1, 10.0))];
     let w = judged(moves, vec![span(0, 0, MoveRole::Cut), span(1, 1, MoveRole::FloorLink)]);
     assert_eq!(w.len(), 1, "{w:?}");
+}
+
+fn lead_hits(w: &[Warning]) -> Vec<&Warning> {
+    w.iter().filter(|w| matches!(w, Warning::LeadOverLoad { .. } | Warning::FeedLinkInStock { .. })).collect()
+}
+
+/// A cut along X that clears the band `y in [-10, 0]`, then a lead along X
+/// at `y = 0` that meets standing stock on one side only (about half the
+/// tool diameter).
+fn half_lead(law: Option<LeadLaw>, lead_role: MoveRole) -> Vec<Warning> {
+    let moves = vec![feed((-12.0, -5.0, 10.0), (12.0, -5.0, 10.0)), feed((-10.0, 0.0, 10.0), (10.0, 0.0, 10.0))];
+    judged_law(moves, vec![span(0, 0, MoveRole::Cut), span(1, 1, lead_role)], law)
+}
+
+#[test]
+fn lead_under_the_load_passes_under_the_lead_law() {
+    let w = half_lead(Some(LeadLaw { load: 0.7 }), MoveRole::Lead);
+    assert!(lead_hits(&w).is_empty(), "{w:?}");
+}
+
+#[test]
+fn lead_over_the_load_blocks_the_post_with_its_percentage() {
+    let w = half_lead(Some(LeadLaw { load: 0.3 }), MoveRole::Lead);
+    let hits = lead_hits(&w);
+    assert_eq!(hits.len(), 1, "{w:?}");
+    let Warning::LeadOverLoad { at: 1, pct, limit_pct } = *hits[0] else { panic!("{w:?}") };
+    assert!((40.0..60.0).contains(&pct) && (limit_pct - 30.0).abs() < 1e-9, "{pct} {limit_pct}");
+    assert!(hits[0].blocks_post());
+}
+
+#[test]
+fn the_same_lead_without_the_lead_law_is_a_v1_conviction() {
+    let w = half_lead(None, MoveRole::Lead);
+    assert!(lead_hits(&w).iter().all(|w| matches!(w, Warning::FeedLinkInStock { .. })) && !lead_hits(&w).is_empty(), "{w:?}");
+}
+
+#[test]
+fn a_floor_link_through_stock_stays_v1_under_the_lead_law() {
+    let w = half_lead(Some(LeadLaw { load: 0.9 }), MoveRole::FloorLink);
+    let hits = lead_hits(&w);
+    assert!(!hits.is_empty() && hits.iter().all(|w| matches!(w, Warning::FeedLinkInStock { .. })), "{w:?}");
+}
+
+#[test]
+fn a_lead_in_air_says_nothing_under_the_lead_law() {
+    let w = judged_law(vec![feed((-10.0, 0.0, 30.0), (10.0, 0.0, 30.0))], vec![span(0, 0, MoveRole::Lead)], Some(LeadLaw { load: 0.0 }));
+    assert!(lead_hits(&w).is_empty(), "{w:?}");
 }

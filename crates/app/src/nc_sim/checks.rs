@@ -55,6 +55,7 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::StockChamferGouge { at }
         | Warning::StockDeburrGouge { at }
         | Warning::FeedLinkInStock { at, .. }
+        | Warning::LeadOverLoad { at, .. }
         | Warning::AirDescentHitsStock { at, .. } => (K::Gouge, *at),
         Warning::RapidInPart { at } => (K::RapidInPart, *at),
         Warning::ShankHit { at, .. } | Warning::HolderHit { at, .. } | Warning::SweepHit { at, .. } => (K::Body, *at),
