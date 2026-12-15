@@ -23,6 +23,11 @@ pub(super) fn passes_rows(ui: &mut Ui, u: Unit, method: AdaptiveMethod, t: &mut 
         auto_opt(ui, "Microlift height", "Auto", &mut t.microlift, "the 0.3 mm lift", DEFAULT_MICROLIFT, |ui, v| num(ui, u, v));
         hint(ui, "lift of the links over the cleared floor; links that cross step up to five times it");
     }
+    if method == AdaptiveMethod::Steered {
+        auto_opt(ui, "Vertical lead-in radius", "Auto", &mut t.vlead_in, "0.1 D (or half the minimum radius)", 0.0, |ui, v| num(ui, u, v));
+        auto_opt(ui, "Vertical lead-out radius", "Auto", &mut t.vlead_out, "0.1 D (or half the minimum radius)", 0.0, |ui, v| num(ui, u, v));
+        hint(ui, "radius of the vertical arc into and out of the cut; 0 is a straight descent");
+    }
 }
 
 /// The Feeds row: the links' own feed.
