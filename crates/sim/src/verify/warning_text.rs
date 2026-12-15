@@ -209,8 +209,8 @@ impl core::fmt::Display for Warning {
             ),
             Warning::SteeredLeadStraight { at, count } => write!(
                 f,
-                "{count} vertical lead(s) of the steered adaptive plan did not fit and were posted as a straight descent \
-                 (the first cut is move {at}) - a smaller vertical lead radius may fit (this finding does not hold the post)"
+                "{count} lead(s) of the steered adaptive plan did not fit and were posted without their arc (a straight descent, or no XY arc) \
+                 (the first cut is move {at}) - a smaller vertical or XY lead radius may fit (this finding does not hold the post)"
             ),
             Warning::AreaLeftUncut { at, x_mm, y_mm, z_mm, width_mm, tool_mm, leave_mm } => {
                 let needs = tool_mm + 2.0 * leave_mm.max(0.0);

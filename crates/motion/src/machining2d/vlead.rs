@@ -127,7 +127,7 @@ pub(crate) enum VLead {
 }
 
 /// Every lead of one plan, indexed like `Motion::micro` (`None`: a low
-/// return, unchanged). `misfit` counts the arcs that did not fit.
+/// return, unchanged). `misfit` counts the vertical arcs that did not fit, `xy_misfit` the XY arcs.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct VLeads {
     pub seat: Option<VLead>,
@@ -135,6 +135,8 @@ pub(crate) struct VLeads {
     pub joins_out: Vec<Option<VLead>>,
     pub last_out: Option<VLead>,
     pub misfit: usize,
+    /// How many passes got no XY arc (their vertical lead is at the pass).
+    pub xy_misfit: usize,
 }
 
 impl VArc {
