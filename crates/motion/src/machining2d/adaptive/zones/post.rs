@@ -9,7 +9,7 @@ use crate::geo2d::{Point2, Region};
 
 use super::clear::{Shop, Stretch, Trial, Walk};
 use super::path::{dist, simplify};
-use super::{FloorRouter, LoadOracle, ZoneError, refuse};
+use super::{FloorRouter, LoadOracle, ZoneError};
 
 /// Material thinner than this (mm) along a pass is a sliver, not standing.
 const SLIVER: f64 = 0.01;

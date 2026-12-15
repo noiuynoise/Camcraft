@@ -237,10 +237,10 @@ impl Steer<'_> {
             let mut most: Option<(Pose, f64, f64)> = None;
             for k in 0..=TRIES {
                 let m = lo + (1.0 - lo) * k as f64 / TRIES as f64;
-                if let Some(g) = good(m).filter(|g| g.1 <= self.law.target) {
-                    if most.is_none_or(|b| g.1 > b.1) {
-                        most = Some(g);
-                    }
+                if let Some(g) = good(m).filter(|g| g.1 <= self.law.target)
+                    && most.is_none_or(|b| g.1 > b.1)
+                {
+                    most = Some(g);
                 }
             }
             if most.is_some_and(|g| g.1 > 0.0) {

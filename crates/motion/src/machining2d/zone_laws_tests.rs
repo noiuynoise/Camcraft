@@ -76,7 +76,7 @@ fn parts() -> Vec<Fixture> {
     };
     let l = poly(&[(-25.0, -25.0), (25.0, -25.0), (25.0, 0.0), (0.0, 0.0), (0.0, 25.0), (-25.0, 25.0)]);
     let mut v = Vec::new();
-    for (id, part) in [("oct", ngon(24.0, 8, 0.3926990816987241)), ("hex", ngon(25.0, 6, 0.1)), ("pent", ngon(22.0, 5, 0.0)), ("ell", l), ("round", ngon(22.0, 72, 0.0))] {
+    for (id, part) in [("oct", ngon(24.0, 8, std::f64::consts::FRAC_PI_8)), ("hex", ngon(25.0, 6, 0.1)), ("pent", ngon(22.0, 5, 0.0)), ("ell", l), ("round", ngon(22.0, 72, 0.0))] {
         let Ok(area) = stock.difference(&part) else { panic!("area") };
         for load in [crate::load::DEFAULT_OPTIMAL_LOAD, 0.3] {
             v.push(Fixture { id: format!("{id}@{load:.2}"), name: id.into(), area: area.clone(), stock: stock.clone(), load });

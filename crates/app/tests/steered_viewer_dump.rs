@@ -191,7 +191,7 @@ fn chord(m: &camcraft_app::cl::Move) -> f64 {
 }
 
 fn case(s: &Shape, res: &Result<(Toolpath, Vec<String>), String>) -> Value {
-    let mut c = json!({"id": s.id, "name": s.name, "method": "Steered", "stock": geo(&[s.stock.clone()]), "keep": geo(&s.keep), "unreach": []});
+    let mut c = json!({"id": s.id, "name": s.name, "method": "Steered", "stock": geo(std::slice::from_ref(&s.stock)), "keep": geo(&s.keep), "unreach": []});
     let (p, warns) = match res {
         Ok(x) => x,
         Err(e) => {
@@ -205,7 +205,7 @@ fn case(s: &Shape, res: &Result<(Toolpath, Vec<String>), String>) -> Value {
     let (mut walks, mut links): (Vec<Value>, Vec<Value>) = (Vec::new(), Vec::new());
     let (mut cur, mut gap): (Vec<[f64; 2]>, Vec<Value>) = (Vec::new(), Vec::new());
     let (mut cut_len, mut link_len) = (0.0, 0.0);
-    let mut flush = |cur: &mut Vec<[f64; 2]>, gap: &mut Vec<Value>, walks: &mut Vec<Value>, links: &mut Vec<Value>| {
+    let flush = |cur: &mut Vec<[f64; 2]>, gap: &mut Vec<Value>, walks: &mut Vec<Value>, links: &mut Vec<Value>| {
         if cur.len() < 2 {
             cur.clear();
             return;

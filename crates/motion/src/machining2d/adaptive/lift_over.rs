@@ -92,7 +92,8 @@ mod tests {
         // The bays' rims, so that a disc on the centre line is clear whole.
         let off: Vec<Point2> = [5.04, 4.96].iter().flat_map(|&y| [p(5.0, y), p(25.0, y)]).collect();
         let on: Vec<Point2> = [5.04, 4.96].iter().flat_map(|&y| [p(45.0, y), p(65.0, y)]).collect();
-        (swept.cut(&off), swept.cut(&on));
+        swept.cut(&off);
+        swept.cut(&on);
         let center = center.offset(0.5).unwrap_or(center);
         let law = LinkLaw { ras: &ras, center: &center, links: &[], swept: &swept, stock: Some(&stock), r: R, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 2.0 * R, rim), orbit: (p(0.0, 0.0), 0.0), lift: super::super::lift::MICROLIFT };
         let from = p(15.0, 5.0);
