@@ -208,3 +208,16 @@ watchdog killed the motion lib step.
 
 Dropped: fixing the zone planner on this branch (out of scope for the Steered entries; to be its own
 issue); loosening the load assert (it would hide an over-limit plan).
+
+### The air seat pin: a tool that is not centre-cutting descends in air too (motion lib)
+
+Chosen: `mapped_tests::mapped_air_seat_descent` now expects, for Helix and Plunge with either tool, every
+feed before the first cut to be a vertical `Descent { in_air: true }` at the seed, with V3 (`AirDescentHitsStock`)
+0 and V2 (`CenterCutPlunge`) 0. Release run: under Plunge with a tool that is not centre-cutting the plan
+makes `Plunge z 12 -> 0` at the seed (-38.76, -39.09), stated in air, and no ramp stand-in; the plan note
+says "descends straight in the air ... whatever the entry setting". V3 judges that move and finds no stock
+under it, and V2 finds no centre-cut plunge, so no tool descends into material. The pin predates this
+behaviour (it was not the vertical-arc lead; no arc is in the head).
+
+Dropped: keeping the `in_air:false` ramp expectation (the planner does not emit a ramp here, and a
+descent into cleared air is the safer move); loosening V2/V3 (both stay asserted 0).

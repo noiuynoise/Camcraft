@@ -376,11 +376,11 @@ fn mapped_counts() {
 }
 
 /// Pins how the ladder emits the air seat of helix radius 0, on S (no
-/// radius, one level): under Helix (either tool) and Plunge (a centre-cutting
-/// tool) every feed before the first cut is a vertical descent at the seed
-/// stated in air (V3 judges it); under Plunge with a tool that is not
-/// centre-cutting the descent stands in as a ramp along the first cut,
-/// stated not in air (V3 never judges it).
+/// radius, one level): under Helix and Plunge, with either tool, every feed
+/// before the first cut is a vertical descent at the seed stated in air (V3
+/// judges it; V2 stays 0). The seed is in cleared air, so a tool that is not
+/// centre-cutting descends there too; no ramp stands in (the plan note says
+/// "descends straight in the air ... whatever the entry setting").
 #[test]
 #[ignore = "seam-map step 1 pin: release"]
 fn mapped_air_seat_descent() {
@@ -401,16 +401,15 @@ fn mapped_air_seat_descent() {
                     let first_cut = (0..path.moves.len()).find(|&i| path.role_of(i) == Some(MoveRole::Cut)).unwrap_or(path.moves.len());
                     let head: Vec<usize> = (0..first_cut).filter(|&i| path.moves[i].kind != MoveKind::Rapid).collect();
                     assert!(!head.is_empty(), "{entry:?} cc {cc}: no descent");
-                    let in_air = entry == Entry3D::Helix || cc;
+                    let in_air = true;
                     for &i in &head {
                         let m = &path.moves[i];
                         assert_eq!(path.role_of(i), Some(MoveRole::Descent { in_air }), "{entry:?} cc {cc}: move {i}");
-                        if in_air {
-                            let off = dist(Point2::new(m.from.x, m.from.y), seed).max(dist(Point2::new(m.to.x, m.to.y), seed));
-                            assert!(off <= 1e-5 && m.to.z < m.from.z, "{entry:?} cc {cc}: move {i} is not a descent at the seed ({off} mm off)");
-                        }
+                        let off = dist(Point2::new(m.from.x, m.from.y), seed).max(dist(Point2::new(m.to.x, m.to.y), seed));
+                        assert!(off <= 1e-5 && m.to.z < m.from.z, "{entry:?} cc {cc}: move {i} is not a descent at the seed ({off} mm off)");
                     }
                     assert_eq!(v3, 0, "{entry:?} cc {cc}");
+                    assert_eq!(v2, 0, "{entry:?} cc {cc}");
                 }
                 Err(e) => panic!("SEAT {entry:?} cc {cc}: POST REFUSED: {e}"),
             }
