@@ -12,6 +12,9 @@
 //! Tool d 10 (EM-1000-4FL).
 //! Provenance: our own synthetic fixtures; no user part, no vendor material.
 
+// The shared `viewer_case` support has fields (the viewer's) that this suite does not read.
+#![allow(dead_code)]
+
 mod acceptance;
 mod viewer_case;
 
