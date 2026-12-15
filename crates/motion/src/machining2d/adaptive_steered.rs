@@ -207,6 +207,7 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     }
     planned.1.extend(left.into_iter().map(|n| format!("adaptive (steered): {n}")));
     let straight = planned.3.as_ref().and_then(|e| e.vleads.as_ref()).map_or(0, |v| v.misfit);
+    let led = planned.3.as_ref().is_some_and(|e| e.vleads.is_some());
     let open = map.legal.clone();
     let side = StartSide { start: PassStart::Outside, stock: side.stock.clone().or_else(|| Some(stock.clone())), around_part: side.around_part };
     let path = super::pocket_over::pocket_over_planned(
@@ -234,7 +235,12 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
         return Err(refuse(format!("the {:?} entry was not flown as planned: {n}", pz.entry)));
     }
     // Counted after the arc fit, as posted: the path holds every level.
-    let t = travel(&path);
+    let mut t = travel(&path);
+    // The ordered vertical leads add geometry the budget did not price: 2 r
+    // for each posted arc, which the limit allows (steered only).
+    if led {
+        t.air = (t.air - lead_allowance(&path)).max(0.0);
+    }
     if let Some(why) = over_budget(&t, 1) {
         return Err(refuse(why));
     }
@@ -269,6 +275,24 @@ fn travel(path: &Toolpath) -> Travel {
         }
     }
     t
+}
+
+/// What the posted vertical lead arcs add to the out-of-cut limit: 2 r for
+/// each arc (its XY run plus its rise), read off the path: an arc's fan is
+/// the in-air descent feeds that move sideways, and its rise is the sum of
+/// their heights. A straight descent (no XY) adds none.
+fn lead_allowance(path: &Toolpath) -> f64 {
+    let rise: f64 = path
+        .moves
+        .iter()
+        .enumerate()
+        .filter(|(i, m)| {
+            matches!(role_in(&path.roles, *i), Some(MoveRole::Descent { in_air: true }))
+                && (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 1e-9
+        })
+        .map(|(_, m)| (m.to.z - m.from.z).abs())
+        .sum();
+    2.0 * rise
 }
 
 /// How the mapper reached each walk: the source of every posted item.
