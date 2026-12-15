@@ -24,10 +24,10 @@ pub(super) fn passes_rows(ui: &mut Ui, u: Unit, method: AdaptiveMethod, t: &mut 
         hint(ui, "lift of the links over the cleared floor; links that cross step up to five times it");
     }
     if method == AdaptiveMethod::Steered {
-        auto_opt(ui, "Vertical lead-in radius", "Default (0.1 D)", &mut t.vlead_in, "0.1 D (or half the minimum radius)", 0.0, |ui, v| num(ui, u, v));
-        auto_opt(ui, "Vertical lead-out radius", "Default (0.1 D)", &mut t.vlead_out, "0.1 D (or half the minimum radius)", 0.0, |ui, v| num(ui, u, v));
+        auto_opt(ui, "Vertical lead-in radius", "Default radius", &mut t.vlead_in, "0.1 D (or half the minimum radius)", 0.0, |ui, v| num(ui, u, v));
+        auto_opt(ui, "Vertical lead-out radius", "Default radius", &mut t.vlead_out, "0.1 D (or half the minimum radius)", 0.0, |ui, v| num(ui, u, v));
         hint(ui, "radius of the vertical arc into and out of the cut; 0 is a straight descent");
-        auto_opt(ui, "XY lead radius", "Default (0.1 D)", &mut t.xy_lead, "0.1 D (or 0.9 of the minimum radius)", 0.0, |ui, v| num(ui, u, v));
+        auto_opt(ui, "XY lead radius", "Default radius", &mut t.xy_lead, "0.1 D (or 0.9 of the minimum radius)", 0.0, |ui, v| num(ui, u, v));
         hint(ui, "radius of the quarter-circle lead into and out of a cut in the plane; 0 is no XY arcs");
     }
 }
