@@ -139,3 +139,28 @@ Cut: the user asked for role Lead.
 **Risk.** The planner's limit and the app's are the same expression in two
 crates (`PLAN_TOL` of motion and of pathkernel, both 0.05); if one changes the
 law may read a lead over a limit the planner held.
+
+## #steered-entries - The c274 model chamfer cache pin sets the role spans aside; the fixture stays
+
+**Decided.** `published_model_chamfer_saved_before_version_bump_regenerates_the_same_path_and_posts`
+(`crates/app/tests/contour_dxf_sketch/closed_chamfer_cache.rs`) clears `roles` on the
+regenerated path before the whole-`Toolpath` compare, after asserting the roles are
+stated. The regenerated path differs from `model_chamfer_c274.camproj` in
+`Toolpath.roles` only (moves, notes, comps and cycles equal): the fixture was saved
+before move roles (plan 3.2, `docs/decisions/p3-move-role-tagging.md`: posted moves do
+not change, only `roles`). Same pattern as 6333a3f7a (motion legacy chamfer capture).
+
+Dropped: re-recording the fixture. It stands for a genuine file of an older version;
+re-recording it would remove what the pin tests.
+
+## #steered-entries - Do-not-touch rapid elevation remaps role and comp spans
+
+**Decided.** `elevate_rapid_links` (`crates/sim/src/verify/avoid_links.rs`) inserts moves
+for a rapid it lifts over a protected item; it now remaps `roles` and `comps`
+through `Toolpath::remap_spans`. Before, the spans drifted and an AwayLink tag landed
+on a real cut, so V1 blocked the Offset/Pocket do-not-touch posts (`do_not_touch`,
+`do_not_touch_project`). V1 is unchanged.
+
+Dropped: clearing roles on elevated paths (as `fixture_route.rs` does): V1 would then
+judge no link of a do-not-touch path.
+
