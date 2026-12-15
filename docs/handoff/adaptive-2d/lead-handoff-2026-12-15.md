@@ -20,7 +20,7 @@ All agents are hard-stopped, and no cargo processes are left. Every local
 | `m/adaptive-2/wire-steered` | f8b115643 | = draft PR #7 into main (github noiuynoise/Camcraft#7). The app arm, the verify laws, the MCP edit. Its checks passed at this head (see below) |
 | `m/adaptive-2/steered-entries` | ca9ae6db9 | Integration branch for entries. The vlead op field is merged. Design notes are in `.notes/design-entries.md` |
 | `m/adaptive-2/steer-helix-2` | 968e43587 | Helix entries from the op params, refusals by name. 45 motion steered tests and the helix app tests green (manager). Final gate killed, unrun. **Fully contained in vlead-arcs** |
-| `m/adaptive-2/vlead-arcs` | eb456e414 | Air entries as a rapid to the arc height, then a vertical arc to the cutting Z (user decision). ACC-2/S at 3 levels green, byte identity green before the last merge. The move budget is judged on the plan without vertical leads. Final checks unrun |
+| `m/adaptive-2/vlead-arcs` | eb456e414 | Air entries as a rapid to the arc height, then a vertical arc to the cutting Z (user decision). ACC-2/S at 3 levels green, byte identity green before the last merge. The move budget is judged on the plan without vertical leads. Last manager message before the stop: 31 motion steered + vertical-lead tests pass, clippy clean on motion and app. The full final check is still unrun |
 | `m/adaptive-2/steer-helix-start` | 530baa9b2 | Old WIP, superseded by helix-2. Do not continue |
 | `m/adaptive-2/steer` | f0925b9cd + this doc | Handoff docs and `decisions.md` |
 
@@ -70,8 +70,10 @@ camcraft-mcp SKILL.md text needs the process route.
 
 ## Agent topology (user rules)
 
-- The lead creates managers (Opus) only. Managers create workers with
-  profile **minimax**. A smart-worker is for investigation only, at most 2
+- The lead creates managers (Opus) only. **Every worker uses profile
+  minimax** (user, 2026-12-15: "instruct all workers to be minimax"); put it
+  in each manager brief. Suggested with the rebuild: set
+  `defaultProfiles.worker: minimax` in `.machines/project.yaml`. A smart-worker is for investigation only, at most 2
   live.
 - Use the minimum model and effort for each task.
 - Nothing goes to main, NeoTech or PR #4's branch. The lead never merges. The
