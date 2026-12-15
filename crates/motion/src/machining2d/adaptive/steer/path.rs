@@ -446,6 +446,106 @@ pub(super) fn min_radius(pts: &[Point2]) -> f64 {
     m
 }
 
+/// Most doublings of the parts [`densified`] draws one corner in: a 0.1 rad
+/// corner at a 2 mm radius needs four parts for 2e-4 mm; 256 is far past any
+/// corner a plan steers.
+const DENSE_PARTS: usize = 256;
+
+/// The radius (mm) [`densified`] rounds a corner at for a minimum radius
+/// `rho`: a hair over it, so each arc's points read no tighter than `rho`
+/// to [`RADIUS_TOL`].
+fn round_at(rho: f64) -> f64 {
+    rho + 0.5 * RADIUS_TOL
+}
+
+/// The signed turn (rad, positive left) at `b` from chord `a`-`b` to chord
+/// `b`-`c`, and the two chord lengths.
+fn corner(a: Point2, b: Point2, c: Point2) -> (f64, f64, f64) {
+    let (ux, uy, vx, vy) = (b.x - a.x, b.y - a.y, c.x - b.x, c.y - b.y);
+    ((ux * vy - uy * vx).atan2(ux * vx + uy * vy), ux.hypot(uy), vx.hypot(vy))
+}
+
+/// Whether a corner of `turn` (rad) is one [`densified`] rounds.
+fn rounds(turn: f64, lu: f64, lv: f64) -> bool {
+    lu > 1e-9 && lv > 1e-9 && turn.abs() > 1e-12 && turn.abs() < std::f64::consts::FRAC_PI_2
+}
+
+/// How far along each chord (mm) [`densified`] rounds each inner point's
+/// corner of `pts`: as far as an arc of [`round_at`]`(rho)` needs, but no
+/// further than its chord before leaves after the corner before it, nor
+/// past the share of its chord after that the next corner needs (up to
+/// half of it). Zero where the corner is not rounded.
+fn reaches(pts: &[Point2], rho: f64) -> Vec<f64> {
+    let need = |w: &[Point2]| {
+        let (turn, lu, lv) = corner(w[0], w[1], w[2]);
+        if rounds(turn, lu, lv) { round_at(rho) * (0.5 * turn.abs()).tan() } else { 0.0 }
+    };
+    let needs: Vec<f64> = pts.windows(3).map(need).collect();
+    let mut out = Vec::with_capacity(needs.len());
+    let mut used = 0.0f64;
+    for (i, w) in pts.windows(3).enumerate() {
+        let (_, lu, lv) = corner(w[0], w[1], w[2]);
+        let next = needs.get(i + 1).map_or(0.0, |n| n.min(0.5 * lv));
+        let t = needs.get(i).copied().unwrap_or(0.0).min((lu - used).max(0.0)).min((lv - next).max(0.0));
+        out.push(t);
+        used = t;
+    }
+    out
+}
+
+/// Whether the corner at `q[1]`, the first inner point of a path, is
+/// rounded by [`densified`] at no less than `rho` (mm): a cut whose first
+/// chord meets its second at a sharper corner turns tighter there than
+/// `rho`, however wide the circle through the three points is.
+pub(super) fn head_holds(q: &[Point2], rho: f64) -> bool {
+    let Some(w) = q.get(..3) else { return true };
+    let (turn, lu, lv) = corner(w[0], w[1], w[2]);
+    if turn.abs() <= 1e-12 {
+        return true;
+    }
+    rounds(turn, lu, lv) && reaches(q, rho).first().is_some_and(|t| *t / (0.5 * turn.abs()).tan() >= rho)
+}
+
+/// `pts` drawn with each inner point's corner rounded by an arc tangent to
+/// its two chords, a hair over the minimum radius `rho` (mm) where the
+/// chords give it room ([`reaches`]), so the path turns no tighter than
+/// `rho` between its points as the post's gate reads it (`min_turn`), and
+/// stands as little off the points the plan read as that allows. Each arc
+/// is split into the fewest equal parts that stand no more than `tol` (mm)
+/// off it. The ends stay put; a corner with a chord of no length, or one
+/// that turns back, stays as it is.
+pub(super) fn densified(pts: &[Point2], rho: f64, tol: f64) -> Vec<Point2> {
+    let mut out = Vec::with_capacity(4 * pts.len());
+    out.extend(pts.first().copied());
+    for (w, t) in pts.windows(3).zip(reaches(pts, rho)) {
+        let (a, b) = (w[0], w[1]);
+        let (turn, lu, _) = corner(a, b, w[2]);
+        if t <= 1e-12 {
+            out.push(b);
+            continue;
+        }
+        let (ux, uy) = ((b.x - a.x) / lu, (b.y - a.y) / lu);
+        // Signed radius: positive turns left.
+        let rr = t / (0.5 * turn).tan();
+        let mut m = 1usize;
+        while m < DENSE_PARTS && rr.abs() * (1.0 - (0.5 * turn / m as f64).cos()) > tol {
+            m *= 2;
+        }
+        let start = Point2::new(b.x - t * ux, b.y - t * uy);
+        out.push(start);
+        for k in 1..=m {
+            let f = turn * k as f64 / m as f64;
+            let (along, off) = (rr * f.sin(), rr * (1.0 - f.cos()));
+            out.push(Point2::new(start.x + along * ux - off * uy, start.y + along * uy + off * ux));
+        }
+    }
+    if let (Some(&last), true) = (pts.last(), pts.len() > 1) {
+        out.push(last);
+    }
+    out.dedup_by(|q, p| (q.x - p.x).hypot(q.y - p.y) <= 1e-12);
+    out
+}
+
 /// `smoothed` applied up to `times` times, each round kept only while the
 /// path still holds the minimum cutting radius `turn` (to [`RADIUS_TOL`]):
 /// smoothing pulls an arc in, so a path steered at the minimum would
@@ -462,3 +562,4 @@ pub(super) fn smoothed_holding(raw: &[Point2], turn: f64, times: usize) -> Vec<P
     }
     p
 }
+

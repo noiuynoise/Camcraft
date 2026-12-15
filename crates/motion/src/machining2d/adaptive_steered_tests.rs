@@ -295,7 +295,7 @@ fn min_radius_is_stop_or_refusal() {
 fn d0_on(cut: impl Fn(&mut Grid)) -> Result<Point2, String> {
     let Ok(mut g) = Grid::new(&rect(0.0, 0.0, 20.0, 20.0), 0.05) else { return Err("grid".into()) };
     cut(&mut g);
-    ramp_in(Some((&g, 2.0)), Point2::new(10.0, 10.0), &[Point2::new(1.0, 0.0)], 1.0)
+    ramp_in(Some((&g, 2.0)), Point2::new(10.0, 10.0), &[Point2::new(1.0, 0.0)], 1.0, &[])
 }
 
 #[test]
