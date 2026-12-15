@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # RUSTC_WRAPPER for the CamCraft machines: run every rustc call through sccache.
 # Each worktree has its own target dir, so that worktrees do not share Fresh state.
 # sccache keys every compile on the absolute paths in its arguments (--out-dir, -L,
@@ -10,6 +10,8 @@
 # that bakes env!("CARGO_MANIFEST_DIR") into its output (test fixture paths) never
 # gets another worktree's path. Release packaging clears RUSTC_WRAPPER itself
 # (xtask, #935), so the shipped binary never goes through the cache.
+# bash, not sh: dash drops environment variables whose names are not shell
+# identifiers, such as CARGO_BIN_EXE_camcraft-geometry, and env! then fails.
 # Opt out per command with RUSTC_WRAPPER= (empty) or CAMCRAFT_NO_SCCACHE=1.
 
 # $1 is rustc itself (cargo's wrapper protocol); the rest are its arguments.
