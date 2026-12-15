@@ -73,6 +73,11 @@ impl Tally {
     pub(crate) fn get(&self) -> f64 {
         f64::from_bits(self.0.load(Ordering::Relaxed))
     }
+
+    /// Starts the sum again (each emit of a lead set counts only its own seats).
+    pub(crate) fn reset(&self) {
+        self.0.store(0.0f64.to_bits(), Ordering::Relaxed);
+    }
 }
 
 impl Clone for Tally {

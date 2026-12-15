@@ -160,3 +160,18 @@ fn tally_sums_lengths_and_ignores_the_rest() {
     assert!((c.get() - 3.75).abs() < 1e-12, "a clone is a copy of the sum");
     assert!(c != t);
 }
+
+#[test]
+fn a_second_emit_of_the_same_lead_set_does_not_grow_the_seat_tally() {
+    use super::super::levels::Motion;
+    let set = std::sync::Arc::new(VLeads::default());
+    let emit = || {
+        let _m = Motion::new(30.0, None, 800.0, 400.0).with_vleads(Some(set.clone()));
+        // One seat of this emit drops 3.5 mm by rapid.
+        set.seat_drop.add(3.5);
+        set.seat_drop.get()
+    };
+    let first = emit();
+    let second = emit();
+    assert!((first - 3.5).abs() < 1e-12 && (second - 3.5).abs() < 1e-12, "first {first}, second {second}");
+}

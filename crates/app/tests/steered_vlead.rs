@@ -24,6 +24,7 @@ use acceptance::lower::{Lowered, OP, lower, tool_name};
 use camcraft_app::cl::{MoveKind, MoveRole, Toolpath};
 use camcraft_app::commands::{CreateOperation, EditOperationParams, GenerateOperation};
 use camcraft_app::model;
+use camcraft_app::operation::OpParams;
 use viewer_case::{Poly, Shape, base, world_for};
 
 #[allow(dead_code, unused_imports)]
@@ -81,9 +82,17 @@ fn s() -> Shape {
 
 /// The path, its warnings (text, blocks the post) and the post's verdict.
 fn made(s: &Shape) -> (Toolpath, Vec<(String, bool)>, Result<usize, String>) {
+    made_at(s, None)
+}
+
+/// As `made`, with both vertical lead radii set to `r` (0 = straight descents).
+fn made_at(s: &Shape, r: Option<f64>) -> (Toolpath, Vec<(String, bool)>, Result<usize, String>) {
     let f = &s.fixture;
     let (world, mut h) = world_for(s);
-    let Lowered { src, params, area } = lower(&world, f).unwrap_or_else(|e| panic!("{}: unsupported: {e}", s.id));
+    let Lowered { src, mut params, area } = lower(&world, f).unwrap_or_else(|e| panic!("{}: unsupported: {e}", s.id));
+    if let (Some(r), OpParams::Adaptive2D { tune, .. }) = (r, &mut params) {
+        (tune.vlead_in, tune.vlead_out) = (Some(r), Some(r));
+    }
     h.execute(&world, CreateOperation::new(&world, OP, tool_name(f), src, params.clone()).unwrap_or_else(|e| panic!("{}: create: {e}", s.id)));
     h.execute(&world, EditOperationParams::with_area(&world, OP, params, area).unwrap_or_else(|e| panic!("{}: area: {e}", s.id)));
     h.execute(&world, GenerateOperation::new(&world, OP).unwrap_or_else(|e| panic!("{}: refused: {e}", s.id)));
@@ -180,4 +189,28 @@ fn steered_acc2_enters_and_leaves_in_air_by_a_vertical_arc_at_three_levels() {
 #[test]
 fn steered_s_enters_and_leaves_in_air_by_a_vertical_arc_at_three_levels() {
     check(&s());
+}
+
+/// What the plan leaves uncut and the rest it reports, as notes.
+fn left_notes(p: &Toolpath) -> Vec<&String> {
+    p.notes.iter().filter(|n| ["rest", "left", "unreach", "reach", "load is read"].iter().any(|k| n.contains(k))).collect()
+}
+
+/// The length of the cutting moves of `p`.
+fn cut_len(p: &Toolpath) -> f64 {
+    (0..p.moves.len()).filter(|&i| p.role_of(i) == Some(MoveRole::Cut)).map(|i| (p.moves[i].to.x - p.moves[i].from.x).hypot(p.moves[i].to.y - p.moves[i].from.y)).sum()
+}
+
+/// The arcs add no stock: what is left, the rest and the cut are those of
+/// the straight descents (radius 0), the same plan.
+#[test]
+fn the_arcs_leave_no_more_stock_than_straight_descents() {
+    for s in [acc(), s()] {
+        let (on, _, _) = made_at(&s, None);
+        let (off, _, _) = made_at(&s, Some(0.0));
+        let (a, b) = (left_notes(&on), left_notes(&off));
+        println!("{}: left/rest notes on {a:?}\n{}: off {b:?}\ncut length on {:.3}, off {:.3}", s.id, s.id, cut_len(&on), cut_len(&off));
+        assert_eq!(a, b, "{}: the left-uncut / rest notes differ with arcs", s.id);
+        assert!((cut_len(&on) - cut_len(&off)).abs() < 1e-6, "{}: the cut differs: {} vs {}", s.id, cut_len(&on), cut_len(&off));
+    }
 }

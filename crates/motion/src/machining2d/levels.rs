@@ -222,7 +222,12 @@ impl Motion {
     }
 
     /// The Steered plan's vertical leads (see `vlead`).
+    /// An emit counts its own seat drops: the lead set's tally starts at zero
+    /// here, so a second emit of the same set cannot grow the budget's limit.
     pub(super) fn with_vleads(mut self, v: Option<std::sync::Arc<super::vlead::VLeads>>) -> Self {
+        if let Some(l) = &v {
+            l.seat_drop.reset();
+        }
         self.vleads = v;
         self
     }
