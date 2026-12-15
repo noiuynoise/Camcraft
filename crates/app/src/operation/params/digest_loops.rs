@@ -1,4 +1,5 @@
-//! The digest of a 2D Adaptive's loop sides and stock contour.
+//! The digest of a 2D Adaptive's loop sides, stock contour and planner
+//! settings (`write_tune`, moved from `digest.rs` for the line law).
 //! Provenance: our own staleness model (`stamp`); no vendor material.
 
 /// The loop sides and the stock contour of a 2D Adaptive: written only when
@@ -42,4 +43,16 @@ fn write_picked(picks: &[crate::operation::GeoSel], side: crate::operation::Stoc
         g.feature.hash(h);
     }
     side.hash(h);
+}
+
+/// 2D Adaptive's settings over its planners (plan A8, A9): each written only
+/// when set, so every earlier operation keeps its digest.
+pub(super) fn write_tune(t: &crate::links::AdaptiveTune, h: &mut std::hash::DefaultHasher) {
+    use std::hash::Hasher;
+    for (tag, v) in [(0xA7, t.microlift), (0xA8, t.link_feed), (0xA9, t.min_radius), (0xAA, t.vlead_in), (0xAB, t.vlead_out), (0xAC, t.xy_lead)] {
+        if let Some(v) = v {
+            h.write_u8(tag);
+            super::digest::w(h, v);
+        }
+    }
 }

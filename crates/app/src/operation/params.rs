@@ -322,7 +322,7 @@ impl OpParams {
                 if *method == crate::machining2d::AdaptiveMethod::Steered {
                     h.write_u8(0xA7);
                 }
-                digest::write_tune(tune, h);
+                digest_loops::write_tune(tune, h);
                 // #1733: written only when ON, as for the pocket.
                 if *blend_turns {
                     h.write_u8(0xB1);
