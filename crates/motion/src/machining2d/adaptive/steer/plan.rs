@@ -17,7 +17,7 @@ use super::path::{End, INSET, Law, RADIUS_TOL, Start, Steer, densified, head_hol
 
 /// The steering turn (mm) where no minimum cutting radius is asked: the
 /// sharpest gate 2 ran at.
-pub(super) const FREE_TURN: f64 = 0.5;
+pub(in crate::machining2d) const FREE_TURN: f64 = 0.5;
 /// One step of the cutter (mm).
 const STEP: f64 = 0.2;
 /// The cut tolerance the grid is sized by (mm).
@@ -699,10 +699,6 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     Ok(Plan { keep: map.keep, reach: map.reach, walks, links, notes, stop, limit: law.limit, bite: law.bite, rest_pct, cell, left, closed_pct })
 }
 
-/// The smallest helix (mm) a piece cut off from air is entered by: one of
-/// 2 mm leaves no room to turn out at a 2 mm minimum cutting radius.
-const PIECE_HELIX: f64 = 3.0;
-
 /// A component of the legal centres: its fence, a point to name it by (the
 /// middle of its bounds) and whether it was tried.
 struct Piece {
@@ -767,14 +763,14 @@ fn share(grid: &Grid, fence: &Fence, initial: usize) -> f64 {
 
 /// The way into the first untried piece of the legal centres that holds
 /// standing stock and no open floor (cut off from air and from the cleared
-/// floor), by a helix restricted to that piece; the piece's index with it.
+/// floor), by the op's entry (`e`, as set: a helix of its radius, or a
+/// plunge at 0) restricted to that piece; the piece's index with it.
 /// A piece that refuses the helix is marked tried and named in a note
 /// with its share of the stock.
 #[allow(clippy::too_many_arguments)]
 fn piece_entry(
     grid: &Grid, pieces: &mut [Piece], r: f64, turn: f64, climb: bool, e: Entry, tool: Option<Point2>, initial: usize, notes: &mut Vec<String>,
 ) -> Option<(Link, (Point2, f64), Start, usize)> {
-    let e = Entry { helix_r: e.helix_r.max(PIECE_HELIX).max(turn), ..e };
     for (i, p) in pieces.iter_mut().enumerate().filter(|(_, p)| !p.tried) {
         let pct = share(grid, &p.fence, initial);
         if pct <= 0.0 {

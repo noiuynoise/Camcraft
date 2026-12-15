@@ -29,7 +29,12 @@ pub(super) const DESCENT: MoveRole = MoveRole::Descent { in_air: false };
 /// helix circle of the seat the planner proved free (`EntryRoom::in_air`: the
 /// tool's disc about every point of that circle is off the stock).
 pub(super) fn plunge_role(m: &super::levels::Motion, p: Point2) -> MoveRole {
-    MoveRole::Descent { in_air: m.air_seat.is_some_and(|(s, r)| (s.x - p.x).hypot(s.y - p.y) <= r + SEAT_SLACK) }
+    MoveRole::Descent { in_air: in_seat(m, p) }
+}
+
+/// Does `p` stand inside the helix circle of the seat proved in free air?
+pub(super) fn in_seat(m: &super::levels::Motion, p: Point2) -> bool {
+    m.air_seat.is_some_and(|(s, r)| (s.x - p.x).hypot(s.y - p.y) <= r + SEAT_SLACK)
 }
 
 /// The role of a helix about `center`: in air, as a whole, where it is the
