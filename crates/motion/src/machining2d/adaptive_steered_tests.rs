@@ -218,15 +218,93 @@ fn refuses_real_shapes_that_cross() {
     }
 }
 
-/// A walk 0 in material (the area sits inside the stock, no open side) is
-/// refused by name.
+/// Count the helix descents of a path: runs of `Descent { in_air: false }`
+/// moves that go down while they move sideways.
+fn helix_runs(path: &Toolpath) -> usize {
+    let rs = roles(path);
+    let mut runs = 0;
+    let mut inside = false;
+    for (i, r) in rs.iter().enumerate() {
+        let m = &path.moves[i];
+        let spiral = *r == Some(MoveRole::Descent { in_air: false }) && m.to.z < m.from.z - 1e-9 && ((m.to.x - m.from.x).hypot(m.to.y - m.from.y)) > 1e-6;
+        if spiral && !inside {
+            runs += 1;
+        }
+        inside = spiral;
+    }
+    runs
+}
+
+/// Generate `area` in `stock` through the op, judge the posted path, and
+/// return it with its helix count. Panics with the refusal or the blocking
+/// warnings.
+fn helix_case(id: &str, area: &Region, stock: &Region, p: &PocketParams, cc: bool) -> (SteeredOut, usize) {
+    let out = run(area, stock, p, cc).unwrap_or_else(|e| panic!("{id}: {e}"));
+    let path = &out.path.0;
+    let w = judged(path, area, stock, cc);
+    let block: Vec<&Warning> = w.iter().filter(|w| w.blocks_post()).collect();
+    assert!(block.is_empty(), "{id}: blocking {block:?}");
+    assert!(!w.iter().any(|w| matches!(w, Warning::CenterCutPlunge { .. } | Warning::AirDescentHitsStock { .. })), "{id}: V2/V3 {w:?}");
+    let rs = roles(path);
+    assert!(rs.contains(&Some(MoveRole::Cut)), "{id}: no cut");
+    let n = helix_runs(path);
+    (out, n)
+}
+
+/// The closed pocket (no air side) enters with a helix at walk 0 on each Z
+/// level, at no minimum radius and at 2 mm, on a tool that is not
+/// centre-cutting: generates, nothing blocking, named in the notes.
 #[test]
-fn refuses_closed_pocket() {
-    let area = rect(-20.0, -20.0, 20.0, 20.0);
-    let stock = rect(-50.0, -50.0, 50.0, 50.0);
-    let p = params(Entry3D::Helix, None, true);
-    let e = run(&area, &stock, &p, true).expect_err("a closed pocket is refused");
-    assert!(e.contains("adaptive (steered)") && e.contains("closed pocket"), "{e}");
+fn closed_pocket_enters_with_a_helix() {
+    let area = rect(-15.0, -15.0, 15.0, 15.0);
+    let stock = rect(-30.0, -30.0, 30.0, 30.0);
+    for rho in [None, Some(2.0)] {
+        let mut p = params(Entry3D::Helix, rho, false);
+        p.stepdown = TOP / 3.0;
+        let (out, n) = helix_case(&format!("POCKET {rho:?}"), &area, &stock, &p, false);
+        let path = &out.path.0;
+        assert!(n >= 3, "POCKET {rho:?}: {n} helices for three levels");
+        assert!(path.notes.iter().any(|t| t.contains("helix") && t.contains("exempt from the radial load limit")), "POCKET {rho:?}: no helix note {:?}", path.notes);
+        let z: Vec<f64> = path.moves.iter().filter(|m| (m.to.z - m.from.z).abs() < 1e-9).map(|m| m.to.z).collect();
+        for lv in [TOP * 2.0 / 3.0, TOP / 3.0, 0.0] {
+            assert!(z.iter().any(|v| (v - lv).abs() < 1e-6), "POCKET {rho:?}: no level at {lv}");
+        }
+    }
+}
+
+/// E5 and P5 at 2 mm plan a helix for a piece cut off from the air after
+/// walk 0 (at no minimum radius they plan none): the adapter maps it, the
+/// path judges clean. A piece helix is 3 mm (the planner's floor), and the
+/// op flies 3 mm.
+#[test]
+fn pieces_cut_off_enter_with_a_helix() {
+    let all = crate::machining2d::adaptive::air_zones_fixtures::sheet_fixtures();
+    for id in ["E5", "P5"] {
+        let f = all.iter().find(|f| f.id == id).unwrap_or_else(|| panic!("no fixture {id}"));
+        let mut p = params(Entry3D::Helix, Some(2.0), false);
+        p.optimal_load = f.load;
+        p.helix_radius = 3.0;
+        let (out, n) = helix_case(id, &f.area, &f.stock, &p, false);
+        assert!(n >= 1, "{id}: no helix");
+        assert!(out.path.0.notes.iter().any(|t| t.contains("cut off from the air entered with a helix")), "{id}: {:?}", out.path.0.notes);
+    }
+}
+
+/// A piece helix the op does not fly at its radius is refused by name, not
+/// shrunk: E5's 2 mm plan (a 3 mm piece helix) posted with the op's helix
+/// radius set to 2.5 mm.
+#[test]
+fn piece_helix_radius_mismatch_is_refused_by_name() {
+    let all = crate::machining2d::adaptive::air_zones_fixtures::sheet_fixtures();
+    let Some(f) = all.iter().find(|f| f.id == "E5") else { panic!("no fixture E5") };
+    let mut p = params(Entry3D::Helix, Some(2.0), false);
+    p.optimal_load = f.load;
+    let (mut pz, ask) = prepared(&p);
+    let pl = crate::machining2d::adaptive::steer::plan::plan(&f.area, &f.stock, &ask, pz.optimal_load, false, Default::default()).expect("E5 plans");
+    assert!(pl.links.iter().any(|(i, l)| *i > 0 && l.kind == LinkKind::Helix), "E5 at 2 mm plans a piece helix");
+    pz.helix_radius = 2.5;
+    let e = post(&f.area, &pz, &side(&f.stock), &f.stock, &ask, &pl).err().map(|e| e.to_string()).unwrap_or_else(|| panic!("a 2.5 mm op helix is refused"));
+    assert!(e.contains("needs a radius of 3.00 mm") && e.contains("set the helix radius to 3.00 mm"), "{e}");
 }
 
 /// No stock outline: refused before anything is planned.
@@ -239,8 +317,8 @@ fn refuses_no_stock() {
     assert!(e.contains("no stock outline"), "{e}");
 }
 
-/// A hand-built plan with a Helix or a Plunge link after walk 0 is refused
-/// by the mapper, by name.
+/// A hand-built plan with a malformed Helix link (one leg, not a helix the
+/// mapper can read) or a Plunge link after walk 0 is refused by the mapper.
 #[test]
 fn mapper_refuses_helix_and_plunge_links() {
     let (_, stock) = slot();
@@ -374,3 +452,4 @@ fn multi_leg_links_map_and_a_broken_one_is_refused() {
     let bad = mapped(&plan, &stock, 1.0, Rule::Tail);
     assert!(matches!(&bad, Err(e) if e.contains("does not start where")), "{:?}", bad.err());
 }
+

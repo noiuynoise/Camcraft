@@ -17,7 +17,7 @@ use super::path::{End, INSET, Law, RADIUS_TOL, Start, Steer, min_radius, smoothe
 
 /// The steering turn (mm) where no minimum cutting radius is asked: the
 /// sharpest gate 2 ran at.
-pub(super) const FREE_TURN: f64 = 0.5;
+pub(in crate::machining2d) const FREE_TURN: f64 = 0.5;
 /// One step of the cutter (mm).
 const STEP: f64 = 0.2;
 /// The cut tolerance the grid is sized by (mm).

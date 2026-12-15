@@ -449,11 +449,13 @@ pub(super) fn entry(grid: &Grid, hard: &Fence, r: f64, turn: f64, climb: bool, e
         return Ok((Link { kind: LinkKind::Plunge, legs, by_part: false, by_stock: false }, (c, r), Start { pose: Pose { p: c, u: Point2::new(1.0, 0.0) }, straight: 0.0 }));
     }
     // Counter-clockwise for climb: the stock outside the helix is then on
-    // the right of the pass that leaves it at angle 0.
+    // the right of the pass that leaves it. It leaves on the west side, at
+    // `c - (rh, 0)`: the ladder that posts it looks for the helix centre due
+    // east of the pass start first, so it finds `c`.
     let s = if climb { 1.0 } else { -1.0 };
     let n = ((HELIX_TOP / HELIX_PITCH).ceil() as usize).max(1) * HELIX_CHORDS;
     let at = |j: usize| {
-        let a = s * TAU * (j as f64 - n as f64) / HELIX_CHORDS as f64;
+        let a = std::f64::consts::PI + s * TAU * (j as f64 - n as f64) / HELIX_CHORDS as f64;
         (Point2::new(c.x + rh * a.cos(), c.y + rh * a.sin()), HELIX_TOP * (n - j) as f64 / n as f64)
     };
     let (h0, _) = at(0);
@@ -464,6 +466,6 @@ pub(super) fn entry(grid: &Grid, hard: &Fence, r: f64, turn: f64, climb: bool, e
         legs.push(Leg { a, za, b, zb });
     }
     let (p, _) = at(n);
-    let start = Start { pose: Pose { p, u: Point2::new(0.0, s) }, straight: 0.0 };
+    let start = Start { pose: Pose { p, u: Point2::new(0.0, -s) }, straight: 0.0 };
     Ok((Link { kind: LinkKind::Helix, legs, by_part: false, by_stock: false }, (c, r + rh), start))
 }

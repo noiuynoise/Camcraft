@@ -14,8 +14,8 @@ use crate::geo2d::{Point2, Region};
 use crate::machining3d::LevelSeam;
 
 use super::adaptive::steer::grid::Grid;
-use super::adaptive::steer::link::{GOUGE_TOL, LINK_FIT, LinkKind};
-use super::adaptive::steer::plan::{Caps, Plan, Stop, plan};
+use super::adaptive::steer::link::{GOUGE_TOL, LINK_FIT, Leg, Link, LinkKind};
+use super::adaptive::steer::plan::{Caps, FREE_TURN, Plan, Stop, plan};
 use super::adaptive::zones::Map;
 use super::adaptive::{Return, Travel, ZoneAsk, boundary_dist, first_crossing, lifts};
 use super::adaptive_auto_air::WithAir;
@@ -72,26 +72,53 @@ fn gates(p: &PocketParams, walks: &[Vec<Point2>], plan: &Plan, limit: f64) -> Re
     Ok(())
 }
 
+/// The helix descent angle (degrees) when neither the op nor the tool sets
+/// one (decisions.md DI).
+const HELIX_ANGLE_DEFAULT: f64 = 20.0;
+/// The helix radius (mm) when a minimum cutting radius is set and the op's
+/// radius is smaller (decisions.md U-helix-r).
+const HELIX_R_MIN_RADIUS: f64 = 3.0;
+
 /// The params with the entry read as a helix (so the seed descends in the
-/// air for both kinds of tool), and the planner's ask.
+/// air for both kinds of tool, and stock no start reaches from air is
+/// entered by a helix), and the planner's ask.
+///
+/// The helix radius is the op's, at least the minimum cutting radius and
+/// [`HELIX_R_MIN_RADIUS`] when one is set; the ladder flies that radius
+/// only (`helix_min_radius` 0: never shrunk). Its angle is the op's helix
+/// angle or pitch, else the ramp angle, else [`HELIX_ANGLE_DEFAULT`]; its
+/// feed the plunge feed (a descent in material); its sense the plan's
+/// (counter-clockwise for climb).
 fn prepared(p: &PocketParams) -> (PocketParams, ZoneAsk) {
-    let pz = PocketParams { entry: Entry3D::Helix, ..*p };
+    let mut pz = PocketParams { entry: Entry3D::Helix, ..*p };
     let helix_r = match pz.links.tune.min_radius {
-        Some(rho) => 3.0_f64.max(rho),
-        None => pz.helix_radius.max(0.0),
+        Some(rho) => pz.helix_radius.max(rho).max(HELIX_R_MIN_RADIUS),
+        None => pz.helix_radius.max(FREE_TURN),
     };
+    pz.helix_radius = helix_r;
+    let ap = &mut pz.links.approach;
+    ap.helix_min_radius = 0.0;
+    if !(ap.helix_angle > 0.0 || ap.helix_pitch > 0.0) {
+        ap.helix_angle = if ap.ramp_angle > 0.0 { ap.ramp_angle } else { HELIX_ANGLE_DEFAULT };
+    }
+    ap.ramp_feed = if ap.plunge_feed > 0.0 { ap.plunge_feed } else { p.plunge_feed };
+    ap.helix_cw = !p.climb;
     let ask = zone_ask(&pz, pz.optimal_load * (1.0 + PLAN_TOL), helix_r, None);
     (pz, ask)
 }
 
 /// The steered adaptive op: plan with `steer`, map, gate, post.
 ///
-/// The descent is one straight run in the air at the first cut's start,
-/// whatever the op's entry setting (the mapper tags it `Descent { in_air }`);
-/// the entry is read as a helix on a copy so a non-centre-cutting tool keeps
-/// that seat. Refused: a bad setup, no stock outline, a walk 0 in material
-/// (a closed pocket), a helix or plunge restart, a plan a gate refuses, a
-/// mapped link the emitter refuses.
+/// The descent is one straight run in the air at the first cut's start
+/// when the plan finds air (the mapper tags it `Descent { in_air }`). Stock
+/// no start reaches from air (a closed pocket at walk 0, a piece cut off
+/// after it) is entered with the plan's helix, flown by the ladder as a
+/// `Descent` in material at the plunge feed, at the op's helix radius (at
+/// least the minimum radius and 3 mm when one is set) and its ramp angle
+/// (20 deg when none is set). Refused by name: a bad setup, no stock
+/// outline, a walk 0 in material with no helix, a straight plunge start,
+/// a helix radius the op does not fly, a plan a gate refuses, a mapped link
+/// the emitter refuses, a helix the ladder swaps for another entry.
 pub fn adaptive_op_steered(
     region: &Region,
     p: &PocketParams,
@@ -114,15 +141,40 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     let r = 0.5 * pz.tool_diameter;
     let rho = pz.links.tune.min_radius;
     let Some(&seed) = steered.walks.first().and_then(|w| w.pts.first()) else { return Err(refuse("the plan has no walk")) };
-    if !in_air(stock, seed, r) {
+    let walk0_helix = steered.links.iter().any(|(i, l)| *i == 0 && l.kind == LinkKind::Helix);
+    if !walk0_helix && !in_air(stock, seed, r) {
         return Err(refuse(format!(
-            "the first cut starts in the material at ({:.2}, {:.2}) (a closed pocket): not supported yet",
+            "the first cut starts in the material at ({:.2}, {:.2}) and the plan has no helix into it",
             seed.x, seed.y
         )));
     }
+    // The helix radius against the tool (`PocketParams::validate`'s cap) on
+    // the radius the op flies.
+    pz.validate().map_err(|e| refuse(format!("the helix entry: {e}")))?;
     let map = Map::new(region, stock, ask).map_err(|e| refuse(format!("the legal centres: {e}")))?;
     let lift = pz.links.tune.lift();
-    let (mut planned, _, _) = mapped_on(steered, &map.legal, lift, Rule::Tail, Some(r)).map_err(refuse)?;
+    let (mut planned, vias, origin) = mapped_on(steered, &map.legal, lift, Rule::Tail, Some(r)).map_err(refuse)?;
+    // Every helix the plan put in must be the one the ladder flies: the op's
+    // radius, never shrunk or swapped for another entry.
+    let mut helices = 0usize;
+    for (k, v) in vias.iter().enumerate() {
+        if *v != Via::Helix {
+            continue;
+        }
+        helices += 1;
+        let wi = origin.get(k).map_or(usize::MAX, |o| o.0);
+        let link = steered.links.iter().find(|(i, l)| *i == wi && l.kind == LinkKind::Helix).map(|(_, l)| l);
+        let s = steered.walks.get(wi).and_then(|w| w.pts.first());
+        let Some((_, rh)) = link.zip(s).and_then(|(l, &s)| helix_of(l, s)) else {
+            return Err(refuse(format!("the helix onto walk {wi} cannot be read back")));
+        };
+        if (rh - pz.helix_radius).abs() > HELIX_R_TOL {
+            return Err(refuse(format!(
+                "the helix onto walk {wi} needs a radius of {rh:.2} mm; the op flies {:.2} mm (set the helix radius to {rh:.2} mm)",
+                pz.helix_radius
+            )));
+        }
+    }
     gates(pz, &planned.0, steered, ask.limit)?;
     // What the plan leaves, said as notes.
     let mut left = super::zone_left::left_uncut(region, stock, &map.legal, pz)?;
@@ -148,6 +200,13 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
         Some((planned, open.clone())),
     )
     .map_err(|e| refuse(format!("the emitter refuses the mapped plan: {e}")))?;
+    // A helix the ladder could not fly as planned falls back to another
+    // entry and says so in a note: refused here, never posted silently.
+    if helices > 0
+        && let Some(n) = path.notes.iter().find(|n| super::entry_warn::is_entry_stand_in(n) || ENTRY_FALLBACKS.iter().any(|f| n.contains(f)))
+    {
+        return Err(refuse(format!("the helix entry was not flown as planned: {n}")));
+    }
     // Counted after the arc fit, as posted: the path holds every level.
     let t = travel(&path);
     if let Some(why) = over_budget(&t, 1) {
@@ -188,6 +247,9 @@ fn travel(path: &Toolpath) -> Travel {
 pub(in crate::machining2d) enum Via {
     /// Walk 0, a straight descent in the air at its first point.
     Air,
+    /// A helix into stock no start reaches from air: walk 0 in a closed
+    /// pocket, or a piece cut off from the air (the ladder's solid restart).
+    Helix,
     /// A floor link lifted to rung `k` of `lifts(l)`.
     Floor(usize),
     /// A floor link that crosses an earlier link leg on every rung: high.
@@ -280,9 +342,12 @@ fn tail_segs(poly: &[Point2], h: f64) -> Vec<Seg> {
 /// loop). A loop walk is one Cut walk for each loop (its cutting half and
 /// taper, `Walk::spans`), joined by the loop's way-back as a lifted link
 /// (seam map §7, step 2). `open`: the legal centres; `lift`: the
-/// microlift's base lift. Refused by name: an empty plan, a helix or plunge
-/// link (walk 0 in a closed pocket, or a later restart), a walk with no
-/// link or two.
+/// microlift's base lift. A helix link (walk 0 in a closed pocket, or a
+/// piece cut off from the air) is mapped as `Via::Helix`: the ladder's
+/// solid restart at the walk start, its cleared disc replayed on the grid.
+/// Refused by name: an empty plan, a plunge link, a helix that is not a
+/// helix onto the walk start, a walk 0 link that is not a helix, a walk
+/// with no link or two.
 #[cfg(test)]
 pub(in crate::machining2d) fn mapped(p: &Plan, open: &Region, lift: f64, rule: Rule) -> Result<Mapped, String> {
     mapped_on(p, open, lift, rule, None)
@@ -316,12 +381,22 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
     let n = items.len();
     let Some(&seed) = items.first().and_then(|w| w.pts.first()) else { return Err("the plan has no walk".into()) };
     let mut into = vec![None; p.walks.len()];
+    // Each helix entry (walk 0 in a closed pocket, or a piece cut off from
+    // the air): its centre and radius, read off its legs.
+    let mut helix: Vec<Option<(Point2, f64)>> = vec![None; p.walks.len()];
     for (i, l) in &p.links {
-        if *i == 0 || *i >= p.walks.len() {
-            return Err(format!("a {:?} link onto walk {i}: walk 0 enters from the air only here", l.kind));
+        if *i >= p.walks.len() {
+            return Err(format!("a {:?} link onto walk {i}: the plan has {} walks", l.kind, p.walks.len()));
         }
-        if matches!(l.kind, LinkKind::Helix | LinkKind::Plunge) {
-            return Err(format!("a {:?} restart onto walk {i}: no Return fits it (seam map §7, refuse by name)", l.kind));
+        if l.kind == LinkKind::Plunge {
+            return Err(format!("a straight plunge start onto walk {i}: refused, also with a centre-cutting tool (a helix enters the stock)"));
+        }
+        if *i == 0 && l.kind != LinkKind::Helix {
+            return Err(format!("a {:?} link onto walk 0: walk 0 enters from the air or by a helix only", l.kind));
+        }
+        if l.kind == LinkKind::Helix {
+            let Some(&s) = p.walks[*i].pts.first() else { return Err(format!("walk {i} is empty")) };
+            helix[*i] = Some(helix_of(l, s).ok_or_else(|| format!("the helix onto walk {i} has no turn about its start"))?);
         }
         if into[*i].replace(l).is_some() {
             return Err(format!("two links onto walk {i}"));
@@ -338,15 +413,32 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
     let mut grid = match proof {
         Some(r) => {
             let mut g = Grid::new(&p.reach, p.cell).map_err(|e| format!("the replay of the plan's grid: {e}"))?;
+            if let Some((c, rh)) = helix[0] {
+                g.cut(c, c, r + rh);
+            }
             cut_item(&mut g, &items[0].pts, r);
             Some((g, r))
         }
         None => None,
     };
     let mut joins = vec![None];
-    let mut vias = vec![Via::Air];
+    let mut vias = vec![if helix[0].is_some() { Via::Helix } else { Via::Air }];
     for i in 1..n {
         let (Some(&a), Some(&b)) = (items[i - 1].pts.last(), items[i].pts.first()) else { return Err(format!("walk {i} is empty")) };
+        // A piece cut off from the air: no join, so the ladder lifts and
+        // enters it by its solid restart, the helix at the pass start
+        // (centre due east of it, as the planner put it).
+        if items[i].back.is_none()
+            && let Some((c, rh)) = helix[items[i].origin.0]
+        {
+            joins.push(None);
+            vias.push(Via::Helix);
+            if let Some((g, r)) = grid.as_mut() {
+                g.cut(c, c, *r + rh);
+                cut_item(g, &items[i].pts, *r);
+            }
+            continue;
+        }
         let (poly, back, kind) = match &items[i].back {
             Some(v) => (v.clone(), true, LinkKind::Floor),
             None => {
@@ -461,17 +553,78 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
     }
     let origin: Vec<(usize, usize)> = items.iter().map(|it| it.origin).collect();
     let walks: Vec<Vec<Point2>> = items.into_iter().map(|it| it.pts).collect();
-    // As `seated` builds it with a helix radius of 0: the triangle the
-    // ladder's `dive_room` finds the seed in, and the room about it.
-    let tess = triangle_about(seed, 0.01).map_err(|e| e.to_string())?;
-    let found = dive_room(&tess, 0.0).ok_or("no dive room in the seat's triangle")?;
-    if dist(found, seed) > 1e-6 {
-        return Err(format!("the seat's triangle finds ({:.6},{:.6}), not the seed", found.x, found.y));
-    }
-    let seat = EntryRoom { seed: found, clear: boundary_dist(open, found) - 1e-6, helix_r: 0.0, tess, in_air: true };
     let mut notes = p.notes.iter().map(|s| format!("adaptive (steered): {s}")).collect::<Vec<_>>();
-    notes.push(format!("adaptive (steered): descends straight in the air at ({:.2}, {:.2}) whatever the entry setting", seed.x, seed.y));
+    let seat = match helix[0] {
+        // Walk 0 in the material (a closed pocket): seated as
+        // `pocket_hsm::choose_entry` seats a helix, its centre the seed and
+        // the first pass starting at `seed - (rh, 0)` on the cleared disc.
+        Some((c, rh)) => {
+            let tess = triangle_about(c, rh + 0.01).map_err(|e| e.to_string())?;
+            let found = dive_room(&tess, rh + 1e-3).ok_or("no dive room in the helix seat's triangle")?;
+            if dist(found, c) > 1e-6 {
+                return Err(format!("the helix seat's triangle finds ({:.6},{:.6}), not the helix centre", found.x, found.y));
+            }
+            notes.push(format!(
+                "adaptive (steered): enters the closed pocket with a helix of radius {rh:.2} mm about ({:.2}, {:.2}); the helix descent is exempt from the radial load limit, the first pass starts tangent on its cleared disc",
+                c.x, c.y
+            ));
+            EntryRoom { seed: found, clear: boundary_dist(open, found) - 1e-6, helix_r: rh, tess, in_air: false }
+        }
+        // As `seated` builds it with a helix radius of 0: the triangle the
+        // ladder's `dive_room` finds the seed in, and the room about it.
+        None => {
+            let tess = triangle_about(seed, 0.01).map_err(|e| e.to_string())?;
+            let found = dive_room(&tess, 0.0).ok_or("no dive room in the seat's triangle")?;
+            if dist(found, seed) > 1e-6 {
+                return Err(format!("the seat's triangle finds ({:.6},{:.6}), not the seed", found.x, found.y));
+            }
+            notes.push(format!("adaptive (steered): descends straight in the air at ({:.2}, {:.2}) whatever the entry setting", seed.x, seed.y));
+            EntryRoom { seed: found, clear: boundary_dist(open, found) - 1e-6, helix_r: 0.0, tess, in_air: true }
+        }
+    };
+    let pieces = helix.iter().skip(1).flatten().count();
+    if pieces > 0 {
+        notes.push(format!(
+            "adaptive (steered): {pieces} piece(s) cut off from the air entered with a helix at the pass start; the helix descent is exempt from the radial load limit"
+        ));
+    }
     Ok(((walks, notes, PocketStrategy::Adaptive, Some(seat), joins), vias, origin))
+}
+
+/// How far a plan helix's radius may sit from the op's (mm).
+const HELIX_R_TOL: f64 = 1e-6;
+
+/// Notes of an entry flown otherwise than asked, beside the stand-in tails
+/// of `entry_warn` (`is_entry_stand_in`): a shrunk helix, a helix moved off
+/// the pass start, an entry from the air outside the stock box.
+const ENTRY_FALLBACKS: [&str; 4] = [
+    "fits only under its radius",
+    "fits only away from the pass start",
+    "would cross prior cuts",
+    "outside the stock box instead",
+];
+
+/// The fewest descending chords a helix link has (one turn of the
+/// planner's helix is 32).
+const HELIX_MIN_CHORDS: usize = 8;
+
+/// A helix link's centre and radius, read off its descending chords: the
+/// pass starts at `s`, on the west side of the circle (`link::entry`), so
+/// the centre is `s + (rh, 0)`. `None` when the link has too few chords or
+/// one leaves the circle.
+fn helix_of(l: &Link, s: Point2) -> Option<(Point2, f64)> {
+    let chords: Vec<&Leg> = l.legs.iter().filter(|g| g.zb < g.za && dist(g.a, g.b) > 1e-12).collect();
+    if chords.len() < HELIX_MIN_CHORDS {
+        return None;
+    }
+    let ends = || chords.iter().flat_map(|g| [g.a, g.b]);
+    let rh = 0.5 * ends().map(|q| dist(q, s)).fold(0.0, f64::max);
+    if !(rh.is_finite() && rh > 1e-9) {
+        return None;
+    }
+    let c = Point2::new(s.x + rh, s.y);
+    let tol = 1e-6 * rh.max(1.0);
+    ends().all(|q| (dist(q, c) - rh).abs() <= tol).then_some((c, rh))
 }
 
 /// Back-offs (in lifts) tried for a high return's ramp, longest first.
