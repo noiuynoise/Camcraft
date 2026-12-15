@@ -167,6 +167,23 @@ fn steered_s_u_stock_generates_at_three_z_levels_and_posts() {
     }
 }
 
+/// Under a 2 mm minimum radius, ACC-2, S and T generate through the Steered
+/// arm with no tight-turn refusal (the cut moves hold 2 mm as the post gate
+/// reads them, not only the planner's 3-point check), pass verify with no
+/// warning that holds the post, and post NC. T is the diamond that touches
+/// the stock's +X edge at a point. One Z level: top 5, bottom 0, step 5.
+#[test]
+fn steered_acc2_s_t_hold_a_2mm_minimum_radius_and_post() {
+    let r2 = |f: Fixture| Fixture { top: 5.0, bottom: 0.0, stepdown: 5.0, asks: Asks { min_radius: Some(2.0), ..NONE }, ..steered(f) };
+    check("ACC-2 r2", &made_of(run(&r2(acc2()))));
+    let s = r2(s_fixture(5.0, 0.0, 5.0));
+    check("S r2", &s_run(&s).unwrap_or_else(|e| panic!("S r2: {e}")));
+    let mut t = r2(acc2());
+    t.part.wall = vec![(35.0, 0.0), (15.0, 20.0), (-5.0, 0.0), (15.0, -20.0)];
+    t.stock = ((-35.0, -35.0), (35.0, 35.0));
+    check("T r2", &made_of(run(&t)));
+}
+
 /// Generate `f` with `edit` applied to the lowered operation; the refusal text.
 fn refusal(edit: impl Fn(&mut Lowered)) -> String {
     let f = steered(acc2());

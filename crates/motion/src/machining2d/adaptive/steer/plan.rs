@@ -13,7 +13,7 @@ use super::grid::{Grid, cell_for};
 use super::link::{self, Entry, Feature, Link, LinkKind, Want};
 use super::loops;
 use super::overlap::Cutter;
-use super::path::{End, INSET, Law, RADIUS_TOL, Start, Steer, min_radius, smoothed_holding};
+use super::path::{End, INSET, Law, RADIUS_TOL, Start, Steer, densified, head_holds, min_radius, smoothed_holding};
 
 /// The steering turn (mm) where no minimum cutting radius is asked: the
 /// sharpest gate 2 ran at.
@@ -143,7 +143,15 @@ const fn asked_only() -> bool {
 pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, load: f64, centre_cut: bool, caps: Caps) -> Result<Plan, String> {
     let map = Map::new(area, stock, ask).map_err(|e| format!("map: {e}"))?;
     let r = ask.r;
-    let turn = ask.tune.min_radius.unwrap_or(FREE_TURN);
+    // Under a minimum radius `rho` the passes are steered a hair wider: a
+    // corner between two steps of a turn at `turn` is drawn rounded
+    // ([`densified`]) at about `turn·cos(STEP/2·turn)`, half a step's sagitta
+    // under it, so steering at `rho + STEP²/8·rho` and the tolerance keeps
+    // the drawn arcs at `rho` or wider.
+    let rho = ask.tune.min_radius;
+    let turn = rho.map_or(FREE_TURN, |m| m + STEP * STEP / (8.0 * m) + RADIUS_TOL);
+    // Under a minimum radius the walks are drawn to its arc tolerance.
+    let dense = ask.tune.min_radius.map(crate::machining2d::min_turn::fine);
     let law = Law { r, target: load, limit: ask.limit, bite: ask.bite, turn, climb: ask.climb, step: STEP };
     if !(load.is_finite() && load > law.bite && load <= law.limit && turn.is_finite() && turn > 0.0) {
         return Err(format!("the steered plan needs a load over the bite and up to the limit, and a turn above 0 (load {load}, turn {turn})"));
@@ -427,7 +435,9 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                     // X a hair before a point reads as a turn tighter
                     // than the radius there: the cut goes on from X to
                     // the next point that holds it.
-                    while p.len() >= 3 && p.get(..3).is_some_and(|q| min_radius(q) < law.turn - RADIUS_TOL) {
+                    // Under a minimum radius the corner after X must also
+                    // hold as the gate reads it, once rounded.
+                    while p.len() >= 3 && p.get(..3).is_some_and(|q| min_radius(q) < law.turn - RADIUS_TOL || rho.is_some_and(|m| !head_holds(&p, m))) {
                         p.remove(1);
                     }
                 }
@@ -473,13 +483,30 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
         for (i, piece) in &parts {
             let into = if *i == 0 || !head.is_empty() { into.clone() } else { (!walks.is_empty() || !got.is_empty()).then(|| link::link(st.grid, &hard, r, from, piece[0])) };
             let at = st.grid.mark();
-            let pts = (0..=3).rev().map(|k| smoothed_holding(piece, law.turn, k)).find(|p| first_crossing(&[&barrier, &done], p).is_none());
+            let fine = |p: Vec<Point2>| match dense {
+                Some(t) => densified(&p, rho.unwrap_or(law.turn), t),
+                None => p,
+            };
+            // Under a minimum radius a round that the gate's own reading
+            // passes comes first; else the first that crosses nothing.
+            let mut tries = (0..=3).rev().map(|k| fine(smoothed_holding(piece, law.turn, k))).filter(|p| first_crossing(&[&barrier, &done], p).is_none());
+            let mut first = None;
+            let pts = loop {
+                match tries.next() {
+                    None => break first,
+                    Some(p) if dense.is_none() || crate::machining2d::min_turn::tight(&p, rho.unwrap_or(law.turn)).is_none() => break Some(p),
+                    Some(p) => {
+                        first.get_or_insert(p);
+                    }
+                }
+            };
             let walked = pts.and_then(|p| st.walk(&p, law.limit).map(|l| (p, l)));
             let (pts, loads, last) = match walked {
                 Some((p, l)) => (p, l, false),
                 None => {
                     st.grid.undo(at);
-                    let raw_p = match first_crossing(&[&barrier, &done], piece) {
+                    let piece = fine(piece.clone());
+                    let raw_p = match first_crossing(&[&barrier, &done], &piece) {
                         Some(n) => &piece[..=n],
                         None => &piece[..],
                     };

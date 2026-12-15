@@ -252,6 +252,19 @@ fn hit(s: Seg, t: Seg) -> bool {
         && seg_cross(s.0, s.1, t.0, t.1)
 }
 
+/// How near (mm) a descending run may pass a lift's foot: `microlift`
+/// lifts at each cut's end in a short chord there, which a ramp that runs
+/// over the foot crosses in the z band they share (the post's crossing law).
+const FOOT_CLEAR: f64 = 1e-3;
+
+/// Segment `s` passes within [`FOOT_CLEAR`] of `p`.
+fn near(s: Seg, p: Point2) -> bool {
+    let (dx, dy) = (s.1.x - s.0.x, s.1.y - s.0.y);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 > 1e-24 { (((p.x - s.0.x) * dx + (p.y - s.0.y) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    dist(Point2::new(s.0.x + t * dx, s.0.y + t * dy), p) <= FOOT_CLEAR
+}
+
 /// The last `h * RUN_PER_RISE` of the polyline, as `microlift::profile`
 /// descends along a traverse: its descending run.
 fn tail_segs(poly: &[Point2], h: f64) -> Vec<Seg> {
@@ -332,6 +345,9 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
     let mut low: Vec<(Seg, usize)> = Vec::new();
     // The descending runs so far (XY), every link's.
     let mut ramps: Vec<Seg> = Vec::new();
+    // The lifts' feet so far (each cut's end), a foot at the start itself left
+    // out: a run that ends on it does not pass over it.
+    let mut feet: Vec<Point2> = Vec::new();
     // The plan's own grid replayed item by item: what stands when a link onto
     // item `i` runs (the planner reads each link on the grid after the earlier
     // walks are cut).
@@ -347,6 +363,8 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
     let mut vias = vec![Via::Air];
     for i in 1..n {
         let (Some(&a), Some(&b)) = (items[i - 1].pts.last(), items[i].pts.first()) else { return Err(format!("walk {i} is empty")) };
+        feet.push(a);
+        let clear_of: Vec<Point2> = feet.iter().copied().filter(|&f| dist(f, b) > FOOT_CLEAR).collect();
         let (poly, back, kind) = match &items[i].back {
             Some(v) => (v.clone(), true, LinkKind::Floor),
             None => {
@@ -387,7 +405,7 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
         let tail_free = |k: usize| {
             rule == Rule::Chord || {
                 let t = tail_segs(&poly, rungs[k]);
-                !t.iter().any(|&s| ramps.iter().any(|&r| hit(s, r)))
+                !t.iter().any(|&s| ramps.iter().any(|&r| hit(s, r)) || clear_of.iter().any(|&f| near(s, f)))
             }
         };
         let floor_rung = (kind == LinkKind::Floor).then(|| (0..rungs.len()).find(|&k| chord_free(k) && tail_free(k))).flatten();
@@ -442,7 +460,7 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
                     }
                 }
                 dirs.push(Point2::new((b.x - c.x) / len, (b.y - c.y) / len));
-                let d0 = ramp_in(grid.as_ref().map(|(g, r)| (g, *r)), b, &dirs, lift).map_err(|e| format!("the return onto item {i}: {e}"))?;
+                let d0 = ramp_in(grid.as_ref().map(|(g, r)| (g, *r)), b, &dirs, lift, &clear_of).map_err(|e| format!("the return onto item {i}: {e}"))?;
                 ramps.push((d0, b));
                 let via = match (kind, by_tail, back) {
                     (_, _, true) => Via::BackHigh,
@@ -495,20 +513,18 @@ fn cut_item(g: &mut Grid, pts: &[Point2], r: f64) {
 /// first back-off is taken whose rapid drop (a full disc at the ramp's top)
 /// and ramp (the capsule `microlift` posts it in, as the feed-link check
 /// takes it: `r - GOUGE_TOL - LINK_FIT`) stand in no stock; none: refused.
-/// Without a grid: the first direction, 3 lifts.
-fn ramp_in(grid: Option<(&Grid, f64)>, b: Point2, dirs: &[Point2], lift: f64) -> Result<Point2, String> {
+/// Without a grid: the first direction, 3 lifts. A ramp that passes over a
+/// lift's foot of `feet` is not taken while another back-off is left.
+fn ramp_in(grid: Option<(&Grid, f64)>, b: Point2, dirs: &[Point2], lift: f64, feet: &[Point2]) -> Result<Point2, String> {
     let at = |d: Point2, f: f64| Point2::new(b.x + f * d.x, b.y + f * d.y);
     let Some(&first) = dirs.first() else { return Err("no heading to ramp in along".into()) };
     let Some((g, r)) = grid else { return Ok(at(first, 3.0 * lift)) };
     let side = r - GOUGE_TOL - LINK_FIT;
     let fits = |d0: Point2| g.clear(d0, d0, r) && g.clear(d0, b, side);
-    for &d in dirs {
-        for f in RAMP_BACKS {
-            let d0 = at(d, f * lift);
-            if fits(d0) {
-                return Ok(d0);
-            }
-        }
+    let off_feet = |d0: Point2| !feet.iter().any(|&p| near((d0, b), p));
+    let backs = || dirs.iter().flat_map(|&d| RAMP_BACKS.iter().map(move |&f| at(d, f * lift)));
+    if let Some(d0) = backs().find(|&d0| off_feet(d0) && fits(d0)).or_else(|| backs().find(|&d0| fits(d0))) {
+        return Ok(d0);
     }
     let d0 = at(first, STRAIGHT);
     if fits(d0) {

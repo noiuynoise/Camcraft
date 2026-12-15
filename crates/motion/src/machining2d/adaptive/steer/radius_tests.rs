@@ -1,12 +1,14 @@
 //! The steered plans never turn tighter than the minimum cutting radius:
 //! the smallest three-point circumradius over the emitted points of every
-//! pass, on ACC-2, S, T and Q at 2 mm. Ours.
+//! pass, and the post gate's own reading of each cut, on ACC-2, S, T and
+//! Q at 2 mm. Ours.
 
 use super::path::RADIUS_TOL;
-use super::plan::{Caps, plan};
+use super::plan::{Caps, cut_spans, plan};
 use super::plan_tests::{ask, shapes};
 use crate::geo2d::Point2;
 use crate::load::DEFAULT_OPTIMAL_LOAD as LOAD;
+use crate::machining2d::min_turn::tight;
 
 /// The smallest circumradius of three consecutive points (mm), read here
 /// on its own, apart from the planner's.
@@ -38,6 +40,15 @@ fn no_pass_turns_under_the_minimum_radius() {
         println!("{id}: {} passes, smallest radius {worst:.4} mm", p.walks.len());
         if worst < RHO - RADIUS_TOL {
             bad.push(format!("{id}: {worst:.4}"));
+        }
+        // And as the post's gate reads each cut (`min_turn::tight`): over
+        // the arc length around each point, not three points alone.
+        for (i, w) in p.walks.iter().enumerate() {
+            for c in cut_spans(&w.pts, &w.spans) {
+                if let Some((r, at)) = tight(&c, RHO) {
+                    bad.push(format!("{id} pass {i}: reads {r:.4} at ({:.3}, {:.3})", at.x, at.y));
+                }
+            }
         }
     }
     assert!(bad.is_empty(), "turns under {RHO} mm: {bad:?}");
