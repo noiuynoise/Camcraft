@@ -137,7 +137,7 @@ fn a_setting_that_means_nothing_is_refused_at_the_door_by_name() {
         let why = edit(tune).expect_err("refused");
         assert!(why.contains(word), "{tune:?}: {why}");
     }
-    assert_eq!(edit(AdaptiveTune { microlift: Some(3.0), link_feed: Some(FAST), min_radius: Some(2.0) }), Ok(()));
+    assert_eq!(edit(AdaptiveTune { microlift: Some(3.0), link_feed: Some(FAST), min_radius: Some(2.0), ..AdaptiveTune::NONE }), Ok(()));
     // An edit asks the same door.
     h.execute(&world, CreateOperation::new(&world, OP, tool_name(&f), l.src.clone(), l.params.clone()).expect("creates"));
     let bad = tuned(Lowered { src: l.src.clone(), params: l.params.clone(), area: l.area.clone() }, AdaptiveTune { link_feed: Some(-5.0), ..none });
@@ -154,7 +154,7 @@ fn the_file_holds_the_settings_only_when_set_and_the_stamp_reads_them() {
     let plain = with(AdaptiveTune::NONE);
     let json = project::params_to_json(&plain.params);
     assert!(keys.iter().all(|k| json["adaptive2_d"].get(k).is_none()), "{json}");
-    let set = with(AdaptiveTune { min_radius: Some(2.0), microlift: Some(0.8), link_feed: Some(FAST) });
+    let set = with(AdaptiveTune { min_radius: Some(2.0), microlift: Some(0.8), link_feed: Some(FAST), ..AdaptiveTune::NONE });
     let json = project::params_to_json(&set.params);
     assert_eq!((&json["adaptive2_d"][keys[0]], &json["adaptive2_d"][keys[1]], &json["adaptive2_d"][keys[2]]), (&json!(0.8), &json!(FAST), &json!(2.0)));
     assert_eq!(project::params_from_json(&json).expect("reads back"), set.params);
