@@ -42,6 +42,8 @@ pub enum SteerStop {
     /// No cap ended the plan, yet `rest_pct` of the stock stands: no start
     /// was found, or the way in was refused (the plan's notes say which).
     Unreached { rest_pct: f64 },
+    /// `count` vertical leads did not fit and were posted as a straight descent.
+    LeadStraight { count: usize },
 }
 
 /// The posted path, and why the plan stopped short, if it did.

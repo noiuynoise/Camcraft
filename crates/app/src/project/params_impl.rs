@@ -366,6 +366,8 @@ impl ParamsDto {
                     min_cutting_radius: tune.min_radius,
                     microlift_height: tune.microlift,
                     link_feed: tune.link_feed,
+                    vertical_lead_in: tune.vlead_in,
+                    vertical_lead_out: tune.vlead_out,
                     rest: (*rest).map(Into::into),
                     corner_relief: cr_to_dto(corner_relief),
                     tilt: (*tilt).map(Into::into),
@@ -1841,6 +1843,8 @@ impl ParamsDto {
                 min_cutting_radius,
                 microlift_height,
                 link_feed,
+                vertical_lead_in,
+                vertical_lead_out,
                 blend_turns,
                 blend_radius,
                 rest,
@@ -1891,7 +1895,7 @@ impl ParamsDto {
                     return_feed: *return_feed,
                     loop_width: *loop_width,
                 },
-                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed },
+                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed, vlead_in: *vertical_lead_in, vlead_out: *vertical_lead_out },
                 blend_turns: *blend_turns,
                 blend_radius: *blend_radius,
                 rest: (*rest).map(Into::into),
@@ -3193,3 +3197,31 @@ mod face_holes_law {
     }
 }
 
+
+#[cfg(test)]
+mod vlead_file_law {
+    use super::*;
+
+    fn adaptive(i: Option<f64>, o: Option<f64>) -> OpParams {
+        let kind = crate::operation::KindInfo::ALL.iter().position(|k| k.ty == crate::operation::OpType::Adaptive2D).unwrap_or(0);
+        let mut p = crate::operation::seed_params(kind);
+        if let OpParams::Adaptive2D { tune, .. } = &mut p {
+            tune.vlead_in = i;
+            tune.vlead_out = o;
+        }
+        p
+    }
+
+    /// Unset stays absent in the file; set survives a round trip.
+    #[test]
+    fn the_file_carries_the_vertical_lead_radii_only_when_set() {
+        let s = serde_json::to_string(&ParamsDto::from_params(&adaptive(None, None))).expect("json");
+        assert!(!s.contains("vertical_lead"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::Adaptive2D { tune, .. } if tune.vlead_in.is_none() && tune.vlead_out.is_none()));
+        let s = serde_json::to_string(&ParamsDto::from_params(&adaptive(Some(0.0), Some(1.5)))).expect("json");
+        assert!(s.contains("\"vertical_lead_in\":0.0") && s.contains("\"vertical_lead_out\":1.5"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::Adaptive2D { tune, .. } if tune.vlead_in == Some(0.0) && tune.vlead_out == Some(1.5)));
+    }
+}

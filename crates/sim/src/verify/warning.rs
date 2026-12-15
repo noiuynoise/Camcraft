@@ -247,6 +247,9 @@ pub enum Warning {
     /// to `share_pct` % of the stock in the area, so the plan does not reach
     /// it; `at` is the first cut. Advisory: the user asked for the radius.
     SteeredLaneClosed { at: usize, share_pct: f64 },
+    /// 2D Adaptive, Steered method: `count` vertical leads did not fit and were
+    /// posted as a straight descent; `at` is the first cut. Advisory.
+    SteeredLeadStraight { at: usize, count: usize },
 }
 
 impl Warning {
@@ -276,7 +279,8 @@ impl Warning {
                 | Warning::StockDeclared { .. }
                 | Warning::CornerLeft { .. }
                 | Warning::SteeredStopped { .. }
-                | Warning::SteeredLaneClosed { .. })
+                | Warning::SteeredLaneClosed { .. }
+                | Warning::SteeredLeadStraight { .. })
     }
 
     /// The envelope report's unjudged hidden half, as the warning that

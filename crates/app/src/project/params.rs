@@ -365,6 +365,12 @@ pub enum ParamsDto {
         /// landing; absent is the cutting `feed` - no version step.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         link_feed: Option<f64>,
+        /// Steered vertical lead-in radius (mm); absent is the default - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertical_lead_in: Option<f64>,
+        /// Steered vertical lead-out radius (mm); absent is the default - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertical_lead_out: Option<f64>,
         /// #1733 arc turns: absent (written only when ON) is the sharp
         /// walk every earlier file held - no version step.
         #[serde(default, skip_serializing_if = "is_false")]
