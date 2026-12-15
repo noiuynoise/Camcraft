@@ -6,7 +6,7 @@ use crate::machining2d::adaptive::air_zones_tests::{poly, rect};
 use crate::machining2d::adaptive::steer::link::{Leg, Link, LinkKind};
 use crate::machining2d::adaptive::steer::path::End;
 use crate::machining2d::adaptive::steer::plan::{Plan, Stop, Walk};
-use super::{Rule, SteerStop, SteeredOut, Via, adaptive_op_steered, mapped, mapped_on, post, prepared, ramp_in};
+use super::{Rule, SteerStop, fallback_note, SteeredOut, Via, adaptive_op_steered, mapped, mapped_on, post, prepared, ramp_in};
 use crate::machining2d::adaptive::steer::grid::Grid;
 use crate::machining2d::pass_start::{PassStart, StartSide};
 use crate::machining2d::pocket::{PocketParams, PocketStrategy};
@@ -517,3 +517,34 @@ fn multi_leg_links_map_and_a_broken_one_is_refused() {
     assert!(matches!(&bad, Err(e) if e.contains("does not start where")), "{:?}", bad.err());
 }
 
+
+/// A helix of a radius that no centre under the stock has room for is
+/// refused by name, never shrunk or posted at another radius.
+#[test]
+fn helix_with_no_room_is_refused_by_name() {
+    let stock = rect(-30.0, -30.0, 30.0, 30.0);
+    for h in [6.0, 8.0] {
+        let area = rect(-h, -h, h, h);
+        let mut p = params(Entry3D::Helix, None, false);
+        p.helix_radius = 5.0;
+        let e = run(&area, &stock, &p, false).expect_err("no room for the helix");
+        assert!(e.contains("no legal centre under the stock has room for a helix of radius 5"), "h={h}: {e}");
+    }
+}
+
+/// The notes of an entry the ladder flew otherwise than asked are found by
+/// name: a shrunk helix, a stand-in tail; the restart helix of a Helix entry
+/// is the op's own entry and is not one.
+#[test]
+fn ladder_fallback_notes_are_found() {
+    let shrunk = "entry: the helix fits only under its radius - flown at 0.000 mm, within the minimum radius".to_string();
+    let stand_in = "entry: Pass starts at (1.000, 2.000) - ramp along the pass instead".to_string();
+    let restart = "entry: Pass starts at (1.000, 2.000) at a pass start inside a level - helix entry instead".to_string();
+    let other = "entry: nothing to say".to_string();
+    let notes = vec![other.clone(), restart.clone(), shrunk.clone()];
+    assert_eq!(fallback_note(Entry3D::Helix, &notes), Some(&shrunk));
+    assert_eq!(fallback_note(Entry3D::Helix, &[other.clone(), restart.clone()]), None);
+    assert_eq!(fallback_note(Entry3D::Helix, &[stand_in.clone(), restart.clone()]), Some(&stand_in));
+    assert_eq!(fallback_note(Entry3D::Plunge, &[restart.clone()]), Some(&restart));
+    assert_eq!(fallback_note(Entry3D::Helix, &[]), None);
+}

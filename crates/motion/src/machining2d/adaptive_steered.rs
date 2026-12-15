@@ -77,8 +77,8 @@ fn gates(p: &PocketParams, walks: &[Vec<Point2>], plan: &Plan, limit: f64) -> Re
 /// (decisions.md, USER 2026-12-15): never picked or defaulted here.
 ///
 /// Stock no start reaches from air is entered by the op's entry: a helix of
-/// the op's radius (`helix_min_radius` 0: the ladder flies that radius only,
-/// never shrunk), or a straight plunge (the plan's plunge link; the V2 law
+/// the op's radius (the op's own `helix_min_radius` stands: a helix the
+/// ladder would shrink or move is refused in [`post`], never posted), or a straight plunge (the plan's plunge link; the V2 law
 /// and the planner refuse it for a tool that is not centre-cutting). A ramp
 /// or arc entry plans as a plunge and is refused by name in [`post`] when
 /// the plan needs to enter material. The descent's feed is the plunge feed
@@ -99,7 +99,6 @@ fn prepared(p: &PocketParams) -> Result<(PocketParams, ZoneAsk), GenError> {
         Entry3D::Plunge | Entry3D::Ramp | Entry3D::Arc => 0.0,
     };
     let ap = &mut pz.links.approach;
-    ap.helix_min_radius = 0.0;
     ap.ramp_feed = if ap.plunge_feed > 0.0 { ap.plunge_feed } else { p.plunge_feed };
     ap.helix_cw = !p.climb;
     let ask = zone_ask(&pz, pz.optimal_load * (1.0 + PLAN_TOL), helix_r, None);
@@ -219,11 +218,7 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     // An entry the ladder could not fly as planned falls back to another
     // and says so in a note: refused here, never posted silently.
     if helices + plunges > 0
-        && let Some(n) = path
-            .notes
-            .iter()
-            .filter(|n| !(pz.entry == Entry3D::Helix && n.ends_with(RESTART_HELIX)))
-            .find(|n| super::entry_warn::is_entry_stand_in(n) || ENTRY_FALLBACKS.iter().any(|f| n.contains(f)))
+        && let Some(n) = fallback_note(pz.entry, &path.notes)
     {
         return Err(refuse(format!("the {:?} entry was not flown as planned: {n}", pz.entry)));
     }
@@ -446,23 +441,6 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
     let mut low: Vec<(Seg, usize)> = Vec::new();
     // The descending runs so far (XY), every link's.
     let mut ramps: Vec<Seg> = Vec::new();
-    // A helix's turns are descending runs the later floor links must not
-    // cross low: on every rung (a crossing link rides over, high), else the
-    // emitter refuses the microlift that crosses the turns.
-    let nrungs = rungs.len();
-    let bar = |l: &Link, low: &mut Vec<(Seg, usize)>, ramps: &mut Vec<Seg>| {
-        if l.kind != LinkKind::Helix {
-            return;
-        }
-        let turns: Vec<Seg> = l.legs.iter().filter(|g| g.zb < g.za && dist(g.a, g.b) > 1e-12).map(|g| (g.a, g.b)).collect();
-        for k in 0..nrungs {
-            low.extend(turns.iter().map(|&t| (t, k)));
-        }
-        ramps.extend(turns);
-    };
-    if let Some(l) = into[0] {
-        bar(l, &mut low, &mut ramps);
-    }
     // The lifts' feet so far (each cut's end), a foot at the start itself left
     // out: a run that ends on it does not pass over it.
     let mut feet: Vec<Point2> = Vec::new();
@@ -494,9 +472,6 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
         {
             joins.push(None);
             vias.push(via_in(rh));
-            if let Some(l) = into[items[i].origin.0] {
-                bar(l, &mut low, &mut ramps);
-            }
             if let Some((g, r)) = grid.as_mut() {
                 g.cut(c, c, *r + rh);
                 cut_item(g, &items[i].pts, *r);
@@ -696,10 +671,16 @@ const ENTRY_FALLBACKS: [&str; 4] = [
 /// planner's helix is 32).
 const HELIX_MIN_CHORDS: usize = 8;
 
-/// A helix link's centre and radius, read off its descending chords: the
-/// pass starts at `s`, on the west side of the circle (`link::entry`), so
-/// the centre is `s + (rh, 0)`. `None` when the link has too few chords or
-/// one leaves the circle.
+/// The first note that says the `entry` was flown otherwise than asked: a
+/// stand-in entry or a fallback of [`ENTRY_FALLBACKS`]. The restart note of
+/// [`RESTART_HELIX`] is not one for a Helix entry.
+fn fallback_note(entry: Entry3D, notes: &[String]) -> Option<&String> {
+    notes
+        .iter()
+        .filter(|n| !(entry == Entry3D::Helix && n.ends_with(RESTART_HELIX)))
+        .find(|n| super::entry_warn::is_entry_stand_in(n) || ENTRY_FALLBACKS.iter().any(|f| n.contains(f)))
+}
+
 /// The refusal of a ramp or arc entry into stock that no start reaches from
 /// the air: not built in Steered 2D Adaptive.
 fn ramp_not_built(entry: Entry3D) -> String {
@@ -713,6 +694,10 @@ fn ramp_not_built(entry: Entry3D) -> String {
 /// by V1/V2/V3 after; not a stand-in. A ramp there stays refused.
 const RESTART_HELIX: &str = "at a pass start inside a level - helix entry instead";
 
+/// A helix link's centre and radius, read off its descending chords: the
+/// pass starts at `s`, on the west side of the circle (`link::entry`), so
+/// the centre is `s + (rh, 0)`. `None` when the link has too few chords or
+/// one leaves the circle.
 fn helix_of(l: &Link, s: Point2) -> Option<(Point2, f64)> {
     let chords: Vec<&Leg> = l.legs.iter().filter(|g| g.zb < g.za && dist(g.a, g.b) > 1e-12).collect();
     if chords.len() < HELIX_MIN_CHORDS {

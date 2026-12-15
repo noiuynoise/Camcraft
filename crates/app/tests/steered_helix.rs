@@ -211,6 +211,43 @@ fn steered_p5_at_2mm_enters_cut_off_pieces_with_a_helix_and_posts() {
     check(&p5(Some(2.0)));
 }
 
+/// The entry's helix radius is the op's: none set is refused by name, a
+/// radius under the minimum cutting radius is refused naming both, and a
+/// piece that no centre has room for a helix of the op's radius is named as
+/// not entered (stock left, never flown at another radius).
+#[test]
+fn steered_helix_radius_is_the_ops_and_refused_by_name() {
+    for mut s in [pocket(Some(2.0)), p5(Some(2.0))] {
+        s.fixture.helix_radius = 0.0;
+        match run(&s.fixture) {
+            Outcome::Refused(why) => assert!(why.contains("helix_radius must be greater than 0"), "{}: {why}", s.id),
+            Outcome::Unsupported(why) => panic!("{}: unsupported: {why}", s.id),
+            Outcome::Made(_) => panic!("{}: a helix with no radius was made", s.id),
+        }
+    }
+    let mut s = e5(Some(2.0));
+    s.fixture.helix_radius = 1.0;
+    match run(&s.fixture) {
+        Outcome::Refused(why) => assert!(why.contains("the helix radius 1 mm is under the minimum cutting radius"), "{why}"),
+        Outcome::Unsupported(why) => panic!("unsupported: {why}"),
+        Outcome::Made(_) => panic!("a helix under the minimum radius was made"),
+    }
+    let mut s = p5(Some(2.0));
+    s.fixture.helix_radius = 5.0;
+    match run(&s.fixture) {
+        Outcome::Made(m) => {
+            assert_eq!(descents(&m.path), (0, 0), "no entry is flown for the piece");
+            assert!(
+                m.path.notes.iter().any(|n| n.contains("is not entered: entry refused: no legal centre under the stock has room for a helix of radius 5 mm")),
+                "{:?}",
+                m.path.notes
+            );
+        }
+        Outcome::Refused(why) => assert!(why.contains("no legal centre"), "{why}"),
+        Outcome::Unsupported(why) => panic!("unsupported: {why}"),
+    }
+}
+
 #[test]
 #[ignore = "writes the viewer dumps under $VIEWER_OUT"]
 fn dump_app_steered_helix_plans() {
