@@ -208,6 +208,14 @@ pub(super) fn high_link(b: &mut PathBuilder, ret: &Return, pi: usize, z: f64, ma
     let a: &Approach = &m.links.approach;
     let r_of = |l: &VLead| if let VLead::Arc(a) = l { a.r } else { 0.0 };
     let hop = m.hop_z.max(z + ret.lift).max(z + r_of(inn)).max(z + r_of(out));
+    // Where the ladder's own link would end in a plunge (the gap and the
+    // crossing fallbacks), the descent to the landing is an uncounted feed
+    // there and a counted rapid here: that stretch is told to the budget.
+    // Probed on the builder as the ladder finds it, before the exit arc.
+    let n0 = b.moves().len();
+    let mut old = b.clone();
+    super::microlift::link(&mut old, ret, z, mat_top, m);
+    let plunges = old.moves().get(n0..).is_some_and(|ms| ms.iter().any(|mv| mv.kind == MoveKind::Plunge));
     if let VLead::Arc(x) = out {
         leave(b, x, z, m.feed);
     }
@@ -215,13 +223,7 @@ pub(super) fn high_link(b: &mut PathBuilder, ret: &Return, pi: usize, z: f64, ma
         VLead::Arc(x) => x.r,
         VLead::Straight => ret.lift,
     };
-    // Where the ladder's own link would end in a plunge (the gap and the
-    // crossing fallbacks), the descent to the landing is an uncounted feed
-    // there and a counted rapid here: that stretch is told to the budget.
-    let n0 = b.moves().len();
-    let mut old = b.clone();
-    super::microlift::link(&mut old, ret, z, mat_top, m);
-    if old.moves().get(n0..).is_some_and(|ms| ms.iter().any(|mv| mv.kind == MoveKind::Plunge)) {
+    if plunges {
         leads.entry_drop.add((hop - landing).max(0.0));
     }
     let hz = fed_retract::switch_z(a, mat_top, m.hop_z);
