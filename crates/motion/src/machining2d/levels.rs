@@ -176,6 +176,10 @@ pub(super) struct Motion {
     /// entry plunges there and arcs onto the first ring.
     pub(super) air: Option<super::air_entry::AirRoom>,
     pub(super) air_seat: Option<(Point2, f64)>, // the zone plan's proved free-air disc: seed, radius
+    /// The Steered plan's air seat: its descent is a straight drop in the
+    /// air at the seed whatever the entry kind and the helix radius of the
+    /// later restarts, and it is not an axial feed through material.
+    pub(super) seat_straight: bool,
 }
 
 impl Motion {
@@ -209,7 +213,21 @@ impl Motion {
             ring_links: None,
             air: None,
             air_seat: None,
+            seat_straight: false,
         }
+    }
+
+    /// The Steered plan's air seat drops straight (see `seat_straight`).
+    pub(super) fn with_seat_straight(mut self, on: bool) -> Self {
+        self.seat_straight = on;
+        self
+    }
+
+    /// The helix radii to try at the pass start `e`, largest first: the
+    /// entry's; at a straight air seat the seat's own (a drop).
+    pub(super) fn helix_radii_at(&self, e: Point2) -> Vec<f64> {
+        let r = if self.seat_straight && super::move_role::in_seat(self, e) { self.air_seat.map_or(self.helix_radius, |(_, r)| r) } else { self.helix_radius };
+        self.links.approach.helix_radii(r)
     }
 
     /// #2265: enter a solid pass start by the entry arm (the pocket).

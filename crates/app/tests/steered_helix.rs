@@ -145,6 +145,9 @@ fn p5(r: Option<f64>) -> Shape {
 
 /// Descents in material: (helices, straight plunges). A helix is a run of
 /// in-material descent moves that travels in XY; a plunge is one that does not.
+/// The drop that follows a link's lift (`AwayLink` rapid) is not an entry: it
+/// falls onto the floor that the plan's replay proved cleared, and is not
+/// counted.
 fn descents(p: &Toolpath) -> (usize, usize) {
     let (mut helices, mut plunges) = (0, 0);
     let mut i = 0;
@@ -153,13 +156,18 @@ fn descents(p: &Toolpath) -> (usize, usize) {
             i += 1;
             continue;
         }
-        let mut xy = 0.0;
+        let (mut xy, start) = (0.0, i);
         while i < p.moves.len() && p.role_of(i) == Some(MoveRole::Descent { in_air: false }) {
             let m = &p.moves[i];
             xy += (m.to.x - m.from.x).hypot(m.to.y - m.from.y);
             i += 1;
         }
-        if xy > 1e-6 { helices += 1 } else { plunges += 1 }
+        let after_link = start.checked_sub(1).is_some_and(|j| p.role_of(j) == Some(MoveRole::AwayLink));
+        if xy > 1e-6 {
+            helices += 1;
+        } else if !after_link {
+            plunges += 1;
+        }
     }
     (helices, plunges)
 }

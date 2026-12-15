@@ -29,7 +29,7 @@ use super::levels::{Cert, Motion};
 pub(super) fn feed_down(b: &mut PathBuilder, xy: Point2, z: f64, mat_top: f64, m: &Motion, feed: f64) {
     // A plunge inside the seat proved in free air (`EntryRoom::in_air`)
     // is off the stock; the verifier still judges the posted move.
-    feed_down_over(b, xy, z, mat_top, m, feed, !super::move_role::in_seat(m, xy));
+    feed_down_over(b, xy, z, mat_top, m, feed, !(m.seat_straight && super::move_role::in_seat(m, xy)));
 }
 
 /// [`feed_down`] with an explicit `over_stock` signal (#5438): callers that
@@ -111,7 +111,7 @@ pub(super) fn axial_why(d: &Descent, l: &Lvl, m: &Motion) -> Option<&'static str
     const EPS: f64 = 1e-6;
     let e = l.pass.first()?;
     match d {
-        Descent::Plunge(p) if super::move_role::in_seat(m, *p) => None,
+        Descent::Plunge(p) if m.seat_straight && super::move_role::in_seat(m, *p) => None,
         Descent::Plunge(_) => Some("the plunge arm"),
         Descent::Sub(why) => Some(*why),
         Descent::Arc(lead, zf) if lead.top < zf - EPS && lead.top < l.mat_top - EPS => {
@@ -159,7 +159,7 @@ pub(super) fn find_clear_helix_raw(
 ) -> Option<(Point2, Point2, f64, f64)> {
     let e = *l.pass.first()?;
     let a = &m.links.approach;
-    for r in a.helix_radii(m.helix_radius) {
+    for r in m.helix_radii_at(e) {
         let pitch = if zig { m.links.helix_pitch } else { a.entry_pitch(r) };
         let Some(turns) = helix_turns(from - z, r, pitch) else { continue };
         for q in std::iter::once(e).chain(along_pass(l, m)) {

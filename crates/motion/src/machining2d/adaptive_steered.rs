@@ -446,6 +446,23 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
     let mut low: Vec<(Seg, usize)> = Vec::new();
     // The descending runs so far (XY), every link's.
     let mut ramps: Vec<Seg> = Vec::new();
+    // A helix's turns are descending runs the later floor links must not
+    // cross low: on every rung (a crossing link rides over, high), else the
+    // emitter refuses the microlift that crosses the turns.
+    let nrungs = rungs.len();
+    let bar = |l: &Link, low: &mut Vec<(Seg, usize)>, ramps: &mut Vec<Seg>| {
+        if l.kind != LinkKind::Helix {
+            return;
+        }
+        let turns: Vec<Seg> = l.legs.iter().filter(|g| g.zb < g.za && dist(g.a, g.b) > 1e-12).map(|g| (g.a, g.b)).collect();
+        for k in 0..nrungs {
+            low.extend(turns.iter().map(|&t| (t, k)));
+        }
+        ramps.extend(turns);
+    };
+    if let Some(l) = into[0] {
+        bar(l, &mut low, &mut ramps);
+    }
     // The lifts' feet so far (each cut's end), a foot at the start itself left
     // out: a run that ends on it does not pass over it.
     let mut feet: Vec<Point2> = Vec::new();
@@ -477,6 +494,9 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
         {
             joins.push(None);
             vias.push(via_in(rh));
+            if let Some(l) = into[items[i].origin.0] {
+                bar(l, &mut low, &mut ramps);
+            }
             if let Some((g, r)) = grid.as_mut() {
                 g.cut(c, c, *r + rh);
                 cut_item(g, &items[i].pts, *r);
@@ -639,7 +659,7 @@ pub(in crate::machining2d) fn mapped_on(p: &Plan, open: &Region, lift: f64, rule
             }
             // The seat stays a radius-0 descent in the air; a piece cut off
             // later restarts with the helix the plan flew for it.
-            let restart_r = helix.iter().skip(1).flatten().map(|e| e.1).find(|r| *r > 0.0);
+            let restart_r = Some(helix.iter().skip(1).flatten().map(|e| e.1).find(|r| *r > 0.0).unwrap_or(0.0));
             notes.push(format!("adaptive (steered): descends straight in the air at ({:.2}, {:.2}) whatever the entry setting", seed.x, seed.y));
             EntryRoom { seed: found, clear: boundary_dist(open, found) - 1e-6, helix_r: 0.0, tess, in_air: true, restart_r }
         }

@@ -368,7 +368,7 @@ pub(super) fn push(b: &mut PathBuilder, d: &Descent, l: &Lvl, z: f64, tz: f64, m
                 };
                 super::move_role::rapid(b, Point3::new(start.x, start.y, hop));
             }
-            if r < m.helix_radius {
+            if r < m.helix_radii_at(e).first().copied().unwrap_or(m.helix_radius) {
                 b.note_once(&format!(
                     "entry: the helix fits only under its radius - flown at {:.3} mm, within the minimum radius",
                     r
