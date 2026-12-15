@@ -545,6 +545,6 @@ fn ladder_fallback_notes_are_found() {
     assert_eq!(fallback_note(Entry3D::Helix, &notes), Some(&shrunk));
     assert_eq!(fallback_note(Entry3D::Helix, &[other.clone(), restart.clone()]), None);
     assert_eq!(fallback_note(Entry3D::Helix, &[stand_in.clone(), restart.clone()]), Some(&stand_in));
-    assert_eq!(fallback_note(Entry3D::Plunge, &[restart.clone()]), Some(&restart));
+    assert_eq!(fallback_note(Entry3D::Plunge, std::slice::from_ref(&restart)), Some(&restart));
     assert_eq!(fallback_note(Entry3D::Helix, &[]), None);
 }
