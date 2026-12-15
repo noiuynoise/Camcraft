@@ -6,7 +6,7 @@ use crate::machining2d::adaptive::air_zones_tests::{poly, rect};
 use crate::machining2d::adaptive::steer::link::{Leg, Link, LinkKind};
 use crate::machining2d::adaptive::steer::path::End;
 use crate::machining2d::adaptive::steer::plan::{Plan, Stop, Walk};
-use super::{Rule, SteerStop, SteeredOut, Via, adaptive_op_steered, mapped, mapped_on, post, prepared, ramp_in};
+use super::{Rule, SteerStop, SteeredOut, Via, adaptive_op_steered, lead_allowance, mapped, mapped_on, post, prepared, ramp_in};
 use crate::machining2d::adaptive::steer::grid::Grid;
 use crate::machining2d::pass_start::{PassStart, StartSide};
 use crate::machining2d::pocket::{PocketParams, PocketStrategy};
@@ -146,9 +146,34 @@ fn plan_posts_and_verifies() {
             let stand_in = rs.iter().filter(|r| matches!(r, Some(MoveRole::Descent { in_air: false }))).count();
             assert_eq!(stand_in, 0, "cc {cc} {entry:?}: the non-air stand-in descent");
             assert!(air >= 1, "cc {cc} {entry:?}: no in-air descent");
-            let at: Vec<(f64, f64)> =
-                (0..path.moves.len()).filter(|&i| rs[i] == Some(MoveRole::Descent { in_air: true })).map(|i| (path.moves[i].to.x, path.moves[i].to.y)).collect();
-            assert!(at.iter().all(|a| (a.0 - at[0].0).abs() < 1e-5 && (a.1 - at[0].1).abs() < 1e-5), "cc {cc} {entry:?}: descent moves sideways: {at:?}");
+            // Every air descent is a rapid, then a fan of feeds ending level
+            // at the cut plane (an arc, or a straight drop when it did not fit).
+            let mut k = 0;
+            let mut runs = 0;
+            while k < path.moves.len() {
+                if rs[k] != Some(MoveRole::Descent { in_air: true }) {
+                    k += 1;
+                    continue;
+                }
+                let s = k;
+                while k < path.moves.len() && rs[k] == Some(MoveRole::Descent { in_air: true }) {
+                    k += 1;
+                }
+                runs += 1;
+                let run = &path.moves[s..k];
+                let falling = run.iter().all(|m| m.to.z <= m.from.z + 1e-9);
+                let rising = run.iter().all(|m| m.to.z >= m.from.z - 1e-9);
+                assert!(falling || rising, "cc {cc} {entry:?}: an air run at {s} both falls and rises");
+                assert!(run.iter().all(|m| m.kind != crate::cl::MoveKind::Rapid), "cc {cc} {entry:?}: a rapid inside the arc at {s}");
+                // The chord at the cut plane (entry: the last; exit: the first)
+                // is nearly level: tangent to the pass.
+                let at_cut = if falling { &run[run.len() - 1] } else { &run[0] };
+                let xy = (at_cut.to.x - at_cut.from.x).hypot(at_cut.to.y - at_cut.from.y);
+                if xy > 1e-9 {
+                    assert!((at_cut.to.z - at_cut.from.z).abs() <= 0.15 * xy, "cc {cc} {entry:?}: the arc meets the pass steeply at {s}");
+                }
+            }
+            assert!(runs >= 1, "cc {cc} {entry:?}: no air descent run");
             assert!(path.notes.iter().any(|n| n.contains("descends straight in the air")), "cc {cc} {entry:?}: no descent note: {:?}", path.notes);
             let w = judged(path, &area, &stock, cc);
             let block: Vec<&Warning> = w.iter().filter(|w| w.blocks_post()).collect();
@@ -156,7 +181,9 @@ fn plan_posts_and_verifies() {
             assert!(!w.iter().any(|w| matches!(w, Warning::AirDescentHitsStock { .. })), "cc {cc} {entry:?}: V3");
             assert!(!w.iter().any(|w| matches!(w, Warning::CenterCutPlunge { .. })), "cc {cc} {entry:?}: V2");
             assert!(!w.iter().any(|w| matches!(w, Warning::EngagementExceeded { .. })), "cc {cc} {entry:?}: raster engagement advisory");
-            assert!(out.stops.is_empty(), "cc {cc} {entry:?}: stops {:?}", out.stops);
+            // The last cut ends at the slot's closed end: no room for its exit
+            // arc, so that one lead is straight, counted and never smaller.
+            assert_eq!(out.stops, vec![SteerStop::LeadStraight { count: 1 }], "cc {cc} {entry:?}");
         }
     }
 }
@@ -183,7 +210,10 @@ fn stops_are_typed() {
     plan.closed_pct = 4.0;
     plan.stop = Some(Stop::Barren);
     let out = post_hand(Entry3D::Helix, true, &plan).2.expect("posts");
-    assert_eq!(out.stops, vec![SteerStop::Barren { rest_pct: 7.5 }, SteerStop::ClosedLane { share_pct: 4.0 }]);
+    assert_eq!(
+        out.stops,
+        vec![SteerStop::Barren { rest_pct: 7.5 }, SteerStop::LeadStraight { count: 1 }, SteerStop::ClosedLane { share_pct: 4.0 }]
+    );
 }
 
 /// A plan whose walks cross is refused by name (the crossing gate), and a
@@ -517,3 +547,28 @@ fn multi_leg_links_map_and_a_broken_one_is_refused() {
     assert!(matches!(&bad, Err(e) if e.contains("does not start where")), "{:?}", bad.err());
 }
 
+
+/// The budget's allowance for the vertical leads: 2 r for each posted arc
+/// (read off its sideways in-air feeds), none for a straight drop or for no
+/// lead at all, so radii 0 leave the limit exactly as it was.
+#[test]
+fn lead_allowance_is_two_r_for_each_arc_and_none_without() {
+    use crate::cl::{MoveKind, PathBuilder};
+    use crate::geometry::Point3;
+    use crate::machining2d::vlead::{VArc, enter};
+    let pt = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
+    // No lead: a straight in-air drop (no XY), a cut, a rapid.
+    let mut b = PathBuilder::new(pt(0.0, 0.0, 30.0));
+    b.push(MoveKind::Rapid, pt(5.0, 0.0, 30.0), None);
+    b.set_role(Some(MoveRole::Descent { in_air: true }));
+    b.push(MoveKind::Feed, pt(5.0, 0.0, 2.0), Some(400.0));
+    b.set_role(Some(MoveRole::Cut));
+    b.push(MoveKind::Feed, pt(15.0, 0.0, 2.0), Some(800.0));
+    assert_eq!(lead_allowance(&b.finish()), 0.0, "no arc, no allowance");
+    // Two arcs, r 1.5 and 0.5: 2 x (1.5 + 0.5).
+    let mut b = PathBuilder::new(pt(0.0, 0.0, 30.0));
+    enter(&mut b, &VArc { at: crate::geo2d::Point2::new(4.0, -2.0), dir: crate::geo2d::Point2::new(0.6, 0.8), r: 1.5 }, 2.0, 20.0, 800.0);
+    enter(&mut b, &VArc { at: crate::geo2d::Point2::new(9.0, 3.0), dir: crate::geo2d::Point2::new(1.0, 0.0), r: 0.5 }, 2.0, 20.0, 800.0);
+    let a = lead_allowance(&b.finish());
+    assert!((a - 4.0).abs() < 1e-9, "2 x (1.5 + 0.5) = 4, got {a}");
+}

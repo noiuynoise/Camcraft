@@ -69,7 +69,7 @@ pub(super) fn descend(
     let cur = b.at();
     let leg = Point2::new(cur.x, cur.y);
     if let Some(&e) = lv.pass.first()
-        && super::vlead::seat(b, e, lv.z, tz, m).is_some()
+        && super::vlead::seat(b, e, lv.z, tz, lv.mat_top, m).is_some()
     {
         return Vec::new();
     }

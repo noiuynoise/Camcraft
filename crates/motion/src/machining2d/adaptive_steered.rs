@@ -207,7 +207,7 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     }
     planned.1.extend(left.into_iter().map(|n| format!("adaptive (steered): {n}")));
     let straight = planned.3.as_ref().and_then(|e| e.vleads.as_ref()).map_or(0, |v| v.misfit);
-    let led = planned.3.as_ref().is_some_and(|e| e.vleads.is_some());
+    let led = planned.3.as_ref().and_then(|e| e.vleads.clone());
     let open = map.legal.clone();
     let side = StartSide { start: PassStart::Outside, stock: side.stock.clone().or_else(|| Some(stock.clone())), around_part: side.around_part };
     let path = super::pocket_over::pocket_over_planned(
@@ -237,9 +237,11 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     // Counted after the arc fit, as posted: the path holds every level.
     let mut t = travel(&path);
     // The ordered vertical leads add geometry the budget did not price: 2 r
-    // for each posted arc, which the limit allows (steered only).
-    if led {
-        t.air = (t.air - lead_allowance(&path)).max(0.0);
+    // for each posted arc, and, at each seat, the rapid down to the arc top
+    // that the ladder's own seat fed from its feed-start stop. The limit
+    // allows both (steered only; none without leads).
+    if let Some(l) = &led {
+        t.air = (t.air - lead_allowance(&path) - l.seat_drop.get()).max(0.0);
     }
     if let Some(why) = over_budget(&t, 1) {
         return Err(refuse(why));
@@ -796,6 +798,7 @@ pub(in crate::machining2d) fn mapped_leads(
             joins_out: lout,
             last_out,
             misfit: d.misfit.len(),
+            seat_drop: Default::default(),
         }));
     }
     let pieces = helix.iter().skip(1).flatten().filter(|e| e.1 > 0.0).count();

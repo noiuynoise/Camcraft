@@ -144,3 +144,19 @@ fn no_heading_is_straight() {
     assert_eq!(d.entry(&g, Point2::new(0.0, 0.0), None), VLead::Straight);
     assert_eq!(d.misfit.len(), 1);
 }
+
+#[test]
+fn tally_sums_lengths_and_ignores_the_rest() {
+    let t = Tally::default();
+    assert_eq!(t.get(), 0.0);
+    t.add(2.5);
+    t.add(-1.0);
+    t.add(f64::NAN);
+    t.add(0.0);
+    t.add(1.25);
+    assert!((t.get() - 3.75).abs() < 1e-12);
+    let c = t.clone();
+    t.add(1.0);
+    assert!((c.get() - 3.75).abs() < 1e-12, "a clone is a copy of the sum");
+    assert!(c != t);
+}
