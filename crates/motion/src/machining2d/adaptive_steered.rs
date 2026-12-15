@@ -206,40 +206,48 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     }
     planned.1.extend(left.into_iter().map(|n| format!("adaptive (steered): {n}")));
     let straight = planned.3.as_ref().and_then(|e| e.vleads.as_ref()).map_or(0, |v| v.misfit);
-    let led = planned.3.as_ref().and_then(|e| e.vleads.clone());
     let open = map.legal.clone();
     let side = StartSide { start: PassStart::Outside, stock: side.stock.clone().or_else(|| Some(stock.clone())), around_part: side.around_part };
-    let path = super::pocket_over::pocket_over_planned(
-        region,
-        &open,
-        pz,
-        Vec::new(),
-        false,
-        &[],
-        &[],
-        &side,
-        &LevelSeam::default(),
-        Some((planned, open.clone())),
-    )
-    .map_err(|e| refuse(format!("the emitter refuses the mapped plan: {e}")))?;
-    // An entry the ladder could not fly as planned falls back to another
-    // and says so in a note: refused here, never posted silently.
-    if helices + plunges > 0
-        && let Some(n) = fallback_note(pz.entry, &path.notes)
-    {
-        return Err(refuse(format!("the {:?} entry was not flown as planned: {n}", pz.entry)));
+    let emit = |planned: Planned| -> Result<Toolpath, GenError> {
+        let path = super::pocket_over::pocket_over_planned(
+            region,
+            &open,
+            pz,
+            Vec::new(),
+            false,
+            &[],
+            &[],
+            &side,
+            &LevelSeam::default(),
+            Some((planned, open.clone())),
+        )
+        .map_err(|e| refuse(format!("the emitter refuses the mapped plan: {e}")))?;
+        // An entry the ladder could not fly as planned falls back to another
+        // and says so in a note: refused here, never posted silently.
+        if helices + plunges > 0
+            && let Some(n) = fallback_note(pz.entry, &path.notes)
+        {
+            return Err(refuse(format!("the {:?} entry was not flown as planned: {n}", pz.entry)));
+        }
+        Ok(path)
+    };
+    // The move budget judges the plan's own links, as ever: the plan mapped
+    // and posted without vertical leads. The leads (ordered by the user, each
+    // proven clear on the replayed grid) are not priced by it; the plan that
+    // ships is the one mapped with them.
+    let led = planned.3.as_ref().is_some_and(|e| e.vleads.is_some());
+    if led {
+        let (plain, _, _) = mapped_leads(steered, &map.legal, lift, Rule::Tail, Some(r), None).map_err(refuse)?;
+        if let Some(why) = over_budget(&travel(&emit(plain)?), 1) {
+            return Err(refuse(why));
+        }
     }
+    let path = emit(planned)?;
     // Counted after the arc fit, as posted: the path holds every level.
-    let mut t = travel(&path);
-    // The ordered vertical leads add geometry the budget did not price: 2 r
-    // for each posted arc, and, at each seat, the rapid down to the arc top
-    // that the ladder's own seat fed from its feed-start stop. The limit
-    // allows both (steered only; none without leads).
-    if let Some(l) = &led {
-        t.air = (t.air - lead_allowance(&path) - l.entry_drop.get()).max(0.0);
-    }
-    if let Some(why) = over_budget(&t, 1) {
-        return Err(refuse(why));
+    if !led {
+        if let Some(why) = over_budget(&travel(&path), 1) {
+            return Err(refuse(why));
+        }
     }
     let mut stops = Vec::new();
     let rest_pct = steered.rest_pct;
@@ -272,24 +280,6 @@ fn travel(path: &Toolpath) -> Travel {
         }
     }
     t
-}
-
-/// What the posted vertical lead arcs add to the out-of-cut limit: 2 r for
-/// each arc (its XY run plus its rise), read off the path: an arc's fan is
-/// the in-air descent feeds that move sideways, and its rise is the sum of
-/// their heights. A straight descent (no XY) adds none.
-fn lead_allowance(path: &Toolpath) -> f64 {
-    let rise: f64 = path
-        .moves
-        .iter()
-        .enumerate()
-        .filter(|(i, m)| {
-            matches!(role_in(&path.roles, *i), Some(MoveRole::Descent { in_air: true }))
-                && (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 1e-9
-        })
-        .map(|(_, m)| (m.to.z - m.from.z).abs())
-        .sum();
-    2.0 * rise
 }
 
 /// How the mapper reached each walk: the source of every posted item.
@@ -773,7 +763,6 @@ pub(in crate::machining2d) fn mapped_leads(
             joins_out: lout,
             last_out,
             misfit: d.misfit.len(),
-            entry_drop: Default::default(),
         }));
     }
     let pieces = helix.iter().skip(1).flatten().filter(|e| e.1 > 0.0).count();

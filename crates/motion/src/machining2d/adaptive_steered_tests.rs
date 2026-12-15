@@ -6,7 +6,7 @@ use crate::machining2d::adaptive::air_zones_tests::{poly, rect};
 use crate::machining2d::adaptive::steer::link::{Leg, Link, LinkKind};
 use crate::machining2d::adaptive::steer::path::End;
 use crate::machining2d::adaptive::steer::plan::{Plan, Stop, Walk};
-use super::{Rule, SteerStop, SteeredOut, Via, adaptive_op_steered, fallback_note, lead_allowance, mapped, mapped_on, post, prepared, ramp_in};
+use super::{Rule, SteerStop, SteeredOut, Via, adaptive_op_steered, fallback_note, mapped, mapped_on, post, prepared, ramp_in};
 use crate::machining2d::adaptive::steer::grid::Grid;
 use crate::machining2d::pass_start::{PassStart, StartSide};
 use crate::machining2d::pocket::{PocketParams, PocketStrategy};
@@ -303,6 +303,25 @@ fn closed_pocket_enters_with_a_helix() {
     }
 }
 
+/// The move budget judges the plan's own links, as ever: the vertical leads
+/// (ordered, each proven clear) are not priced by it. The closed pocket's
+/// plan without leads travels 2364 mm out of cut for 1599 mm in cut (under
+/// 1.5x); the same plan as shipped with its leads reads over 1.5x by the
+/// same count (its rapid descents to the arc tops, where the ladder's own
+/// links plunge uncounted) and is still posted.
+#[test]
+fn the_budget_judges_the_plan_without_its_leads() {
+    let area = rect(-15.0, -15.0, 15.0, 15.0);
+    let stock = rect(-30.0, -30.0, 30.0, 30.0);
+    let mut p = params(Entry3D::Helix, None, false);
+    p.helix_radius = 3.0;
+    p.stepdown = TOP / 3.0;
+    let out = run(&area, &stock, &p, false).expect("the pocket posts: its leads are not in the budget");
+    let t = super::travel(&out.path.0);
+    assert!(out.path.0.moves.iter().any(|m| m.to.z != m.from.z && (m.to.x - m.from.x).hypot(m.to.y - m.from.y) > 1e-9 && out.path.0.role_of(out.path.0.moves.iter().position(|q| std::ptr::eq(q, m)).unwrap_or(0)) == Some(MoveRole::Descent { in_air: true })), "the pocket is led");
+    assert!(t.air + t.lift > 1.5 * t.cut, "shipped with its leads the pocket reads over 1.5x ({:.0} mm for {:.0})", t.air + t.lift, t.cut);
+}
+
 /// E5 and P5 at 2 mm plan a helix for a piece cut off from the air after
 /// walk 0 (at no minimum radius they plan none): the adapter maps it, the
 /// path judges clean. A piece helix is 3 mm (the planner's floor), and the
@@ -547,31 +566,6 @@ fn multi_leg_links_map_and_a_broken_one_is_refused() {
     assert!(matches!(&bad, Err(e) if e.contains("does not start where")), "{:?}", bad.err());
 }
 
-
-/// The budget's allowance for the vertical leads: 2 r for each posted arc
-/// (read off its sideways in-air feeds), none for a straight drop or for no
-/// lead at all, so radii 0 leave the limit exactly as it was.
-#[test]
-fn lead_allowance_is_two_r_for_each_arc_and_none_without() {
-    use crate::cl::{MoveKind, PathBuilder};
-    use crate::geometry::Point3;
-    use crate::machining2d::vlead::{VArc, enter};
-    let pt = |x: f64, y: f64, z: f64| Point3::new(x, y, z);
-    // No lead: a straight in-air drop (no XY), a cut, a rapid.
-    let mut b = PathBuilder::new(pt(0.0, 0.0, 30.0));
-    b.push(MoveKind::Rapid, pt(5.0, 0.0, 30.0), None);
-    b.set_role(Some(MoveRole::Descent { in_air: true }));
-    b.push(MoveKind::Feed, pt(5.0, 0.0, 2.0), Some(400.0));
-    b.set_role(Some(MoveRole::Cut));
-    b.push(MoveKind::Feed, pt(15.0, 0.0, 2.0), Some(800.0));
-    assert_eq!(lead_allowance(&b.finish()), 0.0, "no arc, no allowance");
-    // Two arcs, r 1.5 and 0.5: 2 x (1.5 + 0.5).
-    let mut b = PathBuilder::new(pt(0.0, 0.0, 30.0));
-    enter(&mut b, &VArc { at: crate::geo2d::Point2::new(4.0, -2.0), dir: crate::geo2d::Point2::new(0.6, 0.8), r: 1.5 }, 2.0, 20.0, 800.0);
-    enter(&mut b, &VArc { at: crate::geo2d::Point2::new(9.0, 3.0), dir: crate::geo2d::Point2::new(1.0, 0.0), r: 0.5 }, 2.0, 20.0, 800.0);
-    let a = lead_allowance(&b.finish());
-    assert!((a - 4.0).abs() < 1e-9, "2 x (1.5 + 0.5) = 4, got {a}");
-}
 
 /// A helix of a radius that no centre under the stock has room for is
 /// refused by name, never shrunk or posted at another radius.

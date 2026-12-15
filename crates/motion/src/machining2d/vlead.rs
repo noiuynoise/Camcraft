@@ -8,8 +8,6 @@
 //! Provenance: the vertical arc lead-in/out of public CAM practice
 //! (handbook account of tangent entry/exit arcs); the geometry is ours.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use crate::approach::Approach;
 use crate::cl::{MoveKind, MoveRole, PathBuilder};
 use crate::fed_retract;
@@ -49,48 +47,6 @@ pub(crate) struct VLeads {
     pub joins_out: Vec<Option<VLead>>,
     pub last_out: Option<VLead>,
     pub misfit: usize,
-    /// What the posted leads drop by rapid where the ladder's own entry fed
-    /// or plunged (seat arcs, and the high-return joins that the old link
-    /// plunged; mm, summed over the levels); read by the adapter's budget.
-    pub entry_drop: Tally,
-}
-
-/// A running sum of lengths (mm) that a shared, immutable lead set collects
-/// while the ladder posts: the bits of an `f64` in an atomic.
-#[derive(Debug, Default)]
-pub(crate) struct Tally(AtomicU64);
-
-impl Tally {
-    pub(crate) fn add(&self, v: f64) {
-        if !(v.is_finite() && v > 0.0) {
-            return;
-        }
-        let mut cur = self.0.load(Ordering::Relaxed);
-        while let Err(seen) = self.0.compare_exchange_weak(cur, (f64::from_bits(cur) + v).to_bits(), Ordering::Relaxed, Ordering::Relaxed) {
-            cur = seen;
-        }
-    }
-
-    pub(crate) fn get(&self) -> f64 {
-        f64::from_bits(self.0.load(Ordering::Relaxed))
-    }
-
-    /// Starts the sum again (each emit of a lead set counts only its own seats).
-    pub(crate) fn reset(&self) {
-        self.0.store(0.0f64.to_bits(), Ordering::Relaxed);
-    }
-}
-
-impl Clone for Tally {
-    fn clone(&self) -> Self {
-        Self(AtomicU64::new(self.0.load(Ordering::Relaxed)))
-    }
-}
-
-impl PartialEq for Tally {
-    fn eq(&self, o: &Self) -> bool {
-        self.get() == o.get()
-    }
 }
 
 impl VArc {
@@ -167,23 +123,13 @@ fn drop_straight(b: &mut PathBuilder, e: Point2, z: f64, lift: f64, travel: f64,
 
 /// The walk-0 air seat by its entry arc, when the plan decided one: the
 /// tool stands at the travel plane `tz`; `Some` when posted.
-pub(super) fn seat(b: &mut PathBuilder, e: Point2, z: f64, tz: f64, mat_top: f64, m: &Motion) -> Option<()> {
+pub(super) fn seat(b: &mut PathBuilder, e: Point2, z: f64, tz: f64, _mat_top: f64, m: &Motion) -> Option<()> {
     let leads = m.vleads.as_deref()?;
     let Some(VLead::Arc(a)) = leads.seat else { return None };
     m.air_seat?;
     if !super::move_role::in_seat(m, e) {
         return None;
     }
-    // The ladder's own seat rapids to the feed-start stop and feeds the rest;
-    // the arc's rapid runs on down to its top: that stretch is told to the
-    // budget (the adapter allows it), never hidden.
-    let from = b.at().z;
-    let ap = &m.links.approach;
-    let stop = match ap.feed_start.rapid_stop(ap.plunge_height, mat_top, m.hop_z) {
-        Ok(Some(hz)) if hz.is_finite() && hz < from && hz > z => hz,
-        _ => from,
-    };
-    leads.entry_drop.add(stop - (z + a.r));
     enter(b, &a, z, tz, m.feed);
     Some(())
 }
@@ -208,23 +154,8 @@ pub(super) fn high_link(b: &mut PathBuilder, ret: &Return, pi: usize, z: f64, ma
     let a: &Approach = &m.links.approach;
     let r_of = |l: &VLead| if let VLead::Arc(a) = l { a.r } else { 0.0 };
     let hop = m.hop_z.max(z + ret.lift).max(z + r_of(inn)).max(z + r_of(out));
-    // Where the ladder's own link would end in a plunge (the gap and the
-    // crossing fallbacks), the descent to the landing is an uncounted feed
-    // there and a counted rapid here: that stretch is told to the budget.
-    // Probed on the builder as the ladder finds it, before the exit arc.
-    let n0 = b.moves().len();
-    let mut old = b.clone();
-    super::microlift::link(&mut old, ret, z, mat_top, m);
-    let plunges = old.moves().get(n0..).is_some_and(|ms| ms.iter().any(|mv| mv.kind == MoveKind::Plunge));
     if let VLead::Arc(x) = out {
         leave(b, x, z, m.feed);
-    }
-    let landing = z + match inn {
-        VLead::Arc(x) => x.r,
-        VLead::Straight => ret.lift,
-    };
-    if plunges {
-        leads.entry_drop.add((hop - landing).max(0.0));
     }
     let hz = fed_retract::switch_z(a, mat_top, m.hop_z);
     super::move_role::tagged(b, MoveRole::AwayLink, |b| fed_retract::lift_up(b, hop, hz, a.retract_feed));
