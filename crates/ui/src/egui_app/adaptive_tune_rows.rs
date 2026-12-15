@@ -17,17 +17,17 @@ const RADIUS_SEED: f64 = 0.5;
 
 /// The Passes rows.
 pub(super) fn passes_rows(ui: &mut Ui, u: Unit, method: AdaptiveMethod, t: &mut AdaptiveTune) {
-    auto_opt(ui, "Minimum cutting radius", "None", &mut t.min_radius, "each planner's own corners", RADIUS_SEED, |ui, v| num(ui, u, v));
+    auto_opt(ui, "Minimum cutting radius", "Planner default", &mut t.min_radius, "each planner's own corners", RADIUS_SEED, |ui, v| num(ui, u, v));
     hint(ui, "no cut turns tighter than this, inside corners included; corners and necks it leaves are listed for a rest pass");
     if method == AdaptiveMethod::Spiral {
-        auto_opt(ui, "Microlift height", "Auto", &mut t.microlift, "the 0.3 mm lift", DEFAULT_MICROLIFT, |ui, v| num(ui, u, v));
+        auto_opt(ui, "Microlift height", "Default lift", &mut t.microlift, "the 0.3 mm lift", DEFAULT_MICROLIFT, |ui, v| num(ui, u, v));
         hint(ui, "lift of the links over the cleared floor; links that cross step up to five times it");
     }
     if method == AdaptiveMethod::Steered {
-        auto_opt(ui, "Vertical lead-in radius", "Auto", &mut t.vlead_in, "0.1 D (or half the minimum radius)", 0.0, |ui, v| num(ui, u, v));
-        auto_opt(ui, "Vertical lead-out radius", "Auto", &mut t.vlead_out, "0.1 D (or half the minimum radius)", 0.0, |ui, v| num(ui, u, v));
+        auto_opt(ui, "Vertical lead-in radius", "Default radius", &mut t.vlead_in, "0.1 D (or half the minimum radius)", 0.0, |ui, v| num(ui, u, v));
+        auto_opt(ui, "Vertical lead-out radius", "Default radius", &mut t.vlead_out, "0.1 D (or half the minimum radius)", 0.0, |ui, v| num(ui, u, v));
         hint(ui, "radius of the vertical arc into and out of the cut; 0 is a straight descent");
-        auto_opt(ui, "XY lead radius", "Auto", &mut t.xy_lead, "0.1 D (or 0.9 of the minimum radius)", 0.0, |ui, v| num(ui, u, v));
+        auto_opt(ui, "XY lead radius", "Default radius", &mut t.xy_lead, "0.1 D (or 0.9 of the minimum radius)", 0.0, |ui, v| num(ui, u, v));
         hint(ui, "radius of the quarter-circle lead into and out of a cut in the plane; 0 is no XY arcs");
     }
 }
