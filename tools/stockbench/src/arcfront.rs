@@ -273,6 +273,20 @@ impl Cutter {
             Geom::Arc { c, r, t0, t1 } => Cutter::Circ(c, r, Some((t0, t1 - t0))),
         }
     }
+    /// The piece's carrier moved `e` toward the stock, same ends (angle range for an arc): the boundary of the
+    /// stock eroded by e, away from corners. At corners the offsets overshoot or leave a gap of order e.
+    fn eroded(p: &Piece, e: f64) -> Cutter {
+        match p.geom {
+            Geom::Seg { a, b } => {
+                let d = sub(b, a);
+                let l = norm(d);
+                let s = if p.stock_left { e / l } else { -e / l };
+                let off = Point2::new(-d.y * s, d.x * s);
+                Cutter::Seg(add(a, off), add(b, off))
+            }
+            Geom::Arc { c, r, t0, t1 } => Cutter::Circ(c, if p.stock_left { r - e } else { r + e }, Some((t0, t1 - t0))),
+        }
+    }
     fn ends(&self) -> Option<[Point2; 2]> {
         match *self {
             Cutter::Seg(a, b) => Some([a, b]),
@@ -787,8 +801,10 @@ impl ArcFront {
         }
         let mut sp = self.scratch.borrow_mut();
         sp.clear();
+        // Split where the rim meets the boundary of the stock eroded by the read threshold (each piece moved that
+        // far toward stock), so a film that thins through the threshold is split where it does.
         for &id in &ids {
-            splits(&rim, &Cutter::of(&self.pieces[id as usize].geom), &mut sp);
+            splits(&rim, &Cutter::eroded(&self.pieces[id as usize], self.eps_read), &mut sp);
         }
         breaks(&mut sp, PI);
         let v: Vec<f64> = sp.clone();
@@ -1068,5 +1084,11 @@ impl Piece {
     /// Debug: distance from p to this piece.
     pub fn geom_dist(&self, p: Point2) -> f64 {
         self.geom.nearest(p).0
+    }
+}
+impl ArcFront {
+    /// Debug: (slab len, free, buckets, bucket entries, journal len).
+    pub fn sizes(&self) -> (usize, usize, usize, usize, usize) {
+        (self.pieces.len(), self.free.len(), self.index.len(), self.index.values().map(|v| v.len()).sum(), self.journal.len())
     }
 }

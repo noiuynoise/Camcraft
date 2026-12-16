@@ -8,7 +8,7 @@ clipper2-rust = "=1.2.0"
 
 [profile.release]
 opt-level = 3
-debug = false
+debug = 1
 
 # Not a member of the Camcraft workspace: built on its own.
 [workspace]

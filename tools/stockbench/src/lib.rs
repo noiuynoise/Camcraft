@@ -15,6 +15,7 @@
 pub mod arcfront;
 pub mod arcs;
 pub mod dense;
+pub mod eroded;
 pub mod poly;
 pub mod sdf;
 pub mod sparse;
@@ -47,6 +48,7 @@ pub fn make(model: &str, stock: &Region, r: f64, arg: f64) -> Result<Box<dyn Sto
     match model {
         "dense" => Ok(Box::new(dense::Dense::new(stock, r, if arg > 0.0 { arg } else { 500.0 })?)),
         "arcs" => Ok(Box::new(arcs::Arcs::new(stock, r, arg))),
+        "eroded" => Ok(Box::new(eroded::Eroded::new(stock, r, if arg > 0.0 { arg } else { arcfront::EPS_READ }))),
         "arcfront" => Ok(Box::new(arcfront::ArcFront::new(stock, r, arg))),
         "poly" => Ok(Box::new(poly::Poly::new(stock, r, arg)?)),
         "sparse" => Ok(Box::new(sparse::Sparse::new(stock, r, if arg > 0.0 { arg } else { 500.0 })?)),
