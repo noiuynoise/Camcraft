@@ -30,7 +30,7 @@ impl SetupRefusals {
 }
 
 fn failed(cause: String, setup: &str) -> IssueRow {
-    IssueRow { level: Level::Failed, cause, fix: Fix::ChooseMachine(setup.to_owned()) }
+    IssueRow { level: Level::Failed, cause, fix: Fix::ChooseMachine(setup.to_owned()), op: None }
 }
 
 /// The rows of every setup: the trunnion mount and the rotary figures.
@@ -38,7 +38,8 @@ fn build(state: &State) -> Vec<IssueRow> {
     let w = &state.world;
     let names = setup::names(w);
     let ctxs: Vec<Option<&str>> = if names.is_empty() { vec![None] } else { names.iter().map(|n| Some(n.as_str())).collect() };
-    let mut out = Vec::new();
+    // #6385: the setups that share a work offset get one warning row.
+    let mut out = super::same_offset::rows(w);
     for ctx in ctxs {
         let which = ctx.unwrap_or_default();
         if let Err(why) = setup_trunnion::effective(w, ctx) {

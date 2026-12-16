@@ -66,7 +66,12 @@ More: [Setups](@/guide/set-up/setups.md).
    the roughing leaves material for a finish pass.
 4. Click **Generate**. Add a second **Pocket** or a **Contour** on the same
    geometry with **Stock to leave** at zero for the finish pass, and
-   **Contour** around the outside the same way.
+   **Contour** around the outside the same way. For a single-tool wall
+   finish, you can also turn on **Finish in this operation** in **2D Contour**
+   (**Passes** -> **Finish allowance**, **Finishing passes**, and **Spring passes**)
+   instead of adding a second operation; keep a separate rough and finish
+   operation whenever you need a different tool, a different entry strategy,
+   or a separate **Pocket** finish pass.
 5. **Simulate** and **Deviate**; the **Frame gouge** and **Frame rest**
    buttons take the view to the worst spots.
 
