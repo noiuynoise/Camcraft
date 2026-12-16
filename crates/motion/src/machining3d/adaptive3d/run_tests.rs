@@ -68,7 +68,10 @@ fn run(part: &[Triangle], top: f64, coarse: f64, fine: f64, fail_at: Option<f64>
         calls.push(Call { area: area.clone(), p: *p, stock: s.clone(), path: path.clone() });
         Ok(SteeredOut { path: (path, true), stops: Vec::new() })
     };
-    let out = adaptive3d_with(&bodies, &stock, &stock, &params(top, coarse, fine), &mut plan);
+    let mut p = params(top, coarse, fine);
+    // A caller's stock top over Top Z must not make a slab top a level.
+    p.level.links.approach.stock_top = Some(top + 5.0);
+    let out = adaptive3d_with(&bodies, &stock, &stock, &p, &mut plan);
     (out, calls)
 }
 
@@ -94,6 +97,7 @@ fn passes_follow_the_schedule_and_each_call_is_one_level() {
         assert_eq!(c.p.bottom_z, p.z);
         let levels = ok(crate::machining2d::cut_levels(c.p.top_z, c.p.bottom_z, c.p.stepdown));
         assert_eq!(levels, vec![p.z], "one level per call");
+        assert_eq!(c.p.links.approach.stock_top, None, "the slab top is the material top");
         // The cutting moves of the pass lie on its plane.
         assert!(c.path.moves.iter().filter(|m| m.kind == MoveKind::Feed).all(|m| (m.to.z - p.z).abs() < 1e-9));
     }
