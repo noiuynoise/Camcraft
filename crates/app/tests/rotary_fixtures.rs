@@ -3,9 +3,9 @@
 //! a pass under the bar's equator retracts DOWNWARD, its whole stack
 //! sweeping toward whatever workholding sits below the bar. The
 //! fixture laws (c2)/(d2) judge every posed move with its real pose:
-//! steel planted where a downward link's holder sweeps convicts and
-//! blocks the post; the same program with the steel moved clear is
-//! silent.
+//! steel planted where a downward link's holder sweeps convicts and is
+//! named at the post (one advisory finding: a simulated collision does not
+//! hold the post); the same program with the steel moved clear is silent.
 //! Provenance: our own fixtures (the rotary suite's turned bar laid
 //! along x); the law is the Prime Directive's "never crash".
 //!
@@ -108,12 +108,29 @@ fn plant(world: &World, h: &mut History, lo: Point3, hi: Point3) {
     h.execute(world, TagFixture::new(world, "chuck", None).expect("tag the steel"));
 }
 
-fn fixture_problems(world: &World) -> Vec<String> {
-    posting::verification_report(world)
-        .problems
-        .into_iter()
-        .filter(|p| p.contains("fixture"))
-        .collect()
+/// The live fixture walk the gate reads, hit for hit, in the gate's
+/// wording without the struck steel (`OP: <hit>`).
+fn live_hits(world: &World) -> Vec<String> {
+    let found = posting::fixture_findings(world).expect("judged");
+    found.hits.iter().map(|(op, w)| format!("{op}: {w}")).collect()
+}
+
+/// The gate's one advisory fixture finding for OP; it never holds the post.
+fn gate_finding(world: &World) -> Option<String> {
+    let report = posting::verification_report(world);
+    assert!(report.problems.iter().all(|p| !p.contains("fixture")), "a fixture collision holds nothing: {:?}", report.problems);
+    report.warnings.into_iter().find(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "OP").map(|w| w.message)
+}
+
+/// The gate's finding for `hits` (each `OP: <hit>`), the first naming the chuck.
+fn finding_for(hits: &[String]) -> String {
+    let first = hits.first().map(|h| h.trim_start_matches("OP: ")).unwrap_or_default();
+    match hits.len() {
+        1 => format!("simulated fixture collision (shown once for the operation; it does not hold the post): {first} (chuck)"),
+        n => format!(
+            "{n} simulated fixture collisions (shown once for the operation; they do not hold the post), the first: {first} (chuck)"
+        ),
+    }
 }
 
 /// The holder's middle on the deepest-pointing link rapid: where a
@@ -138,18 +155,23 @@ fn under_holder(world: &World) -> Point3 {
 #[test]
 fn steel_under_the_equator_convicts_a_downward_radial_link() {
     let (world, mut h) = world();
-    assert!(fixture_problems(&world).is_empty(), "no steel, no fixture problem");
+    assert_eq!(gate_finding(&world), None, "no steel, no fixture finding");
     let c = under_holder(&world);
     // A 4 mm block of chuck at the holder's middle, well clear of the
     // bar (the holder stands past flute + shank from the tip).
     let e = 2.0;
     plant(&world, &mut h, Point3::new(c.x - e, c.y - e, c.z - e), Point3::new(c.x + e, c.y + e, c.z + e));
-    let probs = fixture_problems(&world);
-    assert!(!probs.is_empty(), "a holder swept through steel under the bar must convict");
+    let finding = gate_finding(&world);
+    assert!(
+        finding.as_deref().is_some_and(|f| f.contains("strikes a fixture (chuck)")),
+        "a holder swept through steel under the bar must convict: {finding:?}"
+    );
     let path = std::env::temp_dir().join(format!("camcraft-rotfix-hit-{}.nc", std::process::id()));
     let _ = std::fs::remove_file(&path);
-    assert!(posting::post_setup(&world, &path).is_err(), "the convicted program never posts");
-    assert!(!path.exists(), "nothing written");
+    let posted = posting::post_setup(&world, &path).expect("a simulated collision does not hold the post");
+    assert!(posted.warnings.iter().any(|w| w.starts_with("OP: ") && w.contains("strikes a fixture (chuck)")), "{:?}", posted.warnings);
+    assert!(path.exists(), "the program is written");
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
@@ -160,8 +182,9 @@ fn the_same_steel_moved_clear_is_silent() {
     // raster's overrun and every link.
     let (e, dx) = (2.0, 200.0);
     plant(&world, &mut h, Point3::new(c.x + dx - e, c.y - e, c.z - e), Point3::new(c.x + dx + e, c.y + e, c.z + e));
-    let probs = fixture_problems(&world);
-    assert!(probs.is_empty(), "steel clear of every link is silent: {:?}", &probs[..probs.len().min(4)]);
+    let hits = live_hits(&world);
+    assert!(hits.is_empty(), "steel clear of every link is silent: {:?}", &hits[..hits.len().min(4)]);
+    assert_eq!(gate_finding(&world), None);
 }
 
 /// The op's own fixture verdict, in the gate's wording (`OP: <hit>`).
@@ -176,7 +199,8 @@ fn generated_hits(world: &World) -> Vec<String> {
 
 /// M13.8 owed: generation runs the post gate's workholding laws - the
 /// spindle on posed rapids, the steel split by whether it turns - so the
-/// op's warnings and the gate's problems are one verdict, hit for hit.
+/// op's warnings and the gate's walk are one verdict, hit for hit (the
+/// gate shows them as one finding: the count and the first).
 #[test]
 fn the_generate_time_verdict_matches_the_post_gates() {
     let (world, mut h) = world();
@@ -188,8 +212,8 @@ fn the_generate_time_verdict_matches_the_post_gates() {
     h.execute(&world, GenerateOperation::new(&world, "OP").expect("regenerate"));
     let generated = generated_hits(&world);
     assert!(!generated.is_empty(), "the under-bar block convicts at generation too");
-    let expected: Vec<_> = generated.iter().map(|hit| format!("{hit} (chuck)")).collect();
-    assert_eq!(fixture_problems(&world), expected, "generation and the gate speak one verdict");
+    assert_eq!(live_hits(&world), generated, "generation and the gate speak one verdict");
+    assert_eq!(gate_finding(&world), Some(finding_for(&generated)));
 }
 
 /// The same block declared FIXED (a tailstock, not a chuck): the rotary
@@ -205,13 +229,14 @@ fn a_fixed_block_clear_in_the_machine_frame_clears_the_generated_hit() {
     h.execute(&world, GenerateOperation::new(&world, "OP").expect("regenerate"));
     let generated = generated_hits(&world);
     assert!(generated.is_empty(), "a fixed block under the bar is clear on the machine: {generated:?}");
-    assert!(fixture_problems(&world).is_empty(), "and the gate agrees");
+    assert!(live_hits(&world).is_empty(), "and the gate agrees");
+    assert_eq!(gate_finding(&world), None);
     // Back to turning (undo the regenerate, then the declaration): the
     // path-frame verdict returns, at generation and at the gate alike.
     assert!(h.undo(&world) && h.undo(&world), "two units to walk back");
     h.execute(&world, GenerateOperation::new(&world, "OP").expect("regenerate"));
     let generated = generated_hits(&world);
     assert!(!generated.is_empty(), "turning again, the block convicts");
-    let expected: Vec<_> = generated.iter().map(|hit| format!("{hit} (chuck)")).collect();
-    assert_eq!(fixture_problems(&world), expected);
+    assert_eq!(live_hits(&world), generated);
+    assert_eq!(gate_finding(&world), Some(finding_for(&generated)));
 }

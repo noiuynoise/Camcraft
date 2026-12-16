@@ -385,9 +385,9 @@ fn a_stale_operation_blocks_the_post_and_leaves_the_file_untouched() {
 #[test]
 fn a_warned_path_blocks_even_though_it_generated() {
     // A ShankHit fixture: generation succeeds WITH the warning (the
-    // user must be able to read the numbers). The post gate is where
-    // that warning becomes a refusal - the path exists, is fresh, and is
-    // still not safe to machine. (Once the M1.6 deep hole; issue #84
+    // user must be able to read the numbers). A simulated collision is
+    // advisory; a blocking warning on the same path becomes a refusal at
+    // the post gate. (Once the M1.6 deep hole; issue #84
     // refuses a hole past the flute at generation, so the warned path is
     // now a contour whose Ø8 shank, 2 mm over a Ø6 flute, rides 1 mm
     // into the part's wall.)
@@ -416,20 +416,30 @@ fn a_warned_path_blocks_even_though_it_generated() {
         GenerateOperation::new(&world, "Deep1").expect("generate"),
     );
     let e = model::find_by_name(&world, "Deep1").expect("op");
+    let cache = model::toolpath_of(&world, &e).expect("cache");
     assert!(
-        !model::toolpath_of(&world, &e)
-            .expect("cache")
-            .warnings
-            .is_empty(),
-        "the fixture must carry its warning"
+        cache.warnings.iter().any(|w| matches!(w, camcraft_app::verify::Warning::ShankHit { .. })),
+        "the fixture must carry its warning: {:?}",
+        cache.warnings
     );
 
+    // The shank hit is a simulated collision: advisory, so it posts.
     let path = tmp_nc("warned");
-    let err = posting::post_setup(&world, &path).expect_err("a warning blocks the gate");
+    posting::post_setup(&world, &path).expect("a simulated collision does not hold the post");
+    let _ = std::fs::remove_file(&path);
+
+    // A blocking warning on the same fresh path (a test fixture, not a
+    // UI poke - the stamp is the inputs', so the op stays fresh) is where
+    // the gate refuses: the path exists and is still not safe to machine.
+    let mut warnings = cache.warnings.clone();
+    warnings.push(camcraft_app::verify::Warning::Gouge { at: 1 });
+    e.entity_view(&world).set(camcraft_app::schema::Toolpath::new(cache.path.clone(), warnings));
+    let err = posting::post_setup(&world, &path).expect_err("a blocking warning blocks the gate");
     assert!(
-        err.contains("post blocked") && err.contains("shank"),
+        err.contains("post blocked") && err.contains("move 1 cuts past the finish surface"),
         "{err}"
     );
+    assert!(!err.contains("shank"), "the advisory shank hit is not in the refusal: {err}");
     assert!(!path.exists(), "blocked output is never written");
 }
 

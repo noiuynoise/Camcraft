@@ -154,14 +154,20 @@ fn g54_off_the_stock_corner_a_machine_and_fixture_findings_as_data() {
         assert_eq!(f["kind"], json!("fixture_hit"), "{f}");
         assert_eq!(f["op"], json!("Face1"), "{f}");
         assert_eq!(f["key"], json!("Face1"), "{f}");
-        assert_eq!(f["blocks_post"], json!(true), "{f}");
+        assert_eq!(f["blocks_post"], json!(false), "a simulated collision is advisory: {f}");
         assert!(f["move"].as_u64().is_some(), "{f}");
         assert!(f["part"].as_str().is_some_and(|p| ["shank", "holder", "spindle", "rapid", "flute"].contains(&p)), "{f}");
         assert!(f["message"].as_str().is_some_and(|m| m.contains("strikes a fixture")), "{f}");
     }
-    // The post gate reads the same walk.
+    // The post gate reads the same walk: one advisory finding for the op,
+    // and the gate still passes.
     let ver = c.ok("verify", json!({}));
-    assert_eq!(ver["gate"]["ok"], json!(false), "{ver}");
+    assert_eq!(ver["gate"]["ok"], json!(true), "{ver}");
+    let gate_warnings = ver["gate"]["warnings"].as_array().cloned().unwrap_or_default();
+    let fixture_warnings: Vec<&Value> = gate_warnings.iter().filter(|w| w["kind"] == json!("fixture_collisions")).collect();
+    assert_eq!(fixture_warnings.len(), 1, "{ver}");
+    assert_eq!(fixture_warnings[0]["op"], json!("Face1"), "{ver}");
+    assert!(fixture_warnings[0]["message"].as_str().is_some_and(|m| m.contains("strikes a fixture")), "{ver}");
 
     // Undo the move: the vise goes back to the origin, z 0..15, below the pass.
     c.ok("undo", json!({}));

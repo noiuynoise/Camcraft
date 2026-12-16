@@ -286,17 +286,18 @@ mod tests {
 
     #[test]
     fn part_and_stock_rapids_keep_their_kind_message_and_blocking_state() {
-        for (warning, kind, message) in [
-            (Warning::RapidInPart { at: 7 }, "rapid_in_part", "tool meets the part on rapid move 7"),
-            (Warning::RapidInStock { at: 7 }, "rapid_in_stock", "rapid move 7 travels through stock (below the clearance plane, or at it below the stock top)"),
+        // A rapid into the part or stock is a simulated collision: advisory.
+        for (warning, kind, message, blocks) in [
+            (Warning::RapidInPart { at: 7 }, "rapid_in_part", "tool meets the part on rapid move 7", false),
+            (Warning::RapidInStock { at: 7 }, "rapid_in_stock", "rapid move 7 travels through stock (below the clearance plane, or at it below the stock top)", false),
             // #5681: law (d4), a face mill's plunge into stock.
-            (Warning::CenterCutPlunge { at: 7 }, "center_cut_plunge", "move 7: a tool that is not centre-cutting plunges into stock that the cuts before it left standing - use a ramp or helix entry, or a centre-cutting tool"),
+            (Warning::CenterCutPlunge { at: 7 }, "center_cut_plunge", "move 7: a tool that is not centre-cutting plunges into stock that the cuts before it left standing - use a ramp or helix entry, or a centre-cutting tool", true),
         ] {
             let f = finding("op", &warning);
             assert_eq!(f["kind"], kind, "{f}");
             assert_eq!(f["message"], message, "{f}");
             assert_eq!(f["move"], 7, "{f}");
-            assert_eq!(f["blocks_post"], true, "{f}");
+            assert_eq!(f["blocks_post"], blocks, "{f}");
         }
     }
 

@@ -141,7 +141,7 @@ fn one_level_deeper_than_the_flutes_puts_the_shank_in_stock() {
     // The plunge (1) cut its own column; every ring move runs the shank
     // through the 10 mm of block the flutes left above Z 30.
     assert_eq!(shank_hits(&w), vec![2, 3, 4, 5], "{w:?}");
-    assert!(w.iter().any(Warning::blocks_post), "a shank in stock holds the post: {w:?}");
+    assert!(!w.iter().any(Warning::blocks_post), "a shank in stock is advisory: {w:?}");
 }
 
 #[test]

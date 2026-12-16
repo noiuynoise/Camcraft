@@ -2,7 +2,8 @@
 //! line per move (225 KB in the report). A long list is now grouped by
 //! operation and finding, the largest group first, with the move ranges and
 //! the counts; it stays under a set size, every warning stays counted, and
-//! the post stays blocked. A short list keeps one line per warning.
+//! the post stays blocked. A short list keeps one line per warning. The
+//! report's shank hits are simulated collisions: one advisory finding.
 //! Provenance: our own wording over the post engine's warning lines.
 //!
 //! Gate map: covers app::post_refusal_groups (warning_list), app::posting
@@ -46,8 +47,8 @@ fn write_prism_stl(path: &Path, sides: usize, r: f64, z: f64) {
 }
 
 /// A 40 mm wall contoured with `EM-0400-2FL` (12 mm of flute on a 6 mm
-/// shank): the shank rubs the wall at each move below the flutes, and each
-/// rub holds the post.
+/// shank): the shank rubs the wall at each move below the flutes. Each rub
+/// is a simulated collision: advisory, so the op generates `ok`.
 fn deep_contour(dir: &Path) -> Client {
     let part = dir.join("part.stl");
     write_prism_stl(&part, 48, 30.0, 40.0);
@@ -58,51 +59,38 @@ fn deep_contour(dir: &Path) -> Client {
     c.ok("add_operation", json!({ "kind": "contour", "tool": "EM-0400-2FL", "name": "C1", "source": "part" }));
     let generated = c.ok("generate", json!({}));
     let row = &generated["generated"][0];
-    assert_eq!(row["status"], json!("unsafe"), "{generated}");
-    assert!(row["blocking"].as_u64().is_some_and(|count| count > 0), "{generated}");
+    assert_eq!(row["status"], json!("ok"), "{generated}");
+    assert_eq!(row["blocking"], json!(0), "{generated}");
     c
 }
 
-/// The repro of #6126 over MCP: `verify` lists each finding, and the
-/// refused `post` gives them grouped, under the size, still refused.
+/// The repro of #6126 over MCP, since every simulated collision is
+/// advisory: `verify` gives the many shank hits as ONE `collisions`
+/// finding that counts them, and the `post` writes the program.
 #[test]
-fn a_post_held_by_many_shank_hits_groups_them_under_the_size() {
+fn many_shank_hits_are_one_advisory_finding_and_the_program_posts() {
     let dir = tempfile::tempdir().expect("temp dir");
     let mut c = deep_contour(dir.path());
 
     let ver = c.ok("verify", json!({}));
     let findings = ver["findings"].as_array().cloned().unwrap_or_default();
-    let held: Vec<&Value> = findings.iter().filter(|f| f["blocks_post"] == json!(true)).collect();
-    let shank = held.iter().filter(|f| f["kind"] == json!("shank_hit")).count();
-    let one_per_line: usize = held
-        .iter()
-        .map(|f| "C1: ".len() + f["message"].as_str().map_or(0, str::len) + "; ".len())
-        .sum();
-    assert!(
-        one_per_line > LIST_MAX + AROUND_THE_LIST,
-        "the fixture must hold the post with more than a short list ({one_per_line} bytes, {} findings): {ver}",
-        held.len()
-    );
+    assert!(!findings.iter().any(|f| f["kind"] == json!("shank_hit")), "no finding per move: {ver}");
+    let collisions: Vec<&Value> = findings.iter().filter(|f| f["kind"] == json!("collisions")).collect();
+    assert_eq!(collisions.len(), 1, "one finding for the operation: {ver}");
+    let f = collisions[0];
+    assert_eq!(f["blocks_post"], json!(false), "{f}");
+    let message = f["message"].as_str().unwrap_or_default();
+    let count: usize = message
+        .strip_prefix("simulated collision check: ")
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("the finding counts the moves: {f}"));
+    assert!(count > 1, "many shank hits, one finding: {f}");
+    assert!(message.contains("where the tool assembly meets"), "{f}");
 
-    let target = dir.path().join("held.nc");
-    let why = c.refused("post", json!({ "post": "Fanuc", "output": target.display().to_string() }));
-    assert!(
-        why.len() <= LIST_MAX + AROUND_THE_LIST,
-        "the refusal stays short: {} bytes for {} findings: {}",
-        why.len(),
-        held.len(),
-        &why[..why.len().min(2000)]
-    );
-    // The MCP error names its tool first.
-    let reason = why.strip_prefix("post: ").unwrap_or(&why);
-    assert!(reason.starts_with("post blocked - "), "{why}");
-    let (count, _) = reason["post blocked - ".len()..].split_once(" warning(s) in ").expect("the grouped header");
-    let count: usize = count.parse().expect("the warning count");
-    assert!(count >= shank, "every shank hit stays counted: {count} < {shank}: {why}");
-    assert!(why.contains("C1: shank/holder at moves "), "the shank hits form one group with ranges: {why}");
-    assert!(why.contains(" moves)") || why.contains(" findings)"), "the group gives its count: {why}");
-    assert!(why.contains("nothing was written"), "{why}");
-    assert!(!target.exists(), "the post stays blocked: no file");
+    let target = dir.path().join("posted.nc");
+    c.ok("post", json!({ "post": "Fanuc", "output": target.display().to_string() }));
+    assert!(target.exists(), "the program is written");
 }
 
 fn lines(op: &str, text: impl Fn(usize) -> String, moves: impl Iterator<Item = usize>) -> Vec<String> {

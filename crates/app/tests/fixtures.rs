@@ -790,11 +790,12 @@ fn workholding_never_stales_a_fresh_toolpath() {
 }
 
 #[test]
-fn a_moved_vise_blocks_the_post_without_staling_anything() {
+fn a_moved_vise_is_named_by_the_post_without_staling_anything() {
     // The other half of the live-gate law, end to end: fresh op, clean
     // world; plant a jaw INTO the shank band; the op is still Ok, but
-    // the verification gate now refuses by name, part and move. Then
-    // slide the vise clear: same fresh path, gate passes - no
+    // the verification gate now names it by name, part and move (one
+    // advisory finding: a simulated collision does not hold the post).
+    // Then slide the vise clear: same fresh path, no finding - no
     // regeneration happened anywhere in the story.
     let (world, mut history) = face_world();
     let op = model::find_by_name(&world, "Face1").expect("Face1");
@@ -820,13 +821,14 @@ fn a_moved_vise_blocks_the_post_without_staling_anything() {
         OpStatus::Ok,
         "the steel is the gate's business, not the stamp's"
     );
-    let problems = posting::verification_gate(&world);
+    let report = posting::verification_report(&world);
     assert!(
-        problems
-            .iter()
-            .any(|pr| pr.starts_with("Face1:") && pr.contains("strikes a fixture")),
-        "the gate must name op and hit: {problems:?}"
+        report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS
+            && w.op == "Face1"
+            && w.message.contains("strikes a fixture")),
+        "the gate must name op and hit: {report:?}"
     );
+    assert!(report.problems.is_empty(), "and holds nothing for it: {report:?}");
 
     // Slide it clear - the same fresh toolpath now posts.
     history.execute(
@@ -844,8 +846,9 @@ fn a_moved_vise_blocks_the_post_without_staling_anything() {
         .expect("moved clear"),
     );
     assert_eq!(operation::status_of(&world, &op), OpStatus::Ok);
+    let report = posting::verification_report(&world);
     assert!(
-        posting::verification_gate(&world).is_empty(),
-        "a moved-clear vise releases the same fresh program"
+        report.problems.is_empty() && report.warnings.is_empty(),
+        "a moved-clear vise releases the same fresh program with no finding: {report:?}"
     );
 }

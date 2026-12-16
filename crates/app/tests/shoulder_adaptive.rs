@@ -428,7 +428,7 @@ fn outside_containment_without_stock_refuses_naming_extension() {
 }
 
 #[test]
-fn outside_containment_air_band_fixture_blocks_post() {
+fn outside_containment_air_band_fixture_is_named_and_posts() {
     use camcraft_app::commands::{GenerateOperation, MoveFixture, TagFixture};
     use camcraft_app::verify::Warning;
     let (world, mut h, name, (bmin, bmax)) = fig8_world(Some(5.0), TOOL);
@@ -446,11 +446,18 @@ fn outside_containment_air_band_fixture_blocks_post() {
     h.execute(&world, GenerateOperation::new(&world, "Adp1").expect("generate"));
     let cached = model::toolpath_of(&world, &model::find_by_name(&world, "Adp1").expect("op")).expect("cached");
     assert!(cached.warnings.iter().any(|w| matches!(w, Warning::FixtureHit { .. })), "fixture hit: {:?}", cached.warnings);
-    assert!(camcraft_app::posting::post_setup_unwritten(&world).is_err(), "post gate must block air-band fixture hit");
+    // A simulated collision is advisory: the post names it and goes out.
+    let posted = camcraft_app::posting::post_setup_unwritten(&world).expect("an air-band fixture hit does not hold the post");
+    assert!(
+        posted.warnings.iter().any(|w| w.starts_with("Adp1: ") && w.contains("strikes a fixture")),
+        "post gate must name the air-band fixture hit: {:?}",
+        posted.warnings
+    );
 
     // Move the fixture clear and regenerate: verification and post gate both pass.
     h.execute(&world, MoveFixture::new(&world, "Clamp", Location { pos: Point3::new(100.0, 0.0, 0.0), ..Default::default() }).expect("move"));
-    assert!(camcraft_app::posting::verification_gate(&world).is_empty(), "moved fixture clears live gate");
+    let report = camcraft_app::posting::verification_report(&world);
+    assert!(report.problems.is_empty() && report.warnings.is_empty(), "moved fixture clears live gate: {report:?}");
     h.execute(&world, GenerateOperation::new(&world, "Adp1").expect("regenerate"));
     assert!(!camcraft_app::posting::post_setup_unwritten(&world).expect("clear fixture posts").program.is_empty());
 }

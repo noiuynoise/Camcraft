@@ -1,8 +1,9 @@
 //! Issue #146 at the app level: a boring bar's head and shank judged on
 //! its cutting FEEDS against the material standing at each instant - the
 //! revolved part, and the stock less the pilot, the bores ahead and its
-//! own cut so far. A body in the wall or in uncut stock is a ShankHit
-//! that blocks the post; a bar riding air another bar cleared is clean.
+//! own cut so far. A body in the wall or in uncut stock is a named
+//! ShankHit (a simulated collision: advisory, it does not hold the post);
+//! a bar riding air another bar cleared is clean.
 //!
 //! Gate map (M4.4): covers camcraft_app::operation::turning_feeds (the
 //! feed body law), camcraft_app::rest::ahead (a bore ahead's nose, #146
@@ -104,13 +105,16 @@ fn a_bar_whose_head_rides_the_uncut_band_above_its_nose_is_convicted() {
     });
     let Some(at) = hit else { panic!("the head rode the uncut band unnamed: {:?}", c.warnings) };
     assert!(!c.warnings.contains(&camcraft_app::verify::Warning::RapidInStock { at: 0 }), "the approach fits the pilot: {:?}", c.warnings);
+    assert!(c.warnings.iter().filter(|w| w.is_collision()).all(|w| !w.blocks_post()), "advisory: {:?}", c.warnings);
     let out = std::env::temp_dir().join(format!("camcraft-bore-146-band-{}.nc", std::process::id()));
     let _ = std::fs::remove_file(&out);
-    match camcraft_app::posting::post_setup(&world, &out) {
-        Ok(_) => panic!("a bar riding its head through uncut stock posted"),
-        Err(e) => assert!(e.contains("post blocked") && e.contains(&format!("shank/holder at move {at} ")), "refused, but not by the body law: {e}"),
+    let posted = camcraft_app::posting::post_setup(&world, &out);
+    assert_eq!(out.exists(), posted.is_ok(), "a refused post writes nothing: {posted:?}");
+    let _ = std::fs::remove_file(&out);
+    // The body hit holds nothing; any refusal left is another law's.
+    if let Err(e) = posted {
+        assert!(!e.contains(&format!("shank/holder at move {at} ")), "a simulated collision never holds the post: {e}");
     }
-    assert!(!out.exists(), "a refused post writes nothing");
 }
 
 #[test]

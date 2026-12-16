@@ -183,7 +183,7 @@ mod part_message {
     fn assert_part_message(warnings: &[Warning], at: usize) {
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert_eq!(warnings[0].to_string(), format!("tool meets the part on rapid move {at}"));
-        assert!(warnings[0].blocks_post(), "a rapid into the part must hold the post");
+        assert!(!warnings[0].blocks_post(), "a rapid into the part is an advisory simulated collision");
         assert_eq!(serde_json::to_value(warnings[0]).unwrap(), serde_json::json!({"rapid_in_part": {"at": at}}));
     }
 
@@ -250,7 +250,7 @@ mod part_message {
         let warnings = verify(&path, &cx);
         assert_eq!(warnings, vec![Warning::RapidInStock { at: 0 }]);
         assert_eq!(warnings[0].to_string(), "rapid move 0 travels through stock (below the clearance plane, or at it below the stock top)");
-        assert!(warnings[0].blocks_post());
+        assert!(!warnings[0].blocks_post(), "a rapid through stock is an advisory simulated collision");
         assert_eq!(serde_json::to_value(warnings[0]).unwrap(), serde_json::json!({"rapid_in_stock": {"at": 0}}));
     }
 }

@@ -2,8 +2,9 @@
 //! posed) between the jaws of a vise modelled as a closed mesh. The
 //! vise's one world box covers the whole pass, so the box laws refused
 //! the post; the mesh law reads the leaning stack and clears it, while
-//! the same vise with its jaws moved into the pass still blocks the post
-//! and warns at generation.
+//! the same vise with its jaws moved into the pass is still named at the
+//! post (one advisory finding: it does not hold the post) and warns at
+//! generation.
 //!
 //! Gate map (M4.4): covers app::fixture, sim::fixture, app::operation, app::posting, sim::verify.
 
@@ -98,8 +99,10 @@ fn plant(world: &World, history: &mut History, tris: Vec<Triangle>) {
     history.execute(world, TagFixture::new(world, "Vise1", None).expect("tagged"));
 }
 
-fn struck(problems: &[String]) -> bool {
-    problems.iter().any(|pr| pr.starts_with("Face1:") && pr.contains("strikes a fixture"))
+/// The gate names Face1's fixture strike as its one advisory finding.
+fn struck(world: &World) -> bool {
+    let report = posting::verification_report(world);
+    report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "Face1" && w.message.contains("strikes a fixture"))
 }
 
 fn generated_hits(world: &World, history: &mut History) -> usize {
@@ -117,7 +120,7 @@ fn a_tilted_face_between_closed_vise_jaws_posts() {
         !moves.is_empty() && moves.iter().all(|m| m.axis.is_some_and(|a| !is_vertical(&a))),
         "the 3+2 index poses every move"
     );
-    assert!(!struck(&posting::verification_gate(&world)), "no steel, no fixture problem");
+    assert!(!struck(&world), "no steel, no fixture finding");
     plant(&world, &mut history, vise(&world, 3.0));
     // The box law alone convicts: the vise's one box covers the pass.
     let (turning, fixed) = fixture::workholding_for(&world, None);
@@ -127,17 +130,17 @@ fn a_tilted_face_between_closed_vise_jaws_posts() {
     let p = path(&world);
     let boxed = camcraft_app::verify::bands_vs_workholding(&p, &t.geom(), &wh, None, 0.01);
     assert!(!boxed.is_empty(), "the world box convicts the tilted pass");
-    let problems = posting::verification_gate(&world);
-    assert!(!struck(&problems), "the jaws' real steel stands 3 mm off the leaning cutter: {problems:?}");
+    assert!(!struck(&world), "the jaws' real steel stands 3 mm off the leaning cutter: {:?}", posting::verification_report(&world));
     assert_eq!(generated_hits(&world, &mut history), 0, "generation speaks the gate's verdict");
 }
 
 #[test]
-fn a_jaw_moved_into_the_tilted_pass_still_blocks_the_post() {
+fn a_jaw_moved_into_the_tilted_pass_is_still_named_and_posts() {
     let (world, mut history) = tilted_face_world();
     // -1 mm: the jaws stand 1 mm inside the cutter's reach.
     plant(&world, &mut history, vise(&world, -1.0));
-    let problems = posting::verification_gate(&world);
-    assert!(struck(&problems), "the gate must name op and hit: {problems:?}");
+    let report = posting::verification_report(&world);
+    assert!(struck(&world), "the gate must name op and hit: {report:?}");
+    assert!(!report.problems.iter().any(|pr| pr.contains("strikes a fixture")), "and holds nothing for it: {report:?}");
     assert!(generated_hits(&world, &mut history) > 0, "and generation warns");
 }

@@ -4,7 +4,7 @@
 //! strikes the jaw - where the same tip upright clears it - and the same
 //! lean from the vise's centre clears. End to end, a 3+2 face indexed
 //! B 10 deg over stock clamped in the vise posts clean, and raising the
-//! jaws into the pass blocks the post.
+//! jaws into the pass is named at the post (advisory: it does not hold it).
 //!
 //! Gate map (M4.4): covers app::vise::self_centering, app::fixture, sim::fixture,
 //! app::fixture_struck, app::posting, sim::verify.
@@ -126,12 +126,14 @@ fn the_same_lean_from_the_vise_centre_clears_the_jaws() {
     assert!(turning.iter().any(|b| b.min.z < 2.0 && b.max.z > 2.0 && b.min.x < 22.0 && b.max.x > 30.0), "inside the vise's box");
 }
 
+/// The gate names Face1's fixture strike as its one advisory finding.
 fn struck(world: &World) -> bool {
-    posting::verification_gate(world).iter().any(|p| p.starts_with("Face1:") && p.contains("strikes a fixture"))
+    let report = posting::verification_report(world);
+    report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "Face1" && w.message.contains("strikes a fixture"))
 }
 
 #[test]
-fn a_tilted_face_over_the_clamped_stock_posts_and_raised_jaws_block_it() {
+fn a_tilted_face_over_the_clamped_stock_posts_and_raised_jaws_are_named() {
     let tilt = Tilt { basis_version: 1, a_deg: 0.0, b_deg: 10.0, origin: [0.0, 0.0, 30.0] };
     let (world, mut history, name) = clamped(Some(tilt));
     let e = model::find_by_name(&world, "Face1").expect("op");
@@ -140,7 +142,7 @@ fn a_tilted_face_over_the_clamped_stock_posts_and_raised_jaws_block_it() {
         !path.moves.is_empty() && path.moves.iter().all(|m| m.axis.is_some_and(|a| !is_vertical(&a))),
         "the 3+2 index poses every move"
     );
-    assert!(!struck(&world), "the tilted face runs ~10 mm over the jaws: {:?}", posting::verification_gate(&world));
+    assert!(!struck(&world), "the tilted face runs ~10 mm over the jaws: {:?}", posting::verification_report(&world));
     // Jaws raised to 28 mm (a taller jaw set): the pass, overhanging the
     // stock's sides by the cutter, now runs into them.
     let tall = model::find_by_name(&world, &name)
@@ -149,7 +151,7 @@ fn a_tilted_face_over_the_clamped_stock_posts_and_raised_jaws_block_it() {
         .map(|p| ViseParams { jaw_height: 28.0, ..p })
         .expect("the vise");
     history.execute(&world, SetVise::new(&world, &name, tall).expect("taller jaws"));
-    assert!(struck(&world), "the gate names the strike: {:?}", posting::verification_gate(&world));
+    assert!(struck(&world), "the gate names the strike: {:?}", posting::verification_report(&world));
     assert!(history.undo(&world));
     assert!(!struck(&world), "undo puts the low jaws back");
 }

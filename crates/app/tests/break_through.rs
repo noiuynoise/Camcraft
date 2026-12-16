@@ -3,7 +3,7 @@
 //! 1.0 mm (so every older program posts byte-identical), stated it moves
 //! the deepest feed, the op says what it did, a tip under an unmodelled
 //! stock bottom is named, and one that reaches modelled steel under the
-//! stock is refused by the fixture law. The parameter round-trips the
+//! stock is named by the fixture law (advisory: the program posts). The parameter round-trips the
 //! project file and the MCP params JSON.
 //!
 //! Gate map (#1557): covers camcraft_app::operation (generate,
@@ -194,7 +194,7 @@ fn a_negative_break_through_is_refused_at_creation() {
 }
 
 #[test]
-fn a_break_through_into_modelled_steel_under_the_stock_is_refused() {
+fn a_break_through_into_modelled_steel_under_the_stock_is_named_and_posts() {
     let (world, mut h) = world();
     // A spoil board modelled under the stock, tagged as workholding.
     let board = camcraft_app::geometry::cube(Point3::new(-30.0, -30.0, -6.0), Point3::new(30.0, 30.0, 0.0));
@@ -206,21 +206,29 @@ fn a_break_through_into_modelled_steel_under_the_stock_is_refused() {
         warns.iter().any(|w| matches!(w, Warning::FixtureHit { fixture_part: FixturePart::Flute, .. })),
         "the drill's tip in the board is a flute hit: {warns:?}"
     );
-    assert!(camcraft_app::posting::post_setup_unwritten(&world).is_err(), "and it holds the post");
-    // Full-diameter zero still extends the drill point into the spoil board and holds post.
+    assert!(
+        warns.iter().filter(|w| w.is_collision()).all(|w| !w.blocks_post()),
+        "a simulated collision is advisory: {warns:?}"
+    );
+    let posted = camcraft_app::posting::post_setup_unwritten(&world).map(|_| ());
+    assert_eq!(posted, Ok(()), "and the program posts");
+    // Full-diameter zero still extends the drill point into the spoil board.
     let (world, mut h) = self::world();
     let board = camcraft_app::geometry::cube(Point3::new(-30.0, -30.0, -6.0), Point3::new(30.0, 30.0, 0.0));
     h.execute(&world, ImportModel::from_mesh("board", board));
     h.execute(&world, TagFixture::new(&world, "board", None).expect("tag"));
     let (_, warns) = run(&world, &mut h, "D", "DR-0600", drill(Some(0.0)));
-    assert!(warns.iter().any(|w| w.blocks_post()), "full-diameter zero leaves point cone in spoil board: {warns:?}");
+    assert!(
+        warns.iter().any(|w| matches!(w, Warning::FixtureHit { .. })),
+        "full-diameter zero leaves point cone in spoil board: {warns:?}"
+    );
     // Stated in Tip mode to stop at the part bottom, the same drill posts.
     let (world, mut h) = self::world();
     let board = camcraft_app::geometry::cube(Point3::new(-30.0, -30.0, -6.0), Point3::new(30.0, 30.0, 0.0));
     h.execute(&world, ImportModel::from_mesh("board", board));
     h.execute(&world, TagFixture::new(&world, "board", None).expect("tag"));
     let (_, warns) = run(&world, &mut h, "D", "DR-0600", drill_from(Some(0.0), BreakThroughFrom::Tip));
-    assert!(warns.iter().all(|w| !w.blocks_post()), "{warns:?}");
+    assert!(warns.iter().all(|w| !w.blocks_post() && !matches!(w, Warning::FixtureHit { .. })), "{warns:?}");
 }
 
 /// The kind-tagged params object's body (`{"drill": {...}}`).

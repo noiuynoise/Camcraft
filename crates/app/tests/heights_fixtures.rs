@@ -3,7 +3,7 @@
 //! fixture - in this setup or another - leaves both references at the
 //! part's own bounds, so a default contour generates the same path with
 //! or without workholding; the collision laws still see the fixture
-//! (a pass into the vise is still struck at the gate).
+//! (a pass into the vise is still named at the gate, advisory).
 //! Provenance: our own fixtures (a 50 x 50 x 6 block in a 55 x 55 x 11
 //! box stock, the issue's reproduction); no vendor material consulted.
 //!
@@ -182,14 +182,18 @@ fn the_collision_check_still_sees_the_vise() {
     // The no-vise control: the same pass with no fixture posts clean.
     let (bare, mut hb) = document(Height::of(HeightReference::BottomOfModel, -3.0));
     generated(&bare, &mut hb);
-    let clean = posting::verification_gate(&bare);
-    assert!(clean.is_empty(), "no vise, nothing to strike: {clean:?}");
+    let clean = posting::verification_report(&bare);
+    assert!(clean.problems.is_empty() && clean.warnings.is_empty(), "no vise, nothing to strike: {clean:?}");
     let (world, mut h) = document(Height::of(HeightReference::BottomOfModel, -3.0));
     vise_below(&world, &mut h, None);
     let (_, low) = generated(&world, &mut h);
     assert!((low - (PART_BOTTOM - 3.0)).abs() < 1e-6, "{low}");
-    let problems = posting::verification_gate(&world);
-    assert!(problems.iter().any(|p| p.starts_with("Op:") && p.contains("strikes a fixture")), "{problems:?}");
+    // Named as the op's one advisory fixture finding.
+    let report = posting::verification_report(&world);
+    assert!(
+        report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "Op" && w.message.contains("strikes a fixture")),
+        "{report:?}"
+    );
 }
 
 #[test]

@@ -5,7 +5,7 @@
 //! mesh, so a link over the strap beside the stud is clear too. Parallels
 //! fitted under the stock in a built-in vise lift the stock so its top
 //! stands the stated amount over the jaws: the face pass the jaws struck
-//! posts clean, and one undo puts the vise back.
+//! (an advisory fixture collision) posts with no finding, and one undo puts the vise back.
 //!
 //! Gate map (M4.4): covers app::accessory, app::commands::accessory,
 //! app::fixture, sim::fixture, app::fixture_struck, app::posting.
@@ -121,7 +121,11 @@ fn parallels_fitted_under_the_stock_lift_it_over_the_jaws() {
     let cmd = InsertVise::new(&world, &six, None, VisePlacement::FitStock).expect("vise");
     let vise_name = cmd.name().to_owned();
     history.execute(&world, cmd);
-    assert!(posting::verification_gate(&world).iter().any(|p| p.contains("strikes a fixture")), "the jaws stand over the pass");
+    let report = posting::verification_report(&world);
+    assert!(
+        report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.message.contains("strikes a fixture")),
+        "the jaws stand over the pass: {report:?}"
+    );
 
     let above = 0.25 * IN;
     let par = Accessory::default_of("parallels").expect("parallels");
@@ -142,8 +146,8 @@ fn parallels_fitted_under_the_stock_lift_it_over_the_jaws() {
     let pb = model::entity_world_aabb(&world, &model::find_by_name(&world, &name).expect("parallels")).expect("box");
     assert!(pb.max.z.abs() < 1e-9 && (pb.min.z + want_h).abs() < 1e-9, "on the floor, up to the stock: {pb:?}");
     assert!((pb.min.y + 30.0).abs() < 1e-9 && (pb.max.y - 30.0).abs() < 1e-9, "against both jaws: {pb:?}");
-    let problems = posting::verification_gate(&world);
-    assert!(problems.is_empty(), "the pass now runs over the jaws: {problems:?}");
+    let report = posting::verification_report(&world);
+    assert!(report.problems.is_empty() && report.warnings.is_empty(), "the pass now runs over the jaws: {report:?}");
 
     assert!(history.undo(&world));
     assert!(model::find_by_name(&world, &name).is_none(), "one undo removes the parallels");

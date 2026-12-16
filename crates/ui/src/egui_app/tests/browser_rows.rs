@@ -111,9 +111,9 @@ fn each_state_has_a_word_and_a_mark_from_operation_state() {
     let (rows, _) = panes::browser_rows(&h.state().state);
     let st = rows.iter().find(|r| r.label == "Contour1").and_then(|r| r.state.clone()).expect("state column");
     assert_eq!(st.word, row_tag(os.word));
-    assert_eq!(st.word, "refused", "the seed's shank hits stop the post");
+    assert_eq!(st.word, "review", "the seed's collisions are advisory: they do not stop the post");
     // The accessible name carries the word.
-    assert_eq!(h.get_by_label("Browser: Contour1").value().as_deref(), Some("refused"));
+    assert_eq!(h.get_by_label("Browser: Contour1").value().as_deref(), Some("review"));
 }
 
 #[test]

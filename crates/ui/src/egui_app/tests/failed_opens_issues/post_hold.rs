@@ -6,7 +6,7 @@
 //! Provenance: our own tests; no HSMWorks material involved.
 
 use super::super::operation_state::generate_shallow;
-use super::super::pane_fold::{H, seeded};
+use super::super::pane_fold::{H, refuse_seed, seeded};
 use super::super::*;
 use crate::egui_app::post_dialog::PostDialogTab;
 use crate::egui_app::post_dialog_tabs::op_status_label;
@@ -23,7 +23,15 @@ fn the_ui_reads_the_same_post_hold_as_mcp_and_the_post_dialog_never_says_ready()
     {
         let (st, e) = (&h.state().state, contour(&h));
         let (os, hold) = (OperationState::of(&st.world, &e), post_hold(&st.world, &e));
-        assert!(hold.holds() && hold.blocking > 0, "the seed's shank hits hold the post: {hold:?}");
+        // The seed's collisions count as one warning and hold nothing.
+        assert!(!hold.holds() && hold.blocking == 0 && hold.warnings == 2, "the seed's shank hits are advisory: {hold:?}");
+        assert_eq!((os.word, os.warnings, os.refusing), (Word::Review, hold.warnings, 0), "{os:?}");
+    }
+    refuse_seed(&mut h);
+    {
+        let (st, e) = (&h.state().state, contour(&h));
+        let (os, hold) = (OperationState::of(&st.world, &e), post_hold(&st.world, &e));
+        assert!(hold.holds() && hold.blocking > 0, "a gouge holds the post: {hold:?}");
         assert_eq!((os.word, os.warnings, os.refusing), (Word::PostRefused, hold.warnings, hold.blocking), "{os:?}");
         assert_eq!(status_word(status_of(&st.world, &e), &hold), "unsafe");
         assert_eq!(op_status_label(st, &e, false), "Post refused");
@@ -53,13 +61,14 @@ fn the_ui_reads_the_same_post_hold_as_mcp_and_the_post_dialog_never_says_ready()
 /// held (MCP and verify read the same `holds`).
 #[test]
 fn a_suppressed_operation_holds_nothing_whatever_its_warnings() {
-    let h = seeded();
+    let mut h = seeded();
+    refuse_seed(&mut h);
     let (w, e) = (&h.state().state.world, contour(&h));
     let mut op = model::operation_of(w, &e).expect("the seed's op");
     op.suppressed = true;
     e.entity_view(w).set(op);
     let hold = post_hold(w, &e);
-    assert!(hold.suppressed && hold.blocking > 0, "the shank hits stay counted: {hold:?}");
+    assert!(hold.suppressed && hold.blocking > 0, "the gouge stays counted: {hold:?}");
     assert!(!hold.holds(), "a suppressed op holds nothing: {hold:?}");
     assert_eq!(status_word(OpStatus::Ok, &hold), "ok");
 }

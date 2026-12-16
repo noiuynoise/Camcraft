@@ -388,12 +388,14 @@ fn circular_vault_inside_cuts_full_ladders_to_the_existing_ring_floors() {
 }
 
 #[test]
-fn circular_inside_keeps_the_post_closed_on_a_shank_hit() {
+fn circular_inside_names_a_shank_hit_and_posts() {
     let (world, mut h) = job_with_flutes(15.0);
     let t = generated(&world, &mut h, circular("plunge", false, Some("inside")));
     assert!(
         t.warnings.iter().any(|w| matches!(w, camcraft_app::verify::Warning::ShankHit { .. })),
         "the 8 mm shank reaches beyond the outer ring's cut: {:?}", t.warnings
     );
-    assert!(posting::post_setup_unwritten(&world).is_err(), "the shank hit holds the program");
+    // A simulated collision is advisory: named, and the program posts.
+    assert!(!t.warnings.iter().any(|w| w.blocks_post()), "{:?}", t.warnings);
+    posting::post_setup_unwritten(&world).expect("the shank hit does not hold the program");
 }

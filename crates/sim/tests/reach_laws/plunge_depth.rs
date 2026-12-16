@@ -209,8 +209,8 @@ fn a_pecked_dive_of_one_stepdown_per_peck_is_clean() {
 
 /// A feed that starts inside stock - a rapid broke the surface above
 /// its start - answers for its own descent only: the material above
-/// the start is the rapid law's to name (it does, and it holds the
-/// post). The bite is the lesser of the start and the floor.
+/// the start is the rapid law's to name (it does, as an advisory
+/// collision). The bite is the lesser of the start and the floor.
 #[test]
 fn a_feed_that_a_rapid_already_stood_inside_stock_answers_for_its_own_bite_only() {
     let w = judge(
@@ -326,9 +326,9 @@ fn judge_cycle_of(
 }
 
 #[test]
-fn cycle_reach_refuses_the_reported_holder_intrusion() {
+fn cycle_reach_names_the_reported_holder_intrusion() {
     assert_eq!(judge_cycle(&DRILL, None, 0.0, 0.0, -55.0), [CYCLE_HIT]);
-    assert!(CYCLE_HIT.blocks_post());
+    assert!(!CYCLE_HIT.blocks_post(), "a simulated collision is advisory");
 }
 
 #[test]

@@ -3,8 +3,9 @@
 //! final retract carries the holder up into a clamp arm the flute never
 //! nears (#424), and its plunge starts with the holder's top in an arm
 //! the old law, pinned at the plunge's foot, never looked at (#425).
-//! Both refuse the post by op, band and move; the same arm lifted clear
-//! posts.
+//! Both are named by op, band and move as the op's one advisory fixture
+//! finding (a simulated collision does not hold the post); the same arm
+//! lifted clear has no finding.
 //!
 //! The face path (EM-0400-2FL: flute 0..12 r2, shank 12..52 r3, holder
 //! 52..87 r22): move 0 plunges at (-32, -28) from z 25 to 19.5, the
@@ -75,6 +76,26 @@ fn plant(world: &World, h: &mut History, name: &str, min: Point3, max: Point3) {
     h.execute(world, TagFixture::new(world, name, None).expect("tag the steel"));
 }
 
+/// The gate's advisory fixture findings, as `(op, message)`.
+fn gate_warnings(world: &World) -> Vec<(String, String)> {
+    let report = posting::verification_report(world);
+    assert!(report.problems.is_empty(), "a simulated collision holds nothing: {:?}", report.problems);
+    report.warnings.into_iter().filter(|w| w.kind == posting::FIXTURE_COLLISIONS).map(|w| (w.op, w.message)).collect()
+}
+
+/// The fixture walk's live hits for `op`, as moves.
+fn live_moves(world: &World, op: &str) -> Vec<usize> {
+    let found = posting::fixture_findings(world).expect("judged");
+    let mut at: Vec<usize> = found.hits.iter().filter(|(o, _)| o == op).filter_map(|(_, w)| match w {
+        Warning::FixtureHit { at, .. } => Some(*at),
+        _ => None,
+    }).collect();
+    at.sort_unstable();
+    at
+}
+
+const ONE: &str = "simulated fixture collision (shown once for the operation; it does not hold the post): ";
+
 fn hits(world: &World) -> Vec<(usize, FixturePart)> {
     let op = model::find_by_name(world, "Face1").expect("Face1");
     model::toolpath_of(world, &op)
@@ -89,7 +110,7 @@ fn hits(world: &World) -> Vec<(usize, FixturePart)> {
 }
 
 #[test]
-fn a_retract_carrying_the_holder_into_a_clamp_arm_blocks_the_post() {
+fn a_retract_carrying_the_holder_into_a_clamp_arm_is_named_and_posts() {
     // An arm at z 108..120 beside the last retract's XY: above every
     // feed's holder (top 106.5), inside the retract's (top 112).
     let (world, mut h) = face_world();
@@ -99,11 +120,10 @@ fn a_retract_carrying_the_holder_into_a_clamp_arm_blocks_the_post() {
         .and_then(|op| model::toolpath_of(&world, &op))
         .map(|t| t.path.moves.len().saturating_sub(1))
         .expect("a path");
-    let problems = posting::verification_gate(&world);
     assert_eq!(
-        problems,
-        vec![format!("Face1: holder at move {last} strikes a fixture (Arm1)")],
-        "the refusal names the struck arm and the retract's holder"
+        gate_warnings(&world),
+        vec![("Face1".to_string(), format!("{ONE}holder at move {last} strikes a fixture (Arm1)"))],
+        "the finding names the struck arm and the retract's holder"
     );
     // Generation speaks the same verdict.
     h.execute(&world, GenerateOperation::new(&world, "Face1").expect("regenerate"));
@@ -111,13 +131,13 @@ fn a_retract_carrying_the_holder_into_a_clamp_arm_blocks_the_post() {
 
     plant(&world, &mut h, "Arm2", p(-40.0, 36.0, 109.0), p(-25.0, 46.0, 121.0));
     assert_eq!(
-        posting::verification_gate(&world),
-        vec![format!("Face1: holder at move {last} strikes a fixture (Arm1, Arm2)")]
+        gate_warnings(&world),
+        vec![("Face1".to_string(), format!("{ONE}holder at move {last} strikes a fixture (Arm1, Arm2)"))]
     );
 }
 
 #[test]
-fn a_plunge_starting_with_the_holder_in_a_clamp_arm_blocks_the_post() {
+fn a_plunge_starting_with_the_holder_in_a_clamp_arm_is_named_and_posts() {
     // An arm at z 108..120 over the plunge at (-32, -28): the holder's
     // top is 112 at the plunge's start, 106.5 at its foot.
     let (world, mut h) = face_world();
@@ -129,16 +149,17 @@ fn a_plunge_starting_with_the_holder_in_a_clamp_arm_blocks_the_post() {
         .expect("a path");
     // Since #690 the face opens with an approach rapid (move 0) that ends
     // at clearance over the plunge, so its holder stands in the arm too:
-    // both name Arm1. The retract names only Arm2.
-    let mut problems = posting::verification_gate(&world);
-    problems.sort();
+    // both name Arm1. The retract names only Arm2. The three are one
+    // finding, counted, naming the first.
+    assert_eq!(live_moves(&world, "Face1"), vec![0, 1, last]);
     assert_eq!(
-        problems,
-        vec![
-            "Face1: holder at move 0 strikes a fixture (Arm1)".to_string(),
-            "Face1: holder at move 1 strikes a fixture (Arm1)".to_string(),
-            format!("Face1: holder at move {last} strikes a fixture (Arm2)"),
-        ]
+        gate_warnings(&world),
+        vec![(
+            "Face1".to_string(),
+            "3 simulated fixture collisions (shown once for the operation; they do not hold the post), the first: holder at \
+             move 0 strikes a fixture (Arm1)"
+                .to_string()
+        )]
     );
     h.execute(&world, GenerateOperation::new(&world, "Face1").expect("regenerate"));
     let mut got = hits(&world);
@@ -157,7 +178,7 @@ fn the_same_arm_above_the_stack_posts() {
 }
 
 #[test]
-fn a_live_fixture_refusal_names_the_derived_machine_table() {
+fn a_live_fixture_finding_names_the_derived_machine_table() {
     let (world, _) = face_world();
     let axis = |name: &str, min| AxisLimits {
         name: name.to_owned(),
@@ -170,9 +191,11 @@ fn a_live_fixture_refusal_names_the_derived_machine_table() {
         ..Default::default()
     };
     machine::set(&world, "table.mch", Some(&machine));
-    let problems = posting::verification_gate(&world);
+    let report = posting::verification_report(&world);
     assert!(
-        problems.iter().any(|problem| problem.starts_with("Face1: ") && problem.ends_with(" strikes a fixture (Machine/Table)")),
-        "{problems:?}"
+        report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS
+            && w.op == "Face1"
+            && w.message.contains(" strikes a fixture (Machine/Table)")),
+        "{report:?}"
     );
 }

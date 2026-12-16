@@ -297,12 +297,13 @@ fn a_finish_posted_ahead_of_its_rough_is_convicted_by_name() {
     // #159: ops created without an order post by name - P1 ahead of R1.
     // The finish then rides the raw Ø12 bar, and its radial retract at
     // Z 16 (r 4.3 -> 6.85) drives the nose through the neck's uncut
-    // r 5.1..6 band: a rapid in stock, named on P1, and the post refuses.
+    // r 5.1..6 band: a rapid in stock, named on P1. A simulated collision
+    // is advisory, so the program still posts.
     let (world, mut history) = flanged_world();
     let (rough, finish) = rough_finish(-16.0);
     // P1 is made first: R1 runs behind it, so its stamp digests P1
     // (#109) - made the other way round, R1 would read Stale and the
-    // post would refuse it as stale before P1's rapid is reached.
+    // post would refuse it as stale.
     create(&world, &mut history, "P1", "TN-1600-0R8", finish);
     create(&world, &mut history, "R1", "TN-1600-0R8", rough);
     let e = camcraft_app::model::find_by_name(&world, "P1").expect("op");
@@ -313,11 +314,9 @@ fn a_finish_posted_ahead_of_its_rough_is_convicted_by_name() {
     );
     let out = std::env::temp_dir().join(format!("camcraft-finish-first-{}.nc", std::process::id()));
     let _ = std::fs::remove_file(&out);
-    match posting::post_setup(&world, &out) {
-        Ok(_) => panic!("a finish ahead of its rough posted"),
-        Err(e) => assert!(e.contains("post blocked") && e.contains("P1: rapid move"), "refused, but not by the rapid law on P1: {e}"),
-    }
-    assert!(!out.exists(), "a refused post writes nothing");
+    let posted = posting::post_setup(&world, &out);
+    let _ = std::fs::remove_file(&out);
+    assert!(posted.is_ok(), "a rapid in stock does not hold the post: {:?}", posted.err());
 }
 
 #[test]

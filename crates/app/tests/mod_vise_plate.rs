@@ -142,18 +142,26 @@ fn deleting_the_plate_lets_go_of_both_blocks() {
     }
 }
 
+/// Face1's advisory fixture finding at the gate (a simulated collision is
+/// named, never binding).
 fn struck(world: &World) -> Vec<String> {
-    posting::verification_gate(world).into_iter().filter(|p| p.starts_with("Face1:") && p.contains("strikes a fixture")).collect()
+    let report = posting::verification_report(world);
+    report
+        .warnings
+        .into_iter()
+        .filter(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "Face1" && w.message.contains("strikes a fixture"))
+        .map(|w| w.message)
+        .collect()
 }
 
 #[test]
 fn the_blocks_are_judged_by_the_posting_gate() {
     // Jaws 31.75 mm tall beside the stock: facing at 19.5 runs into them.
     let (world, _h, _p, _n) = rig(Some(19.5), None);
-    assert!(!struck(&world).is_empty(), "the pass strikes the jaws: {:?}", posting::verification_gate(&world));
+    assert!(!struck(&world).is_empty(), "the pass strikes the jaws: {:?}", posting::verification_report(&world));
     // Blocks 15 mm tall: the same pass runs over them.
     let (world, _h, _p, _n) = rig(Some(19.5), Some(15.0));
-    assert!(struck(&world).is_empty(), "{:?}", posting::verification_gate(&world));
+    assert!(struck(&world).is_empty(), "{:?}", posting::verification_report(&world));
 }
 
 #[derive(Clone, Default)]

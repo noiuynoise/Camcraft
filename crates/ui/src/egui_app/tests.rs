@@ -881,11 +881,11 @@ fn post_cell_queues_and_the_file_arm_runs_the_gate() {
     let path = std::env::temp_dir().join(format!("camcraft-egui-post-{}.nc", std::process::id()));
     let _ = std::fs::remove_file(&path);
 
-    // Phase 0 - the warned face of the gate, on the seed as shipped: its
-    // contour takes the full block height, and plunging that rim beside
-    // 30 mm of uncut wall is a ShankHit family the verifier already
-    // cached. Fresh and generated is NOT enough - the post blocks by
-    // name and writes nothing.
+    // Phase 0 - the warned face of the gate: a gouge cached on the seed's
+    // path (its own shank hits are advisory and do not hold the post).
+    // Fresh and generated is NOT enough - the post blocks by name and
+    // writes nothing.
+    pane_fold::refuse_seed(&mut harness);
     harness
         .state_mut().state.pending
         .push_back(CommandKind::PostProgramFile(path.clone()));
@@ -895,7 +895,7 @@ fn post_cell_queues_and_the_file_arm_runs_the_gate() {
         let why = st.post_refusal.as_ref().map(|r| r.reason.clone()).unwrap_or_default();
         assert!(
             st.status.starts_with("Post refused") && why.contains("post blocked")
-                && why.contains("Contour1") && why.contains("shank"),
+                && why.contains("Contour1") && why.contains("cuts past the finish surface"),
             "a warned path must block the gate (status: {}, reason: {why})",
             st.status
         );

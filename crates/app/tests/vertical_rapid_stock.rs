@@ -1,6 +1,7 @@
 //! #96 at the app level: a mill op's vertical rapid down into declared
-//! stock is a `RapidInStock` at generation and the post gate refuses
-//! it by name; the same op over stock standing to its top is silent.
+//! stock is a `RapidInStock` at generation (an advisory simulated
+//! collision: the program posts); the same op over stock standing to its
+//! top is silent.
 //! The turned family's axial rapids keep the reading they had before
 //! (the column cannot see the meridian - `operation::turning_rapids`);
 //! the turning_bore, turning_contour and lathe_post suites pin that.
@@ -111,7 +112,7 @@ fn world_with(stock_dz: f64) -> (World, Vec<Warning>, Vec<camcraft_app::cl::Move
 }
 
 #[test]
-fn a_vertical_rapid_into_a_taller_block_is_named_and_blocks_the_post() {
+fn a_vertical_rapid_into_a_taller_block_is_named_and_posts() {
     // The 10 mm block stands 5 mm over the slot's top: the rapid
     // straight down from clearance to the plunge height (Z 7) beside
     // the box crosses 3 mm of uncut stock.
@@ -133,15 +134,11 @@ fn a_vertical_rapid_into_a_taller_block_is_named_and_blocks_the_post() {
         warns.iter().all(|w| matches!(w, Warning::RapidInStock { at } if vertical_down.contains(at))),
         "only the dives are convicted: {warns:?}"
     );
+    // A simulated collision is advisory: named, and the program posts.
     let out = tmp_nc("dive");
-    match posting::post_setup(&world, &out) {
-        Ok(_) => panic!("a program with a rapid into the block posted"),
-        Err(e) => assert!(
-            e.contains("post blocked") && e.contains(&format!("rapid move {} ", vertical_down[0])),
-            "refused, but not by the rapid law: {e}"
-        ),
-    }
-    assert!(!out.exists(), "a refused post writes nothing");
+    let posted = posting::post_setup(&world, &out);
+    let _ = std::fs::remove_file(&out);
+    assert!(posted.is_ok(), "a rapid into the block does not hold the post: {:?}", posted.err());
 }
 
 #[test]
@@ -215,16 +212,13 @@ fn a_dive_into_stock_an_earlier_face_removed_posts() {
 #[test]
 fn a_dive_into_stock_no_earlier_op_removed_is_still_convicted() {
     // The face stops at Z 8: the dive to Z 7 still crosses 1 mm the
-    // program never cut - named, and the post refuses it.
+    // program never cut - named, an advisory simulated collision: it posts.
     let (_, contour_w, posted) = face_then_slot(8.0, "half-faced");
     assert!(
         contour_w.iter().any(|w| matches!(w, Warning::RapidInStock { .. })),
         "the dive under the face's floor went unnamed: {contour_w:?}"
     );
-    match posted {
-        Ok(()) => panic!("a dive under the face's floor posted"),
-        Err(e) => assert!(e.contains("post blocked") && e.contains("rapid move"), "refused, but not by the rapid law: {e}"),
-    }
+    assert!(posted.is_ok(), "a dive under the face's floor does not hold the post: {posted:?}");
 }
 
 /// The 10 mm block faced to Z 5, then the contour whose dive the face

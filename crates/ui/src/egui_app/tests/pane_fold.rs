@@ -258,6 +258,27 @@ pub(super) fn seeded() -> H {
     h
 }
 
+/// Put `blocking` on the seed's Contour1 path ahead of its cached
+/// findings, as a generation would, and draw. The seed's own collisions
+/// are advisory (they never hold the post), so a test that needs an
+/// operation the post refuses puts a still-blocking finding on it.
+pub(super) fn refuse_seed_with(h: &mut H, blocking: &[camcraft_app::verify::Warning]) {
+    {
+        let w = &h.state().state.world;
+        let e = model::find_by_name(w, "Contour1").expect("the seed's op");
+        let tp = model::toolpath_of(w, &e).expect("the seed is generated");
+        assert!(blocking.iter().all(camcraft_app::verify::Warning::blocks_post), "{blocking:?}");
+        let warnings = blocking.iter().copied().chain(tp.warnings.iter().copied()).collect();
+        e.entity_view(w).set(camcraft_app::schema::Toolpath::new(tp.path.clone(), warnings));
+    }
+    h.run_steps(2);
+}
+
+/// [`refuse_seed_with`] one gouge: the post refuses the seed's Contour1.
+pub(super) fn refuse_seed(h: &mut H) {
+    refuse_seed_with(h, &[camcraft_app::verify::Warning::Gouge { at: 40 }]);
+}
+
 /// Make the seed's Contour1 stale through the command queue (an edit
 /// that changes what generation read).
 pub(super) fn make_stale(h: &mut H) {
@@ -281,14 +302,17 @@ pub(super) fn make_stale(h: &mut H) {
 fn seed_warnings(h: &H) -> usize {
     let w = &h.state().state.world;
     let e = model::find_by_name(w, "Contour1").expect("the seed's op");
-    let n = model::with_toolpath(w, &e, |tp| tp.warnings.len()).unwrap_or(0);
-    // A literal, so that a miscount in the chip's counter fails here.
-    // The chip counts all 93 warnings. Main's sim reach checks (#4696,
+    let warns = model::with_toolpath(w, &e, |tp| tp.warnings.clone()).unwrap_or_default();
+    // Literals, so that a miscount in the chip's counter fails here.
+    // The cache holds 93 warnings. Main's sim reach checks (#4696,
     // #4697, #2586) add four to this seed: #4793 reads law (c) along each
     // straight move, and the seed's 15 mm flute cuts 32 mm deep
     // (`FluteShort`), so its buried shank gives 4 more `ShankHit`s in the
-    // middle of moves.
-    assert_eq!(n, 93, "the seed's cached toolpath warnings");
+    // middle of moves. The chip counts its 92 collisions as one warning,
+    // beside the `FluteShort`.
+    assert_eq!(warns.len(), 93, "the seed's cached toolpath warnings");
+    let n = camcraft_app::verify::fold_collisions(warns).len();
+    assert_eq!(n, 2, "the seed's warnings as shown");
     n
 }
 
@@ -306,8 +330,9 @@ fn a_stale_operation_shows_on_the_folded_browser_chip() {
     h.run_steps(3);
     let texts = chip_texts(&h, &Tab::Browser);
     // The seed's toolpath has warnings, which the chip counts (#4503), so
-    // it is not "Up to date" and it is not stale either.
-    let want = format!("\u{26A0} 1 post refused \u{b7} {} warnings", seed_warnings(&h));
+    // it is not "Up to date" and it is not stale either. Its collisions are
+    // advisory, so nothing is refused.
+    let want = format!("\u{26A0} {} warnings", seed_warnings(&h));
     assert!(texts.contains(&want), "a current job: {texts:?}");
     make_stale(&mut h);
     let texts = chip_texts(&h, &Tab::Browser);
@@ -323,8 +348,9 @@ fn the_folded_properties_chip_names_the_operation_state() {
     assert!(h.state_mut().dock.fold(&Tab::Properties));
     h.run_steps(3);
     let texts = chip_texts(&h, &Tab::Properties);
-    // The seed's current toolpath is refused by the post (#5488).
-    assert!(texts.iter().any(|t| t.starts_with("\u{26A0} Post refused")), "the open operation is refused: {texts:?}");
+    // The seed's current toolpath has advisory warnings only (#5488): its
+    // collisions do not hold the post.
+    assert!(texts.iter().any(|t| t.starts_with("\u{26A0} Review")), "the open operation is to review: {texts:?}");
     make_stale(&mut h);
     let texts = chip_texts(&h, &Tab::Properties);
     assert!(texts.iter().any(|t| t == "\u{26A0} Stale"), "the open operation needs work: {texts:?}");
@@ -381,7 +407,7 @@ fn a_never_generated_operation_shows_on_both_folded_chips() {
     }
     h.run_steps(3);
     let browser = chip_texts(&h, &Tab::Browser);
-    let want = format!("\u{26A0} 1 post refused \u{b7} 1 not generated \u{b7} {} warnings", seed_warnings(&h));
+    let want = format!("\u{26A0} 1 not generated \u{b7} {} warnings", seed_warnings(&h));
     assert!(browser.contains(&want), "Browser: {browser:?}");
     let props = chip_texts(&h, &Tab::Properties);
     assert!(props.iter().any(|t| t == "\u{26A0} Not generated"), "Properties: {props:?}");

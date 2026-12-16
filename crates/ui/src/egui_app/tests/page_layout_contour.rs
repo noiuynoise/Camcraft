@@ -49,6 +49,8 @@ fn the_six_groups_are_in_program_order() {
 #[test]
 fn the_last_group_is_reachable_at_1024_by_640_and_the_band_stays_in_view() {
     let mut h = window(1024.0, 640.0);
+    // The band's word to find: a gouge on the seed's path makes it "Post refused".
+    super::pane_fold::refuse_seed(&mut h);
     for (sec, _) in op_page::GROUPS {
         h.state_mut().state.op_groups.set_open(KIND, sec, true);
     }

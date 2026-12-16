@@ -214,11 +214,15 @@ fn a_slot_traverse_at_a_clearance_plane_inside_the_stock_is_convicted_and_holds_
     // over its own cut and is acquitted; before, the uncut crescents of
     // the round ends stood in its way. The plane is still convicted: the
     // first traverse (#2901) and the rapid from the plane down into the
-    // stock (move 1), and the post is held.
+    // stock (move 1). The first traverse holds the post; the rapid into
+    // the stock is a simulated collision, advisory, and not in the refusal.
     assert!(traverses_convicted(&tp, LOW).is_empty(), "{:?}", tp.warnings);
     assert!(first_traverse_refused(&tp), "{:?}", tp.warnings);
     assert!(tp.warnings.contains(&Warning::RapidInStock { at: 1 }), "{:?}", tp.warnings);
-    post_is_held(&world, "slot", THROUGH);
+    assert!(!Warning::RapidInStock { at: 1 }.blocks_post());
+    post_is_held(&world, "slot", FIRST);
+    let err = posting::post_setup_unwritten(&world).expect_err("the post must be held");
+    assert!(!err.contains(THROUGH), "{err}");
 }
 
 #[test]

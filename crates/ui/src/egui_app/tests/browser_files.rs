@@ -24,7 +24,7 @@ fn browser_harness() -> Harness<'static, ShellUi> {
 }
 
 /// The seed's contour as a 0.5 mm top skim, regenerated: a program the
-/// gate posts (the seed as shipped is refused, `post_refusal.rs`).
+/// gate posts (a gouge put on the seed's path is refused, `post_refusal.rs`).
 fn make_the_seed_postable(h: &mut Harness<'static, ShellUi>) {
     let mut skim = {
         let st = &h.state().state;
@@ -111,8 +111,9 @@ fn save_downloads_the_project_text_and_marks_the_document_clean() {
 #[test]
 fn post_downloads_the_gated_program_and_a_refusal_offers_nothing() {
     let mut h = browser_harness();
-    // The seed as shipped is refused by the gate: no download, the
+    // A gouge on the seed's path is refused by the gate: no download, the
     // refusal window holds the reason.
+    super::pane_fold::refuse_seed(&mut h);
     h.state_mut().state.pending.push_back(CommandKind::PostProgramDialog);
     h.run();
     {

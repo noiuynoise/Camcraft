@@ -13,7 +13,7 @@ use std::sync::mpsc;
 
 use camcraft_app::commands::{CommandError, StagedGeneration};
 
-use super::super::pane_fold::{make_stale, seeded};
+use super::super::pane_fold::{make_stale, refuse_seed, seeded};
 use super::*;
 use crate::egui_app::issues_card::jobs::{self, JobCounts, JobKind};
 use crate::gen_worker::ended::{JobEnd, SHOW_SECS};
@@ -97,9 +97,12 @@ fn none() -> Vec<(String, JobEnd)> {
 
 #[test]
 fn issues_and_jobs_agree_in_every_case() {
-    // The seed: the post refuses Contour1.
+    // The seed: its collisions do not hold the post, so nothing stands.
     let mut h = seeded();
-    assert_eq!(agree(&h, "seed"), contour(JobEnd::Refused));
+    assert_eq!(agree(&h, "seed"), none());
+    // A gouge on its path: the post refuses Contour1.
+    refuse_seed(&mut h);
+    assert_eq!(agree(&h, "refused"), contour(JobEnd::Refused));
 
     // A failure, then an input edit: both tabs drop the failure at once.
     refuse_contour(&mut h);
@@ -112,7 +115,7 @@ fn issues_and_jobs_agree_in_every_case() {
     refuse_contour(&mut h);
     h.state_mut().state.pending.push_back(CommandKind::Undo);
     h.run_steps(2);
-    assert_eq!(agree(&h, "undo"), contour(JobEnd::Refused));
+    assert_eq!(agree(&h, "undo"), none());
     h.state_mut().state.pending.push_back(CommandKind::Redo);
     h.run_steps(2);
     assert_eq!(agree(&h, "redo"), contour(JobEnd::Failed));
@@ -132,7 +135,7 @@ fn issues_and_jobs_agree_in_every_case() {
     // A good run clears it in both.
     h.state_mut().state.pending.push_back(CommandKind::GenerateOperation("Contour1".into()));
     h.run_steps(4);
-    assert_eq!(agree(&h, "good run"), contour(JobEnd::Refused), "the seed's own state again");
+    assert_eq!(agree(&h, "good run"), none(), "the seed's own state again");
 }
 
 /// A cancelled re-run after a failure: the failure stays in both tabs; the

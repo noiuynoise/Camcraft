@@ -286,10 +286,10 @@ fn hit_at(w: &Warning) -> Option<usize> {
 
 /// #6509 review (hop plane): the hop plane is checked only against the
 /// picked edges. A rapid at that plane over a taller part feature between
-/// two picked edges is judged like every other move, and it blocks the
-/// post; a hop over the feature does not.
+/// two picked edges is judged like every other move and named (a simulated
+/// collision: advisory, the program posts); a hop over the feature is clear.
 #[test]
-fn a_hop_through_a_taller_feature_is_judged_and_blocks_the_post() {
+fn a_hop_through_a_taller_feature_is_judged_and_named() {
     let run = |retract: f64| {
         let world = new_world();
         let mut h = History::default();
@@ -326,11 +326,10 @@ fn a_hop_through_a_taller_feature_is_judged_and_blocks_the_post() {
         let (path, _) = generate(&world).expect("generates");
         let warnings = judged(&world, &mut h);
         // The hits on a sideways rapid at the hop plane that crosses the wall.
-        let crossing = warnings
+        let crossing: Vec<&Warning> = warnings
             .iter()
-            .filter_map(hit_at)
-            .filter(|&i| {
-                path.moves.get(i).is_some_and(|m| {
+            .filter(|w| {
+                hit_at(w).and_then(|i| path.moves.get(i)).is_some_and(|m| {
                     m.kind == MoveKind::Rapid
                         && (m.from.z - retract).abs() < 1e-6
                         && (m.to.z - retract).abs() < 1e-6
@@ -338,12 +337,13 @@ fn a_hop_through_a_taller_feature_is_judged_and_blocks_the_post() {
                         && m.from.y.max(m.to.y) > 5.0
                 })
             })
-            .count();
-        (crossing, warnings.iter().any(Warning::blocks_post), posts(&world, &format!("hop-{retract}")))
+            .collect();
+        let advisory = crossing.iter().all(|w| w.is_collision() && !w.blocks_post());
+        (crossing.len(), advisory, posts(&world, &format!("hop-{retract}")))
     };
-    let (low_hits, low_blocks, low_posts) = run(15.0);
+    let (low_hits, low_advisory, low_posts) = run(15.0);
     assert!(low_hits > 0, "a hop at 15 mm through the 25 mm wall is a named hit");
-    assert!(low_blocks && !low_posts, "the hit blocks the post");
+    assert!(low_advisory && low_posts, "the hit is a simulated collision: advisory, the program posts");
     let (high_hits, _, _) = run(30.0);
     assert_eq!(high_hits, 0, "a hop over the wall is clear");
 }

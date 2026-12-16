@@ -2,8 +2,9 @@
 //! neck leaves the ball below its pole, so the ball's upper hemisphere
 //! stands wider than the neck above the neck start. The post gate's
 //! fixture law must sweep that upper cap: a fixture that only the cap
-//! reaches holds the post, and the same job posts with the fixture
-//! moved clear.
+//! reaches is named (one advisory finding: a simulated collision does not
+//! hold the post), and the same job posts with no finding with the
+//! fixture moved clear.
 //! Provenance: our own fixture - the T-slot block of `undercut_support`
 //! and a box fixture, written as STL by this test.
 //!
@@ -73,26 +74,33 @@ fn add_steel(c: &mut Client, dir: &Path, name: &str, lift: f64) {
     c.ok("add_fixture", json!({ "model": name }));
 }
 
-fn refused_by_the_cap(c: &mut Client, dir: &Path, name: &str) {
-    let (refused, msg) = post(c, dir, name);
-    let msg = msg.as_str().unwrap_or_default().to_owned();
-    assert!(refused, "the cap strikes the steel, yet the post went out: {msg}");
-    assert!(msg.contains("Undercut") && msg.contains("strikes a fixture"), "{msg}");
-    assert!(!dir.join(name).exists(), "nothing is posted");
+fn named_by_the_cap(c: &mut Client, dir: &Path, name: &str) {
+    let (refused, body) = post(c, dir, name);
+    assert!(!refused, "a simulated collision does not hold the post: {body}");
+    let warning = body["warning"].as_str().unwrap_or_default();
+    assert!(
+        warning.contains("Undercut: ") && warning.contains("simulated fixture collision") && warning.contains("strikes a fixture"),
+        "the cap strikes the steel, and the post says so: {body}"
+    );
+    assert!(dir.join(name).exists(), "the program is posted");
 }
 
 /// Generation judges the steel with the whole ball: the op carries the
-/// hit, and the post holds.
+/// hit, and the post names it.
 #[test]
-fn a_fixture_only_the_balls_upper_cap_reaches_holds_the_post() {
+fn a_fixture_only_the_balls_upper_cap_reaches_is_named_at_the_post() {
     let dir = tmp_dir("lp-cap");
     let mut c = job(&dir);
     add_steel(&mut c, &dir, "steel", 0.0);
     c.ok("generate", json!({}));
     let ver = c.ok("verify", json!({}));
     let warned = ver["operations"].as_array().and_then(|o| o.iter().find(|o| o["key"] == json!("Undercut"))).map(|o| o["warnings"].to_string());
-    assert!(warned.is_some_and(|w| w.contains("strikes a fixture")), "generation saw the cap hit: {ver}");
-    refused_by_the_cap(&mut c, &dir, "cap.nc");
+    // Generation's own hits, folded into the op's one collision finding.
+    assert!(
+        warned.is_some_and(|w| w.contains("simulated collision check") && w.contains("a fixture")),
+        "generation saw the cap hit: {ver}"
+    );
+    named_by_the_cap(&mut c, &dir, "cap.nc");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -104,7 +112,7 @@ fn steel_added_after_generation_is_judged_with_the_whole_ball_at_the_post() {
     let mut c = job(&dir);
     c.ok("generate", json!({}));
     add_steel(&mut c, &dir, "steel", 0.0);
-    refused_by_the_cap(&mut c, &dir, "live.nc");
+    named_by_the_cap(&mut c, &dir, "live.nc");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

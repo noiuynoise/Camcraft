@@ -1,8 +1,9 @@
 //! Issue #1442 at the app level: a lathe chuck generated as a built-in
 //! accessory is workholding the lathe holder law reads. A generated 3-jaw
 //! chuck gripping the part's r 12 end strikes an offset holder whose leg
-//! reaches its jaws - blocking the post - and the same holder short of
-//! them posts; a chuck fitted on the setup's round stock closes on its
+//! reaches its jaws - named as the post's one advisory fixture finding (a
+//! simulated collision does not hold the post) - and the same holder
+//! short of them posts with none; a chuck fitted on the setup's round stock closes on its
 //! diameter at its underside; every refusal is named; one undo each.
 //! #1468: inside-grip and stepped jaws are the same steel to that law,
 //! stepped jaws seat a fitted stock on their step, and an inside grip
@@ -116,9 +117,10 @@ fn holder_hits(world: &World) -> Vec<usize> {
     }).collect()
 }
 
-fn post(world: &World, tag: &str) -> Result<(), String> {
+/// Post the program; `Ok` carries the post's warnings.
+fn post(world: &World, tag: &str) -> Result<Vec<String>, String> {
     let out = std::env::temp_dir().join(format!("camcraft-chuck-1442-{tag}-{}.nc", std::process::id()));
-    let r = posting::post_setup(world, &out).map(|_| ());
+    let r = posting::post_setup(world, &out).map(|p| p.warnings);
     let _ = std::fs::remove_file(&out);
     r
 }
@@ -140,8 +142,9 @@ fn a_generated_chuck_is_steel_the_holder_law_reads() {
     finish(&world, &mut history);
     let hits = holder_hits(&world);
     assert!(!hits.is_empty(), "the holder in the chuck's jaws went unnamed");
-    let e = post(&world, "jaws").expect_err("a holder in the chuck posted");
-    assert!(e.contains("post blocked") && e.contains(&format!("holder at move {} strikes a fixture", hits[0])), "{e}");
+    let warned = post(&world, "jaws").expect("a simulated collision does not hold the post");
+    let hit = format!("holder at move {} strikes a fixture", hits[0]);
+    assert!(warned.iter().any(|w| w.starts_with("F1: ") && w.contains("simulated fixture collision") && w.contains(&hit)), "{warned:?}");
 }
 
 #[test]
@@ -215,7 +218,7 @@ fn small_with(edit: impl FnOnce(&mut JawChuck)) -> Accessory {
 
 /// The holder whose foot is `reach` below the tip, run past `chuck`
 /// standing at `z`: the holder hits the law names, and the post.
-fn run_past(chuck: &Accessory, z: f64, reach: f64, tag: &str) -> (Vec<usize>, Result<(), String>) {
+fn run_past(chuck: &Accessory, z: f64, reach: f64, tag: &str) -> (Vec<usize>, Result<Vec<String>, String>) {
     let (world, mut history) = chucked_in(chuck, z);
     history.execute(&world, SetToolBody::lathe(&world, INSERT, Some(offset_holder(reach))).expect("a sane holder"));
     finish(&world, &mut history);
@@ -223,7 +226,7 @@ fn run_past(chuck: &Accessory, z: f64, reach: f64, tag: &str) -> (Vec<usize>, Re
 }
 
 #[test]
-fn inside_grip_jaws_are_steel_that_blocks_the_post() {
+fn inside_grip_jaws_are_steel_the_post_names() {
     // #1468: jaws opened into a 60 mm bore run inward r 30..12, standing
     // z -16..-10 - the band the #1442 leg (foot at z -13, r 22.8..30.8)
     // rides through.
@@ -233,8 +236,9 @@ fn inside_grip_jaws_are_steel_that_blocks_the_post() {
     });
     let (hits, posted) = run_past(&inside, -16.0, 15.0, "inside-jaws");
     assert!(!hits.is_empty(), "the holder in the inside-grip jaws went unnamed");
-    let e = posted.expect_err("a holder in the inside-grip jaws posted");
-    assert!(e.contains("post blocked") && e.contains(&format!("holder at move {} strikes a fixture", hits[0])), "{e}");
+    let warned = posted.expect("a simulated collision does not hold the post");
+    let hit = format!("holder at move {} strikes a fixture", hits[0]);
+    assert!(warned.iter().any(|w| w.starts_with("F1: ") && w.contains("simulated fixture collision") && w.contains(&hit)), "{warned:?}");
     // The same holder 2 over the jaws posts.
     let (hits, posted) = run_past(&inside, -16.0, 10.0, "inside-clear");
     assert!(hits.is_empty(), "{hits:?}");
@@ -253,8 +257,8 @@ fn stepped_jaws_are_steel_where_they_stand_under_the_work() {
     });
     let (hits, posted) = run_past(&stepped, -20.0, 15.0, "stepped-jaws");
     assert!(!hits.is_empty(), "the holder in the stepped jaws went unnamed");
-    let e = posted.expect_err("a holder in the stepped jaws posted");
-    assert!(e.contains("post blocked") && e.contains("strikes a fixture"), "{e}");
+    let warned = posted.expect("a simulated collision does not hold the post");
+    assert!(warned.iter().any(|w| w.starts_with("F1: ") && w.contains("strikes a fixture")), "{warned:?}");
     let (hits, posted) = run_past(&stepped, -20.0, 10.0, "stepped-clear");
     assert!(hits.is_empty(), "{hits:?}");
     posted.expect("the clear holder posts past stepped jaws");

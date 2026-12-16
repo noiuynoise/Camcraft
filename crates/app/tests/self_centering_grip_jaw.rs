@@ -4,7 +4,7 @@
 //! seats the stock on the ledge, the vise floor `jaw_height -
 //! grip_depth` below it; the fixture law judges the stepped jaw (a face
 //! pass clear of the lowered jaws posts, one cut into the step is
-//! refused); bad figures are refused by name; an older file (no grip
+//! named, advisory); bad figures are refused by name; an older file (no grip
 //! keys) loads and saves unchanged, a grip vise round-trips, and the
 //! edit is one undo; parallels under a grip vise are refused by name.
 //!
@@ -168,8 +168,10 @@ fn face(world: &World, history: &mut History, cut: f64) {
     history.execute(world, GenerateOperation::new(world, "Face1").expect("generate"));
 }
 
+/// The gate names Face1's fixture strike as its one advisory finding.
 fn struck(world: &World) -> bool {
-    posting::verification_gate(world).iter().any(|pr| pr.starts_with("Face1:") && pr.contains("strikes a fixture"))
+    let report = posting::verification_report(world);
+    report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "Face1" && w.message.contains("strikes a fixture"))
 }
 
 #[test]
@@ -184,16 +186,16 @@ fn the_fixture_law_judges_the_stepped_jaw() {
     assert!(struck(&world), "bed-seated jaws stand in the pass");
     let edit = SetVise::new(&world, &name, grip(&params_of(&world, &name).expect("vise"), 3.0, 1.5)).expect("grip");
     history.execute(&world, edit);
-    let problems = posting::verification_gate(&world);
-    assert!(problems.is_empty(), "the stock seated on the step clears the pass: {problems:?}");
+    let report = posting::verification_report(&world);
+    assert!(report.problems.is_empty() && !struck(&world), "the stock seated on the step clears the pass: {report:?}");
 
-    // A pass at z 1 runs into the step's 3 mm of jaw: refused.
+    // A pass at z 1 runs into the step's 3 mm of jaw: named.
     let low = new_world();
     let mut h = History::default();
     stock(&low, &mut h);
     face(&low, &mut h, 1.0);
     fitted(&low, &mut h, &grip(&row(SC80), 3.0, 1.5));
-    assert!(struck(&low), "a cut into the jaw step blocks the post");
+    assert!(struck(&low), "a cut into the jaw step is named at the post");
 }
 
 #[test]
