@@ -10,6 +10,8 @@
 //! in one vertical plane (no helix and no ramp in air), each level is entered
 //! by an arc, and the program posts.
 //! Tool d 10 (EM-1000-4FL).
+//! Gate map: covers app::operation (generate, Steered arm),
+//! motion::machining2d (adaptive_steered), sim::verify (warning).
 //! Provenance: our own synthetic fixtures; no user part, no vendor material.
 
 // The shared `viewer_case` support has fields (the viewer's) that this suite does not read.
