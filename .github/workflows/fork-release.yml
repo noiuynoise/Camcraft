@@ -28,6 +28,8 @@ permissions:
 jobs:
   linux:
     uses: ./.github/workflows/build-linux.yml
+    with:
+      runner: ${{ vars.FORK_BUILD_RUNNER || '"ubuntu-22.04"' }}
 
   publish:
     needs: [linux]
