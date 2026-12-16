@@ -9,7 +9,7 @@ use crate::geo2d::{Point2, Region};
 use super::super::zones::{Ask, Map};
 use super::barrier::{Barrier, first_crossing};
 use super::fence::Fence;
-use super::dual::{Dual, arcfront_on, front_starts};
+use super::dual::{Dual, arcfront_on};
 use super::grid::{Grid, cell_for};
 use super::link::{self, Entry, Feature, Link, LinkKind, Want};
 use super::loops;
@@ -164,10 +164,9 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     let hard = Fence::new(&map.legal)?;
     let inset = map.legal.offset_round(-INSET, 2.5e-4).map_err(|e| format!("inset: {e}"))?;
     let fence = Fence::new(&inset)?;
-    let study = super::stats::on() || front_starts();
+    let study = super::stats::on();
     let mut grid = Dual::new(Grid::new(&map.reach, cell_for(TOL, 2.0 * r))?, &map.reach, r, arcfront_on() || study);
     grid.loads_front = arcfront_on();
-    grid.cleared_front = front_starts();
     let _ = super::stats::take();
     let cutter = Cutter::new(r, grid.cell());
     let cell = grid.cell();
@@ -401,20 +400,8 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
             }
         };
         // Study (phase 3): the most load ahead of the start, on the grid and
-        // on the front; under experiment B a start the front reads no bite
-        // ahead of is barren before it is steered.
+        // on the front.
         let ahead = if study { ahead_of(&grid, &cutter, &s, r) } else { [0.0, 0.0] };
-        if front_starts() && went_in.is_none() && forced.is_none() && ahead[1] <= law.bite {
-            super::stats::with(|st| {
-                st.front_refused += 1;
-                if st.at_barren.len() < 12 {
-                    st.at_barren.push([ahead[0], ahead[1], -1.0, -1.0, 0.0, 0.0, -1.0]);
-                }
-            });
-            banned.push(s.pose.p);
-            (barren_row, barren) = (barren_row + 1, barren + 1);
-            continue;
-        }
         let mark_in = grid.mark();
         if let Some((_, (c, rad))) = went_in {
             grid.cut(c, c, rad);
@@ -542,7 +529,16 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                         Some(n) => &piece[..=n],
                         None => &piece[..],
                     };
-                    let upto = st.walk(raw_p, f64::INFINITY).map(|l| l.iter().position(|&x| x > law.limit).unwrap_or(l.len()));
+                    let raw_loads = st.walk(raw_p, f64::INFINITY);
+                    if super::stats::starts_listed()
+                        && let Some(l) = &raw_loads
+                    {
+                        let first = l.iter().position(|&x| x > law.limit);
+                        let top = l.iter().copied().fold(0.0, f64::max);
+                        let around: Vec<String> = first.map_or(Vec::new(), |k| l[k.saturating_sub(3)..(k + 3).min(l.len())].iter().map(|x| format!("{x:.4}")).collect());
+                        eprintln!("RAWWALK pass {} chords {} first over the limit {first:?} worst {top:.4} around [{}]", super::stats::pass_no(), l.len(), around.join(","));
+                    }
+                    let upto = raw_loads.map(|l| l.iter().position(|&x| x > law.limit).unwrap_or(l.len()));
                     st.grid.undo(at);
                     if upto.is_some_and(|n| n + 1 < raw_p.len()) {
                         cut_short += 1;
@@ -568,9 +564,16 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
         let got_pts: usize = got.iter().map(|g| g.0.len()).sum();
         let cleared_grid = before.saturating_sub(grid.standing()) as f64 * cell * cell;
         let cleared_front = before_front.zip(grid.front.as_ref()).map_or(-1.0, |(b, f)| b - f.area());
-        let cleared = if front_starts() { cleared_front } else { cleared_grid };
+        let cleared = cleared_grid;
         if study {
             let barren_now = got.is_empty() || cleared < MIN_CLEAR;
+            if super::stats::starts_listed() {
+                eprintln!(
+                    "START pass {} at ({:.4}, {:.4}) heading ({:.4}, {:.4}) ahead grid {:.4} front {:.4} raw {} pieces {} points {} cleared grid {:.3} front {:.3}{}",
+                    super::stats::pass_no(), s.pose.p.x, s.pose.p.y, s.pose.u.x, s.pose.u.y, ahead[0], ahead[1], raw_n, got_n, got_pts, cleared_grid, cleared_front,
+                    if barren_now { " BARREN" } else { "" }
+                );
+            }
             super::stats::with(|st| {
                 st.starts += 1;
                 if barren_now {
