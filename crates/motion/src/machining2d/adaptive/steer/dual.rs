@@ -40,6 +40,42 @@ pub(in crate::machining2d) fn arcfront_on() -> bool {
 thread_local! {
     /// A test's own setting of the switch (else the environment's).
     static FORCE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    /// A test's own setting of the film verdict and the wall pass knobs.
+    static FORCE_FILM: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    static FORCE_WALL: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Set (or with `None` clear) this thread's film verdict and wall pass knobs, for a test.
+#[cfg(test)]
+pub(in crate::machining2d) fn force_film_wall(film: Option<bool>, wall: Option<bool>) {
+    FORCE_FILM.with(|f| f.set(film));
+    FORCE_WALL.with(|f| f.set(wall));
+}
+
+fn env_on(name: &str) -> bool {
+    std::env::var(name).is_ok_and(|v| !v.is_empty() && v != "0")
+}
+
+/// Change F (phase 3, with the switch on and `CAMCRAFT_STEER_FILM`): leftover
+/// regions no thicker than the film tolerance do not count as unreached.
+pub(in crate::machining2d) fn film_on() -> bool {
+    #[cfg(test)]
+    if let Some(on) = FORCE_FILM.with(|f| f.get()) {
+        return on && arcfront_on();
+    }
+    static ON: OnceLock<bool> = OnceLock::new();
+    arcfront_on() && *ON.get_or_init(|| env_on("CAMCRAFT_STEER_FILM"))
+}
+
+/// Change E (phase 3, with the switch on and `CAMCRAFT_STEER_WALL`): passes
+/// along the legal limit take the wall film the start finder cannot see.
+pub(in crate::machining2d) fn wall_on() -> bool {
+    #[cfg(test)]
+    if let Some(on) = FORCE_WALL.with(|f| f.get()) {
+        return on && arcfront_on();
+    }
+    static ON: OnceLock<bool> = OnceLock::new();
+    arcfront_on() && *ON.get_or_init(|| env_on("CAMCRAFT_STEER_WALL"))
 }
 
 /// Set (or with `None` clear) this thread's switch, for a test.

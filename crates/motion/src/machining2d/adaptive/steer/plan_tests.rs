@@ -503,3 +503,50 @@ fn arcfront_first_spiral_rounds_the_corner() {
     let worst = x["worst_exact"].as_f64().unwrap_or(f64::INFINITY);
     assert!(worst <= p.limit + 1e-6, "exact worst {worst} over limit {}", p.limit);
 }
+
+/// A thin band: a 0.03 mm film round a 20 mm boss, which no start square
+/// sees (each holds under the finder's share). With the arc front on: alone
+/// the plan stops short; the film verdict (F) names it film and does not
+/// stop; the wall pass (E) takes it, then F reads what is left.
+#[test]
+fn thin_band_film_verdict_and_wall_pass() {
+    let r = 3.0;
+    let boss = rect(0.0, 0.0, 20.0, 20.0);
+    let area = rect(-15.0, -15.0, 35.0, 35.0).difference(&boss).unwrap_or_else(|e| panic!("{e}"));
+    let stock = rect(-0.03, -0.03, 20.03, 20.03);
+    let a = Ask { r, step: crate::load::load_step(2.0 * r, LOAD), min_cut: 3.0 * r, helix_r: 1.0, ..ask_at(LOAD) };
+    let run = |film: bool, wall: bool| {
+        super::dual::force_arcfront(Some(true));
+        super::dual::force_film_wall(Some(film), Some(wall));
+        let res = plan(&area, &stock, &a, LOAD, true, Caps::default());
+        super::dual::force_film_wall(None, None);
+        super::dual::force_arcfront(None);
+        res.unwrap_or_else(|e| panic!("refused: {e}"))
+    };
+    let show = |p: &Plan| {
+        for n in &p.notes {
+            println!("  {n}");
+        }
+    };
+    let c = run(false, false);
+    println!("C: stop {:?}, {} walks, rest {:.3} %", c.stop, c.walks.len(), c.rest_pct);
+    show(&c);
+    assert!(matches!(c.stop, Some(super::plan::Stop::Unreached { .. })), "the film alone stops the plan short: {:?}", c.stop);
+    let f = run(true, false);
+    println!("C+F: stop {:?}, {} walks", f.stop, f.walks.len());
+    show(&f);
+    assert!(f.stop.is_none(), "the film verdict does not stop: {:?}", f.stop);
+    assert!(f.notes.iter().any(|n| n.starts_with("FILM:")), "the film is named");
+    let e = run(true, true);
+    println!("C+F+E: stop {:?}, {} walks", e.stop, e.walks.len());
+    show(&e);
+    assert!(e.stop.is_none(), "{:?}", e.stop);
+    assert!(e.walks.len() > c.walks.len(), "the wall pass is kept");
+    assert!(e.worst() <= e.limit + 1e-9, "worst {} over limit {}", e.worst(), e.limit);
+    let remove = stock.intersect(&area).unwrap_or_default();
+    let pts: Vec<Vec<Point2>> = e.walks.iter().map(|w| w.pts.clone()).collect();
+    let x = super::gate3_tests::exact_reading(&remove, &e.reach, r, &pts);
+    println!("C+F+E exact: {x}");
+    let left = x["area"].as_f64().unwrap_or(f64::INFINITY);
+    assert!(left < 0.5 * remove.area(), "the wall pass took the film: {left} of {} mm2 left", remove.area());
+}

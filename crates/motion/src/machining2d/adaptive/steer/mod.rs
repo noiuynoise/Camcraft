@@ -15,6 +15,8 @@ mod arcfront;
 mod barrier;
 pub(in crate::machining2d) mod dual;
 mod diag;
+mod film;
+mod wall;
 mod fence;
 mod front;
 pub(in crate::machining2d) mod grid;

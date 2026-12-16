@@ -9,7 +9,7 @@ use crate::geo2d::{Point2, Region};
 use super::super::zones::{Ask, Map};
 use super::barrier::{Barrier, first_crossing};
 use super::fence::Fence;
-use super::dual::{Dual, arcfront_on};
+use super::dual::{Dual, arcfront_on, film_on, wall_on};
 use super::grid::{Grid, cell_for};
 use super::link::{self, Entry, Feature, Link, LinkKind, Want};
 use super::loops;
@@ -204,6 +204,11 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     let resume_on = arcfront_on() && std::env::var_os("CAMCRAFT_STEER_RESUME").is_some();
     let mut resume: Option<(Start, bool)> = None;
     let mut resumed_passes = 0usize;
+    // Change E (phase 3): the wall passes are tried once, where the plan
+    // would end with stock left; F reads the leftover against the front's
+    // area at the start.
+    let mut wall = if wall_on() { Some(WallRun::default()) } else { None };
+    let initial_front = grid.front.as_ref().map(|f| f.area());
     // Study (phase 3, `CAMCRAFT_STEER_DIAG_DIR`): the starts as taken.
     let diag_on = super::diag::dir().is_some();
     let mut diag_starts: Vec<serde_json::Value> = Vec::new();
@@ -341,6 +346,13 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                     forced = Some(s);
                 }
                 None => {
+                    if let Some(w) = wall.as_mut().filter(|w| !w.tried) {
+                        let mut ctx = WallCtx { grid: &mut grid, cutter: &cutter, fence: &fence, hard: &hard, inset: &inset, law, barrier: &mut barrier, walks: &mut walks, links: &mut links, tool: &mut tool };
+                        w.run(&mut ctx, "barren cap");
+                        barren_row = 0;
+                        banned.clear();
+                        continue;
+                    }
                     notes.push(format!("capped: {barren_row} starts in a row cleared under {MIN_CLEAR} mm2 each"));
                     stop = Some(Stop::Barren);
                     break;
@@ -415,6 +427,12 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                         s
                     }
                     None => {
+                        if let Some(w) = wall.as_mut().filter(|w| !w.tried) {
+                            let mut ctx = WallCtx { grid: &mut grid, cutter: &cutter, fence: &fence, hard: &hard, inset: &inset, law, barrier: &mut barrier, walks: &mut walks, links: &mut links, tool: &mut tool };
+                            w.run(&mut ctx, "no start");
+                            banned.clear();
+                            continue;
+                        }
                         notes.push("no start left: no legal centre clear of the stock stands beside it, on a front or near the tool".into());
                         break;
                     }
@@ -719,10 +737,32 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
             ));
         }
     }
-    if stop.is_none() && rest_pct >= UNREACHED_PCT {
+    if let Some(w) = &wall {
+        notes.push(w.note());
+    }
+    // Change F (phase 3): leftover regions no thicker than the film
+    // tolerance are film, named, and not counted as stock left.
+    let film = if film_on() { grid.front.as_ref().map(super::film::verdict) } else { None };
+    let counted_pct = match (&film, initial_front) {
+        (Some(v), Some(a)) if a > 0.0 => (100.0 * v.thick_area / a).min(rest_pct),
+        _ => rest_pct,
+    };
+    if let Some(v) = &film {
+        notes.push(format!(
+            "FILM: {:.3} mm2 of wall film ({} regions, {:.1} mm long, at most {} mm thick) is left and not counted; {:.3} mm2 in {} thicker regions counts ({:.3} % of the reach); the thickest region is {:.4} mm{}{}",
+            v.film_area, v.film_regions, v.film_length, super::film::FILM_TOL, v.thick_area, v.thick_regions, counted_pct, v.thickest,
+            v.thickest_at.map_or(String::new(), |p| format!(" at ({:.2}, {:.2})", p.x, p.y)),
+            if v.open_chains > 0 { format!("; {} chains of the front did not close and are left out", v.open_chains) } else { String::new() }
+        ));
+        if stop == Some(Stop::Barren) && counted_pct < UNREACHED_PCT {
+            notes.push("the barren cap ended the plan, but what stands is film: not a stop".into());
+            stop = None;
+        }
+    }
+    if stop.is_none() && counted_pct >= UNREACHED_PCT {
         // `rest_pct` is at most 100: the basis points fit a u32.
-        let bp = (rest_pct * 100.0).round().clamp(0.0, u32::MAX as f64) as u32;
-        notes.push(format!("stopped short: {rest_pct:.2} % of the reach stands and no cap ended the plan (no start was found, or the way in was refused; see above)"));
+        let bp = (counted_pct * 100.0).round().clamp(0.0, u32::MAX as f64) as u32;
+        notes.push(format!("stopped short: {counted_pct:.2} % of the reach stands and no cap ended the plan (no start was found, or the way in was refused; see above)"));
         stop = Some(Stop::Unreached { bp });
     }
     let Squares { o, side, sx, counts, .. } = grid.squares(1.0, 0);
@@ -1034,4 +1074,109 @@ fn ahead_of(d: &Dual, cutter: &Cutter, s: &Start, r: f64) -> [f64; 2] {
         }
     }
     out
+}
+
+/// Change E's state (phase 3): whether the wall passes were tried, and what they did.
+#[derive(Debug, Default)]
+struct WallRun {
+    tried: bool,
+    why: &'static str,
+    stretches: usize,
+    over: usize,
+    crossed: usize,
+    no_entry: usize,
+    led_in: usize,
+    walk_fails: usize,
+    thin: usize,
+    kept: usize,
+    length: f64,
+    cleared: f64,
+}
+
+/// What the wall passes read and change in the plan.
+struct WallCtx<'a> {
+    grid: &'a mut Dual,
+    cutter: &'a Cutter,
+    fence: &'a Fence,
+    hard: &'a Fence,
+    inset: &'a Region,
+    law: Law,
+    barrier: &'a mut Barrier,
+    walks: &'a mut Vec<Walk>,
+    links: &'a mut Vec<(usize, Link)>,
+    tool: &'a mut Point2,
+}
+
+impl WallRun {
+    /// Find the wall passes on the front and keep each that walks under the
+    /// limit, starts clear of the stock and clears [`MIN_CLEAR`].
+    fn run(&mut self, c: &mut WallCtx, why: &'static str) {
+        self.tried = true;
+        self.why = why;
+        let r = c.law.r;
+        let Some(front) = c.grid.front.as_ref() else { return };
+        let found = super::wall::find(front, c.inset, c.hard, r, 0.5 * c.law.step, c.law.limit, c.law.climb);
+        self.stretches += found.stretches;
+        self.over += found.over;
+        for pts in found.passes {
+            let parts = split(c.barrier, &pts);
+            if parts.len() > 1 {
+                self.crossed += parts.len() - 1;
+            }
+            for (_, part) in parts {
+                if part.len() < 2 {
+                    continue;
+                }
+                let mut part = part;
+                let Some(front) = c.grid.front.as_ref() else { return };
+                if !front.clear(part[0], part[0], r) {
+                    // In from the legal side, across to the wall.
+                    match super::wall::lead_in(front, c.hard, &part, r, c.law.climb) {
+                        Some(q) if first_crossing(&[&*c.barrier], &[q, part[0]]).is_none() => {
+                            part.insert(0, q);
+                            self.led_in += 1;
+                        }
+                        _ => {
+                            self.no_entry += 1;
+                            continue;
+                        }
+                    }
+                }
+                let p0 = part[0];
+                let into = link::link(&*c.grid, c.hard, r, *c.tool, p0);
+                let before = c.grid.front.as_ref().map_or(0.0, |f| f.area());
+                let mark = c.grid.mark();
+                let mut st = Steer { grid: &mut *c.grid, cutter: c.cutter, fence: c.fence, hard: c.hard, law: c.law, barrier: None };
+                let Some(loads) = st.walk(&part, c.law.limit) else {
+                    c.grid.undo(mark);
+                    self.walk_fails += 1;
+                    continue;
+                };
+                let cleared = before - c.grid.front.as_ref().map_or(0.0, |f| f.area());
+                if cleared < MIN_CLEAR {
+                    c.grid.undo(mark);
+                    self.thin += 1;
+                    continue;
+                }
+                c.grid.keep();
+                self.kept += 1;
+                self.cleared += cleared;
+                self.length += part.windows(2).map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y)).sum::<f64>();
+                c.barrier.add(&part);
+                c.links.push((c.walks.len(), into));
+                *c.tool = part.last().copied().unwrap_or(*c.tool);
+                c.walks.push(Walk { pts: part, loads, end: End::Wall, against: false, loops: 0, spans: Vec::new() });
+            }
+        }
+    }
+
+    fn note(&self) -> String {
+        if !self.tried {
+            return "wall passes: not needed (the plan ended with a start or a cap)".into();
+        }
+        format!(
+            "wall passes (at {}): {} kept, {:.1} mm long, cleared {:.3} mm2; of {} stretches {} read over the limit; {} splits at kept walks, {} led in from the legal side, {} with no clear way in, {} read over on the walk, {} cleared under {MIN_CLEAR} mm2",
+            self.why, self.kept, self.length, self.cleared, self.stretches, self.over, self.crossed, self.led_in, self.no_entry, self.walk_fails, self.thin
+        )
+    }
 }
