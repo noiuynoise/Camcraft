@@ -204,6 +204,9 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     let resume_on = arcfront_on() && std::env::var_os("CAMCRAFT_STEER_RESUME").is_some();
     let mut resume: Option<(Start, bool)> = None;
     let mut resumed_passes = 0usize;
+    // Study (phase 3, `CAMCRAFT_STEER_DIAG_DIR`): the starts as taken.
+    let diag_on = super::diag::dir().is_some();
+    let mut diag_starts: Vec<serde_json::Value> = Vec::new();
     loop {
         crate::cancel::check().map_err(|e| e.to_string())?;
         // Plain passes cannot clear here: loops down the lane, where one is.
@@ -589,6 +592,12 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
         let cleared_grid = before.saturating_sub(grid.standing()) as f64 * cell * cell;
         let cleared_front = before_front.zip(grid.front.as_ref()).map_or(-1.0, |(b, f)| b - f.area());
         let cleared = cleared_grid;
+        if diag_on {
+            diag_starts.push(serde_json::json!({
+                "p": super::diag::pt(s.pose.p), "u": super::diag::pt(s.pose.u), "raw": raw_n, "pieces": got_n, "points": got_pts,
+                "cleared_grid": cleared_grid, "cleared_front": cleared_front, "against": against,
+            }));
+        }
         if study {
             let barren_now = got.is_empty() || cleared < MIN_CLEAR;
             if super::stats::starts_listed() {
@@ -795,6 +804,23 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                 }
             }
         }
+    }
+    if diag_on {
+        let want = Want { grid: &grid, fence: &fence, hard: &hard, r, climb: law.climb, tool, banned: &banned, ban: BAN };
+        let v = serde_json::json!({
+            "area": area.area(), "r": r, "limit": law.limit, "rest_pct": rest_pct, "arcfront": arcfront_on(), "climb": law.climb,
+            "tool": super::diag::pt(tool),
+            "area_loops": super::diag::region(area), "stock": super::diag::region(stock), "reach": super::diag::region(&map.reach), "legal": super::diag::region(&map.legal),
+            "walks": walks.iter().map(|w: &Walk| super::diag::pts(&w.pts)).collect::<Vec<_>>(),
+            "starts": diag_starts,
+            "front": grid.front.as_ref().map(super::diag::front),
+            "front_area": grid.front.as_ref().map(|f| f.area()),
+            "grid_area": grid.standing() as f64 * cell * cell,
+            "finder": link::start_reasons(&want),
+            "finder_against": link::start_reasons(&Want { climb: !law.climb, ..want }),
+            "notes": notes,
+        });
+        super::diag::write(&format!("a{:.0}", area.area()), &v);
     }
     if super::stats::on() {
         let line = super::stats::take().line();

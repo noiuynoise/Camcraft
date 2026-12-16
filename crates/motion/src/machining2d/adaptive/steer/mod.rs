@@ -14,6 +14,7 @@ use crate::geo2d::Point2;
 mod arcfront;
 mod barrier;
 pub(in crate::machining2d) mod dual;
+mod diag;
 mod fence;
 mod front;
 pub(in crate::machining2d) mod grid;

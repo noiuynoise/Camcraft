@@ -465,3 +465,91 @@ pub(super) fn entry(grid: &impl Stock, hard: &Fence, r: f64, turn: f64, climb: b
     let start = Start { pose: Pose { p, u: Point2::new(0.0, -s) }, straight: 0.0 };
     Ok((Link { kind: LinkKind::Helix, legs, by_part: false, by_stock: false }, (c, r + rh), start))
 }
+
+/// Study (phase 3, `CAMCRAFT_STEER_DIAG_DIR`): why [`start`] finds nothing
+/// for `w`. The same search, each try's outcome counted by its reason, with
+/// the squares it reads; changes nothing.
+pub(super) fn start_reasons<S: Stock>(w: &Want<S>) -> serde_json::Value {
+    use serde_json::json;
+    let (grid, r) = (w.grid, w.r);
+    let side = grid.square(SQUARE);
+    let far = ((r + GAP_MAX) / side).ceil() as usize + 2;
+    let Squares { o, side, sx, sy, counts: count, full } = grid.squares(SQUARE, far);
+    let full = f64::from(full);
+    let centre = |i: usize| Point2::new(o.x + ((i % sx) as f64 + 0.5) * side, o.y + ((i / sx) as f64 + 0.5) * side);
+    let squares: Vec<serde_json::Value> = count.iter().enumerate().filter(|(_, c)| **c > 0).map(|(i, &c)| { let p = centre(i); json!([p.x, p.y, f64::from(c) / full.max(1.0)]) }).collect();
+    let on: Vec<bool> = count.iter().map(|&c| f64::from(c) >= MIN_SHARE * full).collect();
+    let on_n = on.iter().filter(|&&b| b).count();
+    // One try's outcome by its reason.
+    let why = |p0: Point2| -> (&'static str, Point2, f64) {
+        let mut p = p0;
+        let mut seen = nearest(grid, p, 0.5 * r, r + GAP_MAX + 1.0);
+        if let Some((dd, n)) = seen.filter(|s| s.0 < r + GAP_MIN) {
+            let back = r + 0.5 * (GAP_MIN + GAP_MAX) - dd;
+            p = Point2::new(p.x - back * n.x, p.y - back * n.y);
+            seen = nearest(grid, p, 0.5 * r, r + GAP_MAX + 1.0);
+        }
+        let Some((dd, _)) = seen else { return ("no stock in reach", p, -1.0) };
+        if w.is_banned(p) {
+            ("banned", p, dd)
+        } else if dd < r + GAP_MIN {
+            ("too near", p, dd)
+        } else if dd > r + GAP_MAX {
+            ("too far", p, dd)
+        } else if w.fence.depth(p).is_none() {
+            ("off the fence", p, dd)
+        } else if !grid.clear(p, p, r + GAP_MIN) {
+            ("disc meets stock", p, dd)
+        } else {
+            ("ok", p, dd)
+        }
+    };
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut tries: Vec<serde_json::Value> = Vec::new();
+    let mut note = |stage: &str, at: Point2, (k, p, dd): (&'static str, Point2, f64), tries: &mut Vec<serde_json::Value>| {
+        *counts.entry(format!("{stage}: {k}")).or_insert(0) += 1;
+        if tries.len() < 400 {
+            tries.push(json!({"stage": stage, "at": [at.x, at.y], "p": [p.x, p.y], "why": k, "dist": dd}));
+        }
+    };
+    let mut seeds_n = 0;
+    let mut fronts = 0;
+    if on_n > 0 {
+        let d = distances(&on, (sx, sy), far);
+        let field = Field { o, side, sx, sy, d: &d, far: far as f64 };
+        let iso = (r + GAP_FRONT) / side + 0.5;
+        let seeds: Vec<usize> = d.iter().enumerate().filter(|&(_, &v)| (f64::from(v) - iso).abs() < 0.75).map(|(i, _)| i).filter(|&i| w.fence.depth(centre(i)).is_some()).collect();
+        seeds_n = seeds.len();
+        for &i in seeds.iter().take(MAX_FRONTS * 4) {
+            let Some(p0) = settle(&field, centre(i), iso).filter(|p| w.fence.depth(*p).is_some()) else { continue };
+            fronts += 1;
+            let (back, stop) = trace(&field, w.fence, p0, iso, w.climb, false, MAX_TRACE);
+            let (fwd, _) = if stop == Stop::Closed { (vec![p0], Stop::Closed) } else { trace(&field, w.fence, p0, iso, w.climb, true, MAX_TRACE) };
+            let pts: Vec<Point2> = back.iter().rev().chain(fwd.iter().skip(1)).copied().collect();
+            for &p in pts.iter().take(FRONT_TRIES).step_by(2) {
+                if w.is_banned(p) {
+                    note("front", p, ("banned (front)", p, 0.0), &mut tries);
+                    continue;
+                }
+                note("front", p, why(p), &mut tries);
+            }
+        }
+        let (lo, hi) = ((r + GAP_MIN) / side - 1.5, (r + GAP_MAX) / side + 1.5);
+        let mut cand: Vec<(f64, Point2)> = d.iter().enumerate().filter(|&(_, &v)| f64::from(v) >= lo && f64::from(v) <= hi).map(|(i, _)| centre(i)).map(|p| ((p.x - w.tool.x).hypot(p.y - w.tool.y), p)).collect();
+        cand.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for &(_, p) in cand.iter().take(TRIES) {
+            if w.fence.depth(p).is_none() {
+                note("near", p, ("square off the fence", p, 0.0), &mut tries);
+            } else if w.is_banned(p) {
+                note("near", p, ("square banned", p, 0.0), &mut tries);
+            } else {
+                note("near", p, why(p), &mut tries);
+            }
+        }
+    }
+    json!({
+        "found": start(w).map(|f| [f.start.pose.p.x, f.start.pose.p.y]),
+        "square": side, "full": full, "min_share": MIN_SHARE, "squares_on": on_n, "squares": squares,
+        "seeds": seeds_n, "fronts": fronts, "counts": counts, "tries": tries, "banned": w.banned.iter().map(|b| [b.x, b.y]).collect::<Vec<_>>(),
+    })
+}
