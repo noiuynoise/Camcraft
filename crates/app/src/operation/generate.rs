@@ -78,12 +78,14 @@ pub fn corners_left(path: &Toolpath) -> Vec<Warning> {
         .collect()
 }
 
-/// The lead law of an op (user DD2): `Some` for the Steered 2D Adaptive only,
-/// at the load limit its planner asks (`optimal_load x (1 + PLAN_TOL)`, as
-/// `prepared` of the motion crate sets `ZoneAsk::limit`).
+/// The lead law of an op (user DD2): `Some` for the kinds the steered planner
+/// plans (the Steered 2D Adaptive, and 3D Adaptive, whose every level is one
+/// steered plan at one planar Z), at the load limit its planner asks
+/// (`optimal_load x (1 + PLAN_TOL)`, as `prepared` of the motion crate sets
+/// `ZoneAsk::limit`).
 pub(crate) fn steered_lead_law(params: &OpParams) -> Option<verify::LeadLaw> {
     match params {
-        OpParams::SteeredAdaptive2D { optimal_load, .. } => {
+        OpParams::SteeredAdaptive2D { optimal_load, .. } | OpParams::Adaptive3D { optimal_load, .. } => {
             Some(verify::LeadLaw { load: optimal_load * (1.0 + crate::pathkernel::load::PLAN_TOL) })
         }
         _ => None,
@@ -1746,6 +1748,15 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 return Err(GenError::Invalid("3D Adaptive does not read \"Do not touch\" items in this version".into()));
             }
             let stock = super::pass_start_stock::footprint(stock_region.as_ref(), frame.as_ref(), stock_facets.as_deref(), &src, &params, &material);
+            // The area, as 3D Pocket's Adaptive ladder reads it: the
+            // model's silhouette grown out past the stock outline (the
+            // air band), so every level is entered from the air and the
+            // stock outline is no finish surface for verify. The part
+            // itself is read from the mesh by depth, in the core and in
+            // verify. A picked or controlled boundary stays as given.
+            let source_built = picked_region.is_none();
+            let shadow = region_for_job(&mut picked_region, &mut section_z, &src, &params, m_gen, frame.as_ref())?;
+            let (boundary, _) = super::open_side::open_footprint(shadow, source_built, frame.is_some(), &src, &neighbour_parts, stock_region.as_ref(), d * 0.5, true, *stock_to_leave)?;
             super::adaptive3d_op::run(super::adaptive3d_op::Arm {
                 d,
                 links: lk,
@@ -1770,6 +1781,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 own: part_solid.then_some(&m_gen.facets[..]),
                 keep_parts: &keep_parts,
                 neighbour_parts: &neighbour_parts,
+                boundary,
                 frame: frame.as_ref(),
             })?
         }

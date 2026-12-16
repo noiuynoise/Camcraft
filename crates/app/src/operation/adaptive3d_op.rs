@@ -65,6 +65,9 @@ pub(super) struct Arm<'a> {
     /// The stock outline, or the declared contour (the job swapped the
     /// stock facets for its prism), in the generator's frame.
     pub stock: Option<Region>,
+    /// The area the centres may machine: the silhouette grown past the
+    /// stock outline (`open_side::open_footprint`), or a picked boundary.
+    pub boundary: Region,
     /// The operation's own part, when it is kept (a model source).
     pub own: Option<&'a [Triangle]>,
     /// The setup's kept parts and the neighbours, world frame.
@@ -80,6 +83,11 @@ pub(super) fn run(a: Arm<'_>) -> Result<(Region, Toolpath), GenError> {
     }
     let mut lk = a.links;
     lk.tune = a.tune;
+    // Each pass's Top Z is its slab top, and the passes above have cut the
+    // stock down to it: a stock top over it would make the slab top a
+    // level of its own (`cut_levels_under`, #2004) and recut it, over the
+    // pass above, at every lower pass.
+    lk.approach.stock_top = None;
     let pp = PocketParams {
         links: lk,
         tool_diameter: a.d,
@@ -114,9 +122,9 @@ pub(super) fn run(a: Arm<'_>) -> Result<(Region, Toolpath), GenError> {
     }
     let p = Adaptive3DParams { level: pp, fine_stepdown: a.fine_stepdown, axial_stock_to_leave: a.axial_stock_to_leave };
     let side = machining2d::StartSide { start: a.pass_start, stock: Some(stock.clone()), around_part: false };
-    // The boundary is the stock outline in the first version; a geometry
-    // filter narrows it later and nothing else here changes.
-    let Adaptive3DOut { mut path, carried, .. } = adaptive3d(&bodies, &stock, &stock, &p, &side, lk.approach.center_cutting)?;
+    // A geometry filter narrows the boundary later; nothing else here
+    // changes.
+    let Adaptive3DOut { mut path, carried, .. } = adaptive3d(&bodies, &a.boundary, &stock, &p, &side, lk.approach.center_cutting)?;
     // Plan A8 (F18): no cut of the finished path turns tighter than the
     // minimum asked.
     if let Some(why) = a.tune.min_radius.and_then(|rho| machining2d::min_radius_refusal(&path, rho)) {
@@ -125,9 +133,12 @@ pub(super) fn run(a: Arm<'_>) -> Result<(Region, Toolpath), GenError> {
     // Plan A9 (F34): the links at the link feed, on the finished path.
     lk.tune.feed_links(&mut path, a.feed);
     super::predrilled_entry::say(&mut path, carried.iter().map(carried_note).collect());
-    // The verify region is the stock outline: every level's part comes
-    // from the mesh by depth (the kind verifies with the model in hand).
-    Ok((stock, path))
+    // The verify region: the boundary joined with the air past the stock
+    // that any pass may enter from (as the Steered arm's, #6102). Every
+    // edge inside the stock stays a wall; each level's part is read from
+    // the mesh by depth (the kind verifies with the model in hand).
+    let verified = machining2d::zone_verify_region(a.boundary, Some(&stock), true, 0.5 * a.d, a.stock_to_leave)?;
+    Ok((verified, path))
 }
 
 #[cfg(test)]

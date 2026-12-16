@@ -232,6 +232,11 @@ fn a_frustum_generates_coarse_and_fine_levels_and_posts() {
     for w in &cached.warnings {
         println!("warning ({}): {w}", if w.blocks_post() { "blocks" } else { "advisory" });
     }
+    if let Some(out) = std::env::var_os("CAMCRAFT_ADAPTIVE3D_OUT").map(std::path::PathBuf::from) {
+        let _ = std::fs::create_dir_all(&out);
+        let moves: Vec<String> = path.moves.iter().map(|m| format!("{:?} {:.4} {:.4} {:.4}", m.kind, m.to.x, m.to.y, m.to.z)).collect();
+        std::fs::write(out.join("adaptive3d_frustum_moves.txt"), moves.join("\n")).expect("write moves");
+    }
     assert!(blocking.is_empty(), "blocking warnings: {blocking:?}");
     let mut zs: Vec<i64> = path
         .moves
@@ -250,7 +255,5 @@ fn a_frustum_generates_coarse_and_fine_levels_and_posts() {
     if let Some(out) = std::env::var_os("CAMCRAFT_ADAPTIVE3D_OUT").map(std::path::PathBuf::from) {
         let _ = std::fs::create_dir_all(&out);
         std::fs::write(out.join("adaptive3d_frustum.nc"), &post.program).expect("write nc");
-        let moves: Vec<String> = path.moves.iter().map(|m| format!("{:?} {:.4} {:.4} {:.4}", m.kind, m.to.x, m.to.y, m.to.z)).collect();
-        std::fs::write(out.join("adaptive3d_frustum_moves.txt"), moves.join("\n")).expect("write moves");
     }
 }
