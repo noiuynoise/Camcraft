@@ -113,7 +113,7 @@ fn build(world: &World, op: &Operation, tool_r: f64, material: &Material, part_s
     };
     let blocked = match &op.params {
         OpParams::Pocket { top_z, bottom_z, stepdown, .. }
-        | OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. }
+        | OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. } | OpParams::SteeredAdaptive2D { top_z, bottom_z, stepdown, .. }
         | OpParams::Offset2D { top_z, bottom_z, stepdown, .. } => {
             let planes_for = |parts: &[Triangle], init_top: f64| -> Option<Vec<f64>> {
                 let t = fold_height(world, setup, Some(&op.src), frame.as_ref(), *top_z)?;

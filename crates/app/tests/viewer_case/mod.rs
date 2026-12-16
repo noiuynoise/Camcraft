@@ -8,7 +8,7 @@ use crate::acceptance::fixture::{Asks, Fixture};
 use crate::acceptance::geom::{P2, prism};
 use crate::acceptance::lower::{Lowered, OP, PART, lower, tool_name, world_of};
 use camcraft_app::cl::{MoveRole, Toolpath};
-use camcraft_app::machining2d::AdaptiveMethod;
+use crate::acceptance::fixture::AdaptiveMethod;
 use camcraft_app::commands::{AddTool, CreateOperation, CreateSetup, EditOperationParams, GenerateOperation, History, ImportModel, SetStock, SetStockSourceOnly};
 use camcraft_app::model;
 use camcraft_app::schema::Location;

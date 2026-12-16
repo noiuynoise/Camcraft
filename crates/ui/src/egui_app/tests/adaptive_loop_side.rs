@@ -54,7 +54,7 @@ pub(super) fn saved(h: &Harness<'static, ShellUi>) -> (usize, AdaptiveLoops) {
         _ => 0,
     };
     match op.params {
-        OpParams::Adaptive2D { loops, .. } => (picks, loops),
+        OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } => (picks, loops),
         _ => panic!("a 2D Adaptive"),
     }
 }

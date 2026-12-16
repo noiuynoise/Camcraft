@@ -244,6 +244,46 @@ pub enum OpParams {
         /// earlier file: each loop Inside.
         loops: super::loop_side::AdaptiveLoops,
     },
+    /// Steered 2D Adaptive: engagement-steered clearing, its own
+    /// operation (`machining2d::adaptive_op_steered`). The cutter enters
+    /// from the air on a vertical arc, or on a helix into material, and
+    /// meets each pass on an XY lead arc. It reads the fields of 2D
+    /// Adaptive that its planner uses and has none of the others (no
+    /// method, Trochoidal settings, arc turns, rest machining or corner
+    /// relief), so nothing it carries is ignored.
+    SteeredAdaptive2D {
+        /// Inert under the engagement law (as on 2D Adaptive); kept for
+        /// the retype law and the shared pocket parameters.
+        stepover: f64,
+        stock_to_leave: f64,
+        clearance_z: Height,
+        /// Hop plane between passes of one level; None hops to clearance.
+        retract_z: Option<Height>,
+        top_z: Height,
+        bottom_z: Height,
+        stepdown: f64,
+        feed: f64,
+        plunge_feed: f64,
+        climb: bool,
+        /// How the cutter engages each level; see [`OpParams::Pocket`].
+        entry: Entry3D,
+        /// Helix centerline radius, mm, for a helix into material.
+        helix_radius: f64,
+        links: Links,
+        /// Optimal load, ae/D: the side load the steered passes hold.
+        optimal_load: f64,
+        /// Minimum cutting radius, link feed, microlift, and the
+        /// vertical and XY lead radii.
+        tune: crate::links::AdaptiveTune,
+        /// 3+2 index; see [`OpParams::Face`]'s field.
+        tilt: Option<Tilt>,
+        /// Where each level's passes start (#3316).
+        pass_start: crate::machining2d::PassStart,
+        picks: crate::path_picks::PathPicks,
+        /// The machined side of each picked loop, and the stock contour
+        /// that a loop set to Outside clears out to.
+        loops: super::loop_side::AdaptiveLoops,
+    },
     /// 2D Offset pocket roughing, style A (M2.4 A): concentric rings
     /// from the boundary inward at the roughing stepover - the pocket's
     /// `Waterline` tiling under a roughing schedule, the same island
@@ -1698,6 +1738,7 @@ impl OpParams {
             OpParams::Contour { .. } => OpType::Contour,
             OpParams::Pocket { .. } => OpType::Pocket,
             OpParams::Adaptive2D { .. } => OpType::Adaptive2D,
+            OpParams::SteeredAdaptive2D { .. } => OpType::SteeredAdaptive2D,
             OpParams::Offset2D { .. } => OpType::Offset2D,
             OpParams::Engrave { .. } => OpType::Engrave,
             OpParams::VCarve { .. } => OpType::VCarve,
@@ -1759,7 +1800,7 @@ impl OpParams {
             OpParams::Face { tilt, .. }
             | OpParams::Contour { tilt, .. }
             | OpParams::Pocket { tilt, .. }
-            | OpParams::Adaptive2D { tilt, .. }
+            | OpParams::Adaptive2D { tilt, .. } | OpParams::SteeredAdaptive2D { tilt, .. }
             | OpParams::Offset2D { tilt, .. }
             | OpParams::VCarve { tilt, .. }
             // The M2.4 B trio are planar rides like the five above -
@@ -1866,7 +1907,7 @@ impl OpParams {
             OpParams::Face { clearance_z, .. }
             | OpParams::Contour { clearance_z, .. }
             | OpParams::Pocket { clearance_z, .. }
-            | OpParams::Adaptive2D { clearance_z, .. }
+            | OpParams::Adaptive2D { clearance_z, .. } | OpParams::SteeredAdaptive2D { clearance_z, .. }
             | OpParams::Offset2D { clearance_z, .. }
             | OpParams::VCarve { clearance_z, .. }
             | OpParams::Engrave { clearance_z, .. }
@@ -1934,7 +1975,7 @@ impl OpParams {
             OpParams::Face { top_z, cut_z, .. } => top_z.unwrap_or(*cut_z),
             OpParams::Contour { top_z, .. }
             | OpParams::Pocket { top_z, .. }
-            | OpParams::Adaptive2D { top_z, .. }
+            | OpParams::Adaptive2D { top_z, .. } | OpParams::SteeredAdaptive2D { top_z, .. }
             | OpParams::Offset2D { top_z, .. }
             | OpParams::VCarve { top_z, .. }
             | OpParams::Engrave { top_z, .. }
@@ -2060,7 +2101,7 @@ impl OpParams {
             }
             // The two roughing twins carry the pocket family's four
             // fields verbatim (M2.4 A) - same ladder, same heights.
-            OpParams::Adaptive2D { clearance_z, retract_z, top_z, bottom_z, .. }
+            OpParams::Adaptive2D { clearance_z, retract_z, top_z, bottom_z, .. } | OpParams::SteeredAdaptive2D { clearance_z, retract_z, top_z, bottom_z, .. }
             | OpParams::Offset2D { clearance_z, retract_z, top_z, bottom_z, .. } => {
                 f(*clearance_z);
                 opt(retract_z, &mut f);

@@ -1,8 +1,9 @@
-//! The 2D Adaptive Steered method through the app (seam-map step 6).
+//! The Steered 2D Adaptive operation through the app (seam-map step 6).
 //! ACC-2 and S (a U-shaped stock round a boss, built as an app fixture)
 //! generate with Steered at three Z levels, pass verify with no warning that
-//! holds the post, and post NC. The refusals the arm adds are tested here by
-//! name, each through the Generate button's own path.
+//! holds the post, and post NC. The geometry refusal the arm adds is tested
+//! here by name, through the Generate button's own path; the options 2D
+//! Adaptive has and this kind lacks cannot be asked at all.
 //!
 //! Run in release: `cargo test --release --locked -p camcraft-app --test
 //! steered_app_arm -- --nocapture <name>`. Always pass a name filter: the
@@ -15,14 +16,13 @@
 #[path = "acceptance/support.rs"]
 mod acceptance;
 
-use acceptance::fixture::{Asks, Fixture, acc2};
+use acceptance::fixture::{AdaptiveMethod, Asks, Fixture, acc2};
 use acceptance::geom::{P2, prism, rect};
 use acceptance::lower::{Lowered, OP, PART, lower, tool_name};
 use acceptance::run::{Outcome, run, run_by};
 use camcraft_app::cl::{MoveRole, Toolpath};
 use camcraft_app::commands::{AddTool, CreateOperation, CreateSetup, EditOperationParams, GenerateOperation, History, ImportModel, SetStock, SetStockSourceOnly};
 use camcraft_app::geometry::Point3;
-use camcraft_app::machining2d::{AdaptiveMethod, AdaptiveTrochParams, CornerRelief, CornerReliefKind, RestParams, RestSource};
 use camcraft_app::model;
 use camcraft_app::operation::{Containment, OpParams};
 use camcraft_app::schema::Location;
@@ -204,67 +204,15 @@ fn with_params(l: &mut Lowered, f: impl FnOnce(&mut OpParams)) {
 
 #[test]
 #[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
-fn steered_with_rest_machining_is_refused_by_name() {
-    let why = refusal(|l| {
-        with_params(l, |p| {
-            if let OpParams::Adaptive2D { rest, .. } = p {
-                *rest = Some(RestParams { source: RestSource::PreviousOperations, previous_tool_diameter: 16.0, previous_corner_radius: 0.0, previous_stock_to_leave: 0.0, allowance: 0.0 });
-            }
-        });
-    });
-    assert!(why.contains("Steered") && why.contains("rest machining") && why.contains("Spiral"), "{why}");
-}
-
-#[test]
-#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
-fn steered_with_corner_relief_is_refused_by_name() {
-    let why = refusal(|l| {
-        with_params(l, |p| {
-            if let OpParams::Adaptive2D { corner_relief, .. } = p {
-                *corner_relief = CornerRelief { kind: CornerReliefKind::Dogbone, ..Default::default() };
-            }
-        });
-    });
-    assert!(why.contains("Steered") && why.contains("corner relief") && why.contains("Spiral"), "{why}");
-}
-
-#[test]
-#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
-fn steered_with_blend_turns_is_refused_by_name() {
-    let why = refusal(|l| {
-        with_params(l, |p| {
-            if let OpParams::Adaptive2D { blend_turns, .. } = p {
-                *blend_turns = true;
-            }
-        });
-    });
-    assert!(why.contains("Steered") && why.contains("arc turns") && why.contains("Spiral"), "{why}");
-}
-
-#[test]
-#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
-fn steered_with_trochoidal_settings_is_refused_by_name() {
-    let why = refusal(|l| {
-        with_params(l, |p| {
-            if let OpParams::Adaptive2D { troch, .. } = p {
-                *troch = AdaptiveTrochParams { max_engagement: 80.0, ..Default::default() };
-            }
-        });
-    });
-    assert!(why.contains("Steered") && why.contains("Trochoidal"), "{why}");
-}
-
-#[test]
-#[ignore = "heavy lane (release): Steered 2D Adaptive generate and post - run with --release -- --ignored"]
 fn steered_clearing_around_the_part_is_refused_by_name() {
     let why = refusal(|l| {
         // The loop side and the boundary containment may not both say outside.
         with_params(l, |p| {
-            if let OpParams::Adaptive2D { loops, .. } = p {
+            if let OpParams::SteeredAdaptive2D { loops, .. } = p {
                 *loops = Default::default();
             }
         });
         l.area.containment = Some(Containment::Outside);
     });
-    assert!(why.contains("Steered") && why.contains("around the part") && why.contains("Spiral"), "{why}");
+    assert!(why.contains("Steered 2D Adaptive") && why.contains("around the part"), "{why}");
 }

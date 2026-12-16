@@ -1129,7 +1129,7 @@ pub(crate) fn height_planes(state: &State) -> Vec<HeightPlane> {
         | operation::OpParams::Pocket { top_z, bottom_z, .. }
         // The twins run the pocket's ladder: first level up top, the
         // floor below, the levels between the section's own (M2.4 A).
-        | operation::OpParams::Adaptive2D { top_z, bottom_z, .. }
+        | operation::OpParams::Adaptive2D { top_z, bottom_z, .. } | operation::OpParams::SteeredAdaptive2D { top_z, bottom_z, .. }
         | operation::OpParams::Offset2D { top_z, bottom_z, .. }
         | operation::OpParams::Pocket3D { top_z, bottom_z, .. }
         | operation::OpParams::Finish3D { top_z, bottom_z, .. }

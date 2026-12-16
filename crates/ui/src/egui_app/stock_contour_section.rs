@@ -40,14 +40,14 @@ const fn side_label(side: StockSide) -> &'static str {
 /// Is the section shown for this draft? Only where it changes the plan: a
 /// loop is Outside, or the stock was chosen.
 fn shown(state: &State) -> bool {
-    matches!(&state.op_ui.params, OpParams::Adaptive2D { loops, .. } if loops.any_outside() || !loops.stock_contour.is_empty())
+    matches!(&state.op_ui.params, OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } if loops.any_outside() || !loops.stock_contour.is_empty())
         || state.op_ui.stock_pick
 }
 
 /// The "Stock contour" rows, while some loop is Outside or a contour is chosen.
 pub(super) fn section(ui: &mut Ui, state: &mut State, target: &str) {
     crate::stock_contour_pick::keep_armed_only_here(state);
-    let OpParams::Adaptive2D { loops, .. } = &state.op_ui.params else { return };
+    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = &state.op_ui.params else { return };
     if !shown(state) {
         return;
     }
@@ -106,7 +106,7 @@ fn list(ui: &mut Ui, state: &mut State, target: &str) {
         .and_then(|op| op.setup);
     let rows = operation::stock_contour_rows(&state.world, setup.as_deref(), &state.op_ui.params);
     let sides: Vec<StockSide> = match &state.op_ui.params {
-        OpParams::Adaptive2D { loops, .. } => loops.picked().map(|(_, s)| s).collect(),
+        OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } => loops.picked().map(|(_, s)| s).collect(),
         _ => Vec::new(),
     };
     for (i, (row, side)) in rows.iter().zip(sides).enumerate() {

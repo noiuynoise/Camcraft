@@ -125,7 +125,7 @@ pub(super) fn whole_model_pocket(
 ) -> Option<Result<Region, GenError>> {
     let (top, bottom, stepdown) = match params {
         OpParams::Pocket { top_z, bottom_z, stepdown, .. }
-        | OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. }
+        | OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. } | OpParams::SteeredAdaptive2D { top_z, bottom_z, stepdown, .. }
         | OpParams::Offset2D { top_z, bottom_z, stepdown, .. } => (*top_z, *bottom_z, *stepdown),
         _ => return None,
     };
@@ -170,7 +170,7 @@ pub(super) fn stock_pocket(
 ) -> Option<Result<Region, GenError>> {
     let (top, bottom, stepdown) = match params {
         OpParams::Pocket { top_z, bottom_z, stepdown, .. }
-        | OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. }
+        | OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. } | OpParams::SteeredAdaptive2D { top_z, bottom_z, stepdown, .. }
         | OpParams::Offset2D { top_z, bottom_z, stepdown, .. } => (*top_z, *bottom_z, *stepdown),
         _ => return None,
     };

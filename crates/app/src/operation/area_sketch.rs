@@ -45,7 +45,7 @@ struct Piece {
 pub(crate) fn is_area_kind(params: &OpParams) -> bool {
     matches!(
         params,
-        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. }
+        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } | OpParams::Offset2D { .. }
     )
 }
 
@@ -104,7 +104,7 @@ pub(super) fn sided_pieces(
 /// The closed chains of `src` as (profile, label, loop); an open one is
 /// refused by name.
 fn closed_chains(world: &World, src: &SrcRef, params: &OpParams) -> Result<Vec<(String, String, Loop)>, GenError> {
-    let OpParams::Adaptive2D { climb, .. } = params else {
+    let (OpParams::Adaptive2D { climb, .. } | OpParams::SteeredAdaptive2D { climb, .. }) = params else {
         return Err(GenError::Invalid("the side of a loop is a 2D Adaptive setting".into()));
     };
     let items = match collect_chains(world, src, SKETCH_AREA_TOL, Side::Inside, *climb, &[]) {
@@ -125,7 +125,7 @@ fn closed_chains(world: &World, src: &SrcRef, params: &OpParams) -> Result<Vec<(
 /// The picked chains of a drawing as (label, closed, points), open ones too:
 /// the stock contour closes an open one itself.
 pub(super) fn chains_of(world: &World, pick: &GeoSel, params: &OpParams) -> Result<Vec<(String, bool, Vec<Point2>)>, GenError> {
-    let OpParams::Adaptive2D { climb, .. } = params else {
+    let (OpParams::Adaptive2D { climb, .. } | OpParams::SteeredAdaptive2D { climb, .. }) = params else {
         return Err(GenError::Invalid("a stock contour is a 2D Adaptive setting".into()));
     };
     let src = SrcRef::Selection(vec![pick.clone()]);
@@ -162,7 +162,7 @@ fn resolve(world: &World, src: &SrcRef, params: &OpParams) -> Result<Resolved, G
     }
     let (climb, tilted) = match params {
         OpParams::Pocket { climb, tilt, .. }
-        | OpParams::Adaptive2D { climb, tilt, .. }
+        | OpParams::Adaptive2D { climb, tilt, .. } | OpParams::SteeredAdaptive2D { climb, tilt, .. }
         | OpParams::Offset2D { climb, tilt, .. } => (*climb, tilt.is_some()),
         _ => return Err(GenError::Invalid("not a 2D Pocket, Adaptive or Offset operation".into())),
     };

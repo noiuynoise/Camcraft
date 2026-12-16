@@ -109,6 +109,7 @@ icon_table! {
     Contour => "op-contour", "icon-contour";
     Pocket => "op-pocket", "icon-pocket";
     Adaptive2D => "op-adaptive2d", "icon-adaptive2d";
+    SteeredAdaptive2D => "op-steered-adaptive2d", "icon-steered-adaptive2d";
     Offset2D => "op-offset2d", "icon-offset2d";
     Slot => "op-slot", "icon-slot";
     TrochoidalSlot => "op-trochoidal-slot", "icon-trochoidal-slot";

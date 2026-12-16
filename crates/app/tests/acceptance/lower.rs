@@ -5,7 +5,7 @@
 //! are in `probes`, apart from the pins.
 //! Provenance: our own test support; no vendor material consulted.
 
-use super::fixture::{Fixture, Loop, MachiningSide};
+use super::fixture::{AdaptiveMethod, Fixture, Loop, MachiningSide};
 use super::geom::{P2, edges, pt_seg};
 use camcraft_app::commands::{AddTool, CreateSetup, DxfOptions, History, ImportDxf, ImportModel, SetStock, SetStockSourceOnly};
 use camcraft_app::geometry::{Point3, feature::{LoopKind, chain_points, chains}};
@@ -133,8 +133,36 @@ pub fn params(f: &Fixture) -> OpParams {
     if let Some(r) = f.asks.lead_in {
         (links.approach.arc_xy, links.approach.arc_radius, links.approach.arc_sweep) = (true, r, 90.0);
     }
+    let tune = camcraft_app::links::AdaptiveTune { min_radius: f.asks.min_radius, link_feed: f.asks.link_feed, ..Default::default() };
+    let method = match f.method {
+        AdaptiveMethod::Spiral => camcraft_app::machining2d::AdaptiveMethod::Spiral,
+        AdaptiveMethod::Trochoidal => camcraft_app::machining2d::AdaptiveMethod::Trochoidal,
+        AdaptiveMethod::Steered => {
+            return OpParams::SteeredAdaptive2D {
+                tune,
+                stepover: 4.0,
+                stock_to_leave: f.leave,
+                clearance_z: Height::fixed(f.top + 15.0),
+                retract_z: None,
+                top_z: Height::fixed(f.op_top()),
+                bottom_z: Height::fixed(f.bottom),
+                stepdown: f.stepdown,
+                feed: f.feed,
+                plunge_feed: f.plunge_feed,
+                climb: f.climb,
+                entry: Entry3D::Helix,
+                helix_radius: f.helix_radius,
+                optimal_load: f.load,
+                tilt: None,
+                links,
+                pass_start: Default::default(),
+                picks: Default::default(),
+                loops: Default::default(),
+            };
+        }
+    };
     OpParams::Adaptive2D {
-        tune: camcraft_app::links::AdaptiveTune { min_radius: f.asks.min_radius, link_feed: f.asks.link_feed, ..Default::default() },
+        tune,
         rest: None,
         stepover: 4.0,
         stock_to_leave: f.leave,
@@ -149,7 +177,7 @@ pub fn params(f: &Fixture) -> OpParams {
         entry: Entry3D::Helix,
         helix_radius: f.helix_radius,
         optimal_load: f.load,
-        method: f.method,
+        method,
         troch: Default::default(),
         tilt: None,
         blend_turns: false,
@@ -172,7 +200,7 @@ pub fn lower(world: &World, f: &Fixture) -> Result<Lowered, &'static str> {
         return Err(NO_RISE);
     }
     let (mut items, mut params) = (Vec::new(), params(f));
-    let OpParams::Adaptive2D { loops, .. } = &mut params else { unreachable!("a 2D Adaptive") };
+    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = &mut params else { unreachable!("a 2D Adaptive") };
     for k in &f.picks {
         // The shelf is its floor face; an outline is its edges on the top.
         let picked = match k.at {

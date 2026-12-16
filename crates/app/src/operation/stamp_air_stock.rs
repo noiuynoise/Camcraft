@@ -23,7 +23,7 @@ pub(super) const SALT: &[u8] = b"air-room-real-stock-5821";
 /// kind, whatever its pass start, on a stock made from a model (a box or a bar has no
 /// flange, so its output is unchanged).
 pub(super) fn applies(world: &World, setup: Option<&str>, params: &OpParams) -> bool {
-    matches!(params, OpParams::Pocket { .. } | OpParams::Offset2D { .. } | OpParams::Adaptive2D { .. })
+    matches!(params, OpParams::Pocket { .. } | OpParams::Offset2D { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. })
         && crate::setup::stock_entity(world, setup)
             .is_some_and(|e| matches!(model::stock_def_of(world, &e), Some(StockShape::FromModel { .. })))
 }
@@ -54,7 +54,7 @@ mod tests {
 
     fn with_start(kind: OpType, start: PassStart) -> OpParams {
         let mut p = seed_params(kind.ordinal());
-        if let OpParams::Pocket { pass_start, .. } | OpParams::Offset2D { pass_start, .. } | OpParams::Adaptive2D { pass_start, .. } = &mut p {
+        if let OpParams::Pocket { pass_start, .. } | OpParams::Offset2D { pass_start, .. } | OpParams::Adaptive2D { pass_start, .. } | OpParams::SteeredAdaptive2D { pass_start, .. } = &mut p {
             *pass_start = start;
         }
         p
@@ -72,7 +72,7 @@ mod tests {
     fn only_a_start_side_2d_kind_on_a_model_stock_moves() {
         let model = world(StockShape::FromModel { source: "blank".into() });
         let boxed = world(StockShape::Box { dx: 10.0, dy: 10.0, dz: 10.0 });
-        for kind in [OpType::Pocket, OpType::Offset2D, OpType::Adaptive2D] {
+        for kind in [OpType::Pocket, OpType::Offset2D, OpType::Adaptive2D, OpType::SteeredAdaptive2D] {
             assert!(salted(&model, &with_start(kind, PassStart::Outside)), "{kind:?} Outside, model stock");
             assert!(salted(&model, &with_start(kind, PassStart::Inside)), "{kind:?} Inside, model stock");
             assert!(salted(&model, &with_start(kind, PassStart::Auto)), "{kind:?} Auto, model stock: it resolves from the same footprint");

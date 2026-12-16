@@ -232,6 +232,7 @@ fn plunge_feed_mut(p: &mut camcraft_app::operation::OpParams) -> Option<&mut f64
         | OpParams::Contour { plunge_feed, .. }
         | OpParams::Pocket { plunge_feed, .. }
         | OpParams::Adaptive2D { plunge_feed, .. }
+        | OpParams::SteeredAdaptive2D { plunge_feed, .. }
         | OpParams::Offset2D { plunge_feed, .. }
         | OpParams::VCarve { plunge_feed, .. }
         | OpParams::Engrave { plunge_feed, .. }

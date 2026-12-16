@@ -19,7 +19,7 @@ pub(super) fn loop_side_of((side, reverse): (Option<ChainSide>, bool)) -> Result
 
 /// The machined side of each pick, on the rows of a 2D Adaptive.
 pub(super) fn sided_view(params: &OpParams, items: &[GeoSel], mut rows: Vec<Value>) -> Vec<Value> {
-    if let OpParams::Adaptive2D { loops, .. } = params {
+    if let OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } = params {
         for (row, pick) in rows.iter_mut().zip(items) {
             row["side"] = json!(loops.side_of(pick).word());
         }

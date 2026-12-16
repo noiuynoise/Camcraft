@@ -142,7 +142,7 @@ impl Answer {
     /// hit against.
     pub(super) fn fresh(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> Self {
         let mut answer = Self::walk(world, setup, src, params);
-        if let (OpParams::Adaptive2D { .. }, SrcRef::Selection(items)) = (params, src)
+        if let (OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. }, SrcRef::Selection(items)) = (params, src)
             && answer.refusal.is_none()
         {
             (answer.arrows, answer.refusal) = super::loop_arrows::account(world, setup, src, items, params);

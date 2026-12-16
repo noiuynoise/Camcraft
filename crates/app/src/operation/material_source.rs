@@ -54,7 +54,7 @@ pub(super) fn section_z_of(
         // engrave twin sections like the trace, and the chamfer's
         // ride plane is the apex plane - the edge the cone lies
         // along (M2.4 B).
-        | OpParams::Adaptive2D { top_z, .. }
+        | OpParams::Adaptive2D { top_z, .. } | OpParams::SteeredAdaptive2D { top_z, .. }
         | OpParams::Offset2D { top_z, .. }
         | OpParams::VCarve { top_z, .. }
         | OpParams::Engrave { top_z, .. }
@@ -216,7 +216,7 @@ fn source_region(
         // engrave twin sections the same plane (M2.4 B).
         OpParams::Contour { .. }
         | OpParams::Pocket { .. }
-        | OpParams::Adaptive2D { .. }
+        | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. }
         | OpParams::Offset2D { .. }
         | OpParams::VCarve { .. }
         | OpParams::Engrave { .. }

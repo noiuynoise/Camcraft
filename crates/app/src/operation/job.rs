@@ -345,7 +345,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
     // A 2D Adaptive with a loop set to Outside has its own region law.
     let sided = super::loop_region::of_op(world, op);
     let outside_loops = matches!(&sided, Some(Ok(s)) if s.around_stock);
-    let setup_stock_assumed = outside_loops && matches!(&op.params, OpParams::Adaptive2D { loops, .. } if loops.setup_stock_assumed());
+    let setup_stock_assumed = outside_loops && matches!(&op.params, OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } if loops.setup_stock_assumed());
     let sketch_plasma_flag = super::plasma_sketch::is_sketch_plasma(world, &op.src, &op.params);
     let picked_region = if let Some(sided) = sided {
         Some(sided.map(|s| s.region))
@@ -689,7 +689,7 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         outside_loops,
         setup_stock_assumed,
         stock_declared,
-        open_band: matches!(op.params, OpParams::Adaptive2D { .. }) && !super::loop_region::has_outside(&op.params) && super::open_band::spells_band(world, op),
+        open_band: matches!(op.params, OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. }) && !super::loop_region::has_outside(&op.params) && super::open_band::spells_band(world, op),
         keep_parts,
         keep_bodies,
         neighbour_parts: super::keep_law::neighbour_parts(world, setup, &op.params, &op.src, part_solid),

@@ -51,7 +51,7 @@ use acceptance::fixture::{Asks, Fixture, acc2};
 use acceptance::geom::rect;
 use acceptance::run::{Outcome, run};
 use camcraft_app::cl::MoveRole;
-use camcraft_app::machining2d::AdaptiveMethod;
+use acceptance::fixture::AdaptiveMethod;
 
 #[test]
 #[ignore = "heavy lane (release): Steered picked-contour generate and post - run with --release -- --ignored"]

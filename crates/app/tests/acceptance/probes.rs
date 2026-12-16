@@ -44,7 +44,7 @@ impl Probe {
             Area::ShelfFace => (SrcRef::Selection(pick(flat_face(world, f.bottom))), AreaControls::default()),
         };
         let mut p = params(f);
-        if let OpParams::Adaptive2D { pass_start, .. } = &mut p {
+        if let OpParams::Adaptive2D { pass_start, .. } | OpParams::SteeredAdaptive2D { pass_start, .. } = &mut p {
             *pass_start = self.start;
         }
         Ok(Lowered { src, params: p, area })

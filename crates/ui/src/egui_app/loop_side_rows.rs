@@ -17,7 +17,7 @@ use super::layout::small_button;
 
 fn loops_of(state: &State) -> Option<&AdaptiveLoops> {
     match &state.op_ui.params {
-        OpParams::Adaptive2D { loops, .. } => Some(loops),
+        OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } => Some(loops),
         _ => None,
     }
 }
