@@ -5,6 +5,7 @@
 use super::super::air_zones_tests::{poly, rect};
 use super::super::raster::Raster;
 use super::grid::Grid;
+use super::stock::Stock;
 use super::overlap::Cutter;
 use crate::geo2d::{Point2, Region};
 use crate::load::load_at_rim;
@@ -167,8 +168,8 @@ fn an_undone_cut_leaves_the_grid_as_it_was() {
     let n = g.standing();
     assert_eq!(n, 800 * 600);
     let m = g.mark();
-    let a = g.cut(p(0.0, 10.0), p(30.0, 12.0), R);
-    let b = g.cut(p(30.0, 12.0), p(30.0, 25.0), R);
+    let a = g.cut_cells(p(0.0, 10.0), p(30.0, 12.0), R);
+    let b = g.cut_cells(p(30.0, 12.0), p(30.0, 25.0), R);
     assert!(a > 0 && b > 0 && g.standing() == n - a - b && g.clear(p(0.0, 10.0), p(30.0, 12.0), R));
     g.undo(m);
     assert_eq!(g.standing(), n);

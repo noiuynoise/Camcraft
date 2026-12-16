@@ -4,6 +4,8 @@
 //! none and says so in a note.
 //! Shapes: ACC-2 (seven-sided part in a block) and S (boss in a U stock),
 //! three Z levels, tool d 10.
+//! Gate map: covers app::operation (generate, Steered arm),
+//! motion::machining2d (adaptive_steered), sim::verify (warning).
 //! Provenance: our own synthetic fixtures; no user part, no vendor material.
 
 #![allow(dead_code)]
