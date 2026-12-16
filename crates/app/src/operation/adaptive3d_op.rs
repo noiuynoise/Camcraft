@@ -7,7 +7,7 @@
 //! Provenance: our own design ("3D adaptive roughing design", phase 3).
 
 use crate::cl::{TiltedFrame, Toolpath};
-use crate::geo2d::{Point2, Region};
+use crate::geo2d::Region;
 use crate::geometry::Triangle;
 use crate::machining2d::{self, PocketParams, PocketStrategy};
 use crate::machining3d::Entry3D;
@@ -15,62 +15,7 @@ use crate::verify::Warning;
 
 use super::GenError;
 
-/// The motion core of 3D Adaptive, as phases 1 and 2 define it. Until that
-/// core is in this build, a stand-in with the same names and signature
-/// refuses by name; swapping it in is the one `use` line below.
-mod core {
-    use super::{GenError, Point2, Region, Toolpath, Triangle};
-    use crate::machining2d::{PocketParams, StartSide, SteerStop};
-
-    /// Tool, allowance, planes, feeds, entry, load, links and tune in
-    /// `level` (`level.stock_to_leave` is the radial allowance); the fine
-    /// stepdown and the axial allowance beside it.
-    #[allow(dead_code)]
-    pub struct Adaptive3DParams {
-        pub level: PocketParams,
-        pub fine_stepdown: f64,
-        pub axial_stock_to_leave: f64,
-    }
-
-    /// One pass of the run, in cut order.
-    #[allow(dead_code)]
-    pub struct PassReport {
-        pub z: f64,
-        pub slab_top: f64,
-        pub fine: bool,
-        pub stops: Vec<SteerStop>,
-    }
-
-    /// A lower cut that would have collided with stock an upper level left.
-    pub struct CarriedDown {
-        pub left_at_z: f64,
-        pub at: Point2,
-        pub hit_z: f64,
-    }
-
-    #[allow(dead_code)]
-    pub struct Adaptive3DOut {
-        pub path: Toolpath,
-        pub air: bool,
-        pub passes: Vec<PassReport>,
-        pub skipped: usize,
-        pub carried: Vec<CarriedDown>,
-    }
-
-    /// The stand-in: refuses by name, never a silent empty path.
-    pub fn adaptive3d(
-        _bodies: &[&[Triangle]],
-        _boundary: &Region,
-        _stock: &Region,
-        _p: &Adaptive3DParams,
-        _side: &StartSide,
-        _centre_cut: bool,
-    ) -> Result<Adaptive3DOut, GenError> {
-        Err(GenError::Invalid("3D Adaptive: the 3D Adaptive motion core is not in this build yet".into()))
-    }
-}
-
-use self::core::{Adaptive3DOut, Adaptive3DParams, CarriedDown, adaptive3d};
+use crate::machining3d::{Adaptive3DOut, Adaptive3DParams, CarriedDown, adaptive3d};
 
 /// The note a carried-down piece leaves on the path, and its reader below.
 const CARRIED_NOTE: &str = "adaptive3d carried:";
@@ -188,6 +133,7 @@ pub(super) fn run(a: Arm<'_>) -> Result<(Region, Toolpath), GenError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geo2d::Point2;
 
     #[test]
     fn a_carried_down_note_reads_back_as_its_warning() {

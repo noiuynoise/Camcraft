@@ -14,7 +14,8 @@ use camcraft_app::commands::{AddTool, CreateOperation, GenerateOperation, Histor
 use camcraft_app::links::Links;
 use camcraft_app::machining3d::Entry3D;
 use camcraft_app::operation::{self, Height, KindInfo, OpParams, OpType, SrcRef};
-use camcraft_app::project;
+use camcraft_app::geometry::{Mesh, Point3, Triangle};
+use camcraft_app::{model, project};
 use camcraft_app::stock::StockShape;
 use camcraft_app::tools::catalog;
 use camcraft_app::world::new_world;
@@ -166,7 +167,90 @@ fn generate_answers_by_name() {
         Ok(_) => println!("generated"),
         Err(e) => {
             let msg = e.to_string();
-            assert!(msg.contains("3D Adaptive"), "the refusal names the kind: {msg}");
+            assert!(msg.to_ascii_lowercase().contains("3d adaptive"), "the refusal names the kind: {msg}");
         }
+    }
+}
+
+/// A closed frustum: a `base` square at z 0 narrowing to a `top` square at
+/// height `h`, outward-wound.
+fn frustum(base: f64, top: f64, h: f64) -> Mesh {
+    let (b, t) = (base * 0.5, top * 0.5);
+    let lo = [Point3::new(-b, -b, 0.0), Point3::new(b, -b, 0.0), Point3::new(b, b, 0.0), Point3::new(-b, b, 0.0)];
+    let hi = [Point3::new(-t, -t, h), Point3::new(t, -t, h), Point3::new(t, t, h), Point3::new(-t, t, h)];
+    let mut f = vec![
+        // Bottom (down) and top (up).
+        Triangle::new(lo[0], lo[2], lo[1]),
+        Triangle::new(lo[0], lo[3], lo[2]),
+        Triangle::new(hi[0], hi[1], hi[2]),
+        Triangle::new(hi[0], hi[2], hi[3]),
+    ];
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        f.push(Triangle::new(lo[i], lo[j], hi[j]));
+        f.push(Triangle::new(lo[i], hi[j], hi[i]));
+    }
+    Mesh::from_facets(f)
+}
+
+/// End to end with the real core: a 45-degree-ish frustum in box stock,
+/// coarse 10 and fine 2.5. The path posts, carries no blocking warning,
+/// and cuts at the coarse levels and at fine levels above them. With
+/// `CAMCRAFT_ADAPTIVE3D_OUT` set, the CL text and the NC program are
+/// written there for the backplot.
+#[test]
+#[ignore = "heavy lane (release): 3D Adaptive generate and post - run with --release -- --ignored"]
+fn a_frustum_generates_coarse_and_fine_levels_and_posts() {
+    let world = new_world();
+    let mut h = History::default();
+    h.execute(&world, ImportModel::from_mesh("part", frustum(30.0, 10.0, 20.0)));
+    h.execute(&world, SetStock::new(&world, StockShape::Box { dx: 44.0, dy: 44.0, dz: 20.0 }, Default::default()).expect("stock"));
+    let t = catalog().into_iter().find(|(n, _)| *n == TOOL).map(|(_, t)| t).expect("catalog");
+    h.execute(&world, AddTool::new(&world, TOOL, t).expect("tool"));
+    let p = with(|p| {
+        if let OpParams::Adaptive3D { top_z, bottom_z, stepdown, fine_stepdown, stock_to_leave, axial_stock_to_leave, .. } = p {
+            *top_z = Height::fixed(20.0);
+            *bottom_z = Height::fixed(0.0);
+            *stepdown = 10.0;
+            *fine_stepdown = 2.5;
+            *stock_to_leave = 0.3;
+            *axial_stock_to_leave = 0.1;
+        }
+    });
+    h.execute(&world, CreateOperation::new(&world, "A3", TOOL, SrcRef::Entity("part".into()), p).expect("create"));
+    let started = std::time::Instant::now();
+    let c = GenerateOperation::new(&world, "A3").expect("generate");
+    h.execute(&world, c);
+    let op = model::find_by_name(&world, "A3").expect("the operation");
+    let cached = model::toolpath_of(&world, &op).expect("a cached path");
+    let path = &cached.path;
+    println!("generated {} moves in {:.1} s", path.moves.len(), started.elapsed().as_secs_f64());
+    for n in &path.notes {
+        println!("note: {n}");
+    }
+    let blocking: Vec<String> = cached.warnings.iter().filter(|w| w.blocks_post()).map(|w| format!("{w}")).collect();
+    for w in &cached.warnings {
+        println!("warning ({}): {w}", if w.blocks_post() { "blocks" } else { "advisory" });
+    }
+    assert!(blocking.is_empty(), "blocking warnings: {blocking:?}");
+    let mut zs: Vec<i64> = path
+        .moves
+        .iter()
+        .filter(|m| m.kind != camcraft_app::cl::MoveKind::Rapid)
+        .map(|m| (m.to.z * 100.0).round() as i64)
+        .collect();
+    zs.sort_unstable();
+    zs.dedup();
+    println!("cutting Z levels (x100): {zs:?}");
+    for coarse in [1000_i64, 0] {
+        assert!(zs.contains(&coarse), "a coarse level at {}", coarse as f64 / 100.0);
+    }
+    assert!(zs.iter().any(|z| *z > 1000 && *z < 2000 && z % 1000 != 0), "a fine level above the coarse level at 10");
+    let post = camcraft_app::posting::post_setup_unwritten(&world).expect("posts");
+    if let Some(out) = std::env::var_os("CAMCRAFT_ADAPTIVE3D_OUT").map(std::path::PathBuf::from) {
+        let _ = std::fs::create_dir_all(&out);
+        std::fs::write(out.join("adaptive3d_frustum.nc"), &post.program).expect("write nc");
+        let moves: Vec<String> = path.moves.iter().map(|m| format!("{:?} {:.4} {:.4} {:.4}", m.kind, m.to.x, m.to.y, m.to.z)).collect();
+        std::fs::write(out.join("adaptive3d_frustum_moves.txt"), moves.join("\n")).expect("write moves");
     }
 }
