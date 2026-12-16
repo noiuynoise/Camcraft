@@ -13,8 +13,8 @@ use crate::machining2d::{adaptive_op_steered, GenError, PocketParams, StartSide,
 
 use super::join::append;
 use super::levels::schedule;
-use super::region::{area_at, keep_out, stock_with_part};
-use super::stock::{band_worth_cutting, carried, cleared, BAND_FLOOR_MM2};
+use super::region::{area_at, components, keep_out, stock_with_part};
+use super::stock::{band_worth_cutting, carried, cleared, reachable, BAND_FLOOR_MM2};
 
 /// How many times a fine pass that stopped short is planned again on the
 /// stock it left.
@@ -199,7 +199,18 @@ pub fn adaptive3d_with(
                 dropped.push(format!("3D adaptive: the fine level at Z {z:.3} was dropped: {e}"));
                 continue;
             }
-            Err(e) => return Err(refuse(format!("the coarse level at Z {z:.3}: {e}"))),
+            // A coarse level the planner refuses whole is planned piece by
+            // piece; a piece it refuses too is left standing, and the
+            // carry-down below keeps the lower levels off it.
+            Err(e) => match by_pieces(&area, &pp, &given, r, leave, lv.clearance_z, plan)? {
+                Some((out, refused)) => {
+                    dropped.push(format!(
+                        "3D adaptive: the coarse level at Z {z:.3} was planned piece by piece ({e}); {refused} piece(s) the planner refused too are left standing"
+                    ));
+                    out
+                }
+                None => return Err(refuse(format!("the coarse level at Z {z:.3}: {e}"))),
+            },
         };
         let (mut cut, in_air) = out.path;
         let mut stops = out.stops;
@@ -253,4 +264,46 @@ pub fn adaptive3d_with(
         return Err(refuse("the path left the finite horizon"));
     }
     Ok(Adaptive3DOut { path, air, passes: reports, skipped, carried: hits })
+}
+
+/// A coarse level planned one connected piece of its reachable stock at a
+/// time, each in the level's area within a tool diameter of the piece, the
+/// pieces joined at `link_z`. `None` when there is one piece or none (the
+/// whole-level refusal stands) or when no piece could be planned; else the
+/// joined plan and how many pieces the planner refused.
+fn by_pieces(
+    area: &Region,
+    pp: &PocketParams,
+    given: &Region,
+    r: f64,
+    leave: f64,
+    link_z: f64,
+    plan: &mut Planner<'_>,
+) -> Result<Option<(SteeredOut, usize)>, GenError> {
+    let pieces: Vec<Region> = components(&reachable(area, given, r, leave)?)?.into_iter().filter(|c| c.area() >= BAND_FLOOR_MM2).collect();
+    if pieces.len() < 2 {
+        return Ok(None);
+    }
+    let mut joined: Option<SteeredOut> = None;
+    let mut refused = 0usize;
+    for piece in pieces {
+        crate::cancel::check()?;
+        let sub = area.intersect(&piece.offset(2.0 * r)?)?;
+        match plan(&sub, pp, given) {
+            Ok(out) => {
+                joined = Some(match joined {
+                    None => out,
+                    Some(mut j) => {
+                        let (path, in_air) = out.path;
+                        j.path = (append(j.path.0, path, link_z), j.path.1 && in_air);
+                        j.stops.extend(out.stops);
+                        j
+                    }
+                });
+            }
+            Err(GenError::Cancelled) => return Err(GenError::Cancelled),
+            Err(_) => refused += 1,
+        }
+    }
+    Ok(joined.map(|j| (j, refused)))
 }

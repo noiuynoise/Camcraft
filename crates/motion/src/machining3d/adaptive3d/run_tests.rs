@@ -259,3 +259,32 @@ fn a_fine_pass_that_stops_short_is_planned_again_on_what_it_left() {
     let p = out.passes.iter().find(|p| round(p.z) == 12.5);
     assert!(p.is_some_and(|p| p.stops.is_empty()), "{p:?}");
 }
+
+/// A bar across the stock splits every level in two pieces. The stand-in
+/// refuses an area that holds both and plans one that holds one: the
+/// coarse level is planned piece by piece and says so.
+#[test]
+fn a_coarse_level_refused_whole_is_planned_piece_by_piece() {
+    use super::fixtures::{rect, stacked, Ring};
+    let bar = stacked(&[Ring::new(0.0, (25.0, 35.0), (-5.0, 65.0)), Ring::new(20.0, (25.0, 35.0), (-5.0, 65.0))]);
+    let stock = rect((0.0, 60.0), (0.0, 60.0));
+    let bodies: [&[Triangle]; 1] = [&bar];
+    let mut calls = 0usize;
+    let mut plan = |area: &Region, p: &PocketParams, s: &Region| -> Result<SteeredOut, GenError> {
+        let spans = area.bounds().is_some_and(|(lo, hi)| lo.x < 20.0 && hi.x > 40.0);
+        if spans && p.bottom_z < 15.0 {
+            return Err(GenError::Invalid("the stand-in refuses two pieces at once".into()));
+        }
+        calls += 1;
+        let path = rings(area, s, p.bottom_z, 0.5 * p.tool_diameter, p.stock_to_leave, p.clearance_z, None)?;
+        Ok(SteeredOut { path: (path, true), stops: Vec::new() })
+    };
+    let out = ok(adaptive3d_with(&bodies, &stock, &stock, &params(20.0, 10.0, 0.0), &mut plan));
+    assert!(out.path.notes.iter().any(|n| n.contains("coarse level at Z 10.000 was planned piece by piece")), "{:?}", out.path.notes);
+    // Levels 10 and 0 each in two pieces.
+    assert_eq!(calls, 4, "{:?}", out.path.notes);
+    // Both sides are cut at Z 0.
+    let at0: Vec<f64> = out.path.moves.iter().filter(|m| m.kind == MoveKind::Feed && m.to.z.abs() < 1e-6).map(|m| m.to.x).collect();
+    assert!(at0.iter().any(|x| *x < 25.0) && at0.iter().any(|x| *x > 35.0));
+    assert!(out.carried.is_empty(), "{:?}", out.carried);
+}
