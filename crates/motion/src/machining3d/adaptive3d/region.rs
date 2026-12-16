@@ -41,15 +41,34 @@ pub fn keep_out(bodies: &[&[Triangle]], z: f64, axial: f64) -> Result<Region, Ge
         }
         out = if out.is_empty() { k } else { out.union(&k)? };
     }
-    Ok(out)
+    // A sliced mesh can leave loops of nanometre area (two tessellations
+    // a grid unit apart) and needles pinched into a loop at its own
+    // vertices; the planner's zone map reads them as loops that cross
+    // themselves. They bound nothing a cutter can tell (field report: a
+    // STEP part's first coarse level refused for a 1e-9 mm² needle).
+    // Growing by a tenth of a micron resolves both into simple loops; the
+    // keep-out only grows, which is the safe side.
+    let out = out.without_slivers(SPECK_MM2);
+    if out.is_empty() {
+        return Ok(out);
+    }
+    Ok(out.offset(SPECK_GROW_MM)?.without_slivers(SPECK_MM2))
 }
+
+/// A loop of a keep-out or an area below this (mm²) is mesh noise.
+pub const SPECK_MM2: f64 = 1e-6;
+
+/// How far a keep-out is grown to resolve pinched needles (mm).
+pub const SPECK_GROW_MM: f64 = 1e-4;
 
 /// The area a level may machine: the boundary minus the keep-out.
 pub fn area_at(boundary: &Region, keep: &Region) -> Result<Region, GenError> {
     if keep.is_empty() {
         return Ok(boundary.clone());
     }
-    Ok(boundary.difference(keep)?)
+    // Only material (counterclockwise) specks are dropped: the area only
+    // shrinks.
+    Ok(boundary.difference(keep)?.without_outer_slivers(SPECK_MM2)?)
 }
 
 /// The stock handed to the planner for a level: `stock` united with the
