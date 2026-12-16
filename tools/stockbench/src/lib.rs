@@ -27,6 +27,12 @@ pub trait Stock {
     fn name(&self) -> String;
     /// The measure above, as a fraction of D.
     fn load(&self, c: Point2, u: Point2) -> f64;
+    /// The measure, allowed to stop once it passes `most` (the planner's early exit; what is told then is only
+    /// over `most`). Models without one read in full.
+    fn load_upto(&self, c: Point2, u: Point2, most: f64) -> f64 {
+        let _ = most;
+        self.load(c, u)
+    }
     /// Remove the capsule of the tool radius about a -> b.
     fn cut(&mut self, a: Point2, b: Point2);
     /// The planner takes cuts back (a pass that fails, a step retried): a place to undo to.

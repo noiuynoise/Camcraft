@@ -105,3 +105,30 @@ Exact reads (to 3e-13 of D against the eroded oracle) at 1.5x the grid's read sp
 machine. The live front is about 0.3 MB, against 134 MB for the grid, and the 1 mm tool on a 500 mm plate runs in
 2.3 MB. Read and cut time miss the targets by 1.3 to 1.5x. Memory in this replay and undo per pass miss by about 4x,
 and both come from the undo history.
+
+## For the planner seam (steer/stock-seam's `Stock` trait)
+| Trait item | ArcFront | Exact? |
+|---|---|---|
+| `load_upto(cutter, c, u, most)` | `load_upto_r(c, u, cutter_r, most)`; also `Stock::load_upto` here | yes, early exit tested |
+| `cut(a, b, rad) -> cleared` | `cut_rad(a, b, rad)`: any radius (bores r + rh), returns the area delta | yes |
+| `clear(a, b, rad)` | closed form, EPS_READ room | yes |
+| `at(p)` | `depth(p) > EPS_READ`, the read's own erosion | yes, vs eroded oracle |
+| `margin()` | `MARGIN = EPS_READ` | yes |
+| `pitch()` | `PITCH = 0.02` mm, the grid's own D/500 at D = 10 | NO: an exact front reads films of any thickness, so no pitch guarantees discrete reads meet them all |
+| `mark/undo/keep`, `area`, `bytes` | as in the benchmark | yes |
+| `squares(side, pad)` | `square_areas(side, pad)`: exact area per square from the front, on demand | exact in mm2; the trait's u32 counts in cell units are grid-shaped |
+| `cell`, `standing`, `standing_safe`, `square` | not provided | grid-shaped, phase 4 replaces their uses |
+
+Tests: `cargo test --release --test arcfront_seam` (cuts of any radius incl. reads by another cutter radius, the
+early exit, `at`, cleared area per cut, squares against a lattice and with the outline on the squares' edges, and
+50 laps of a 2 to 5 micron re-walk: area constant to 1e-9 mm2 over 47 laps, piece count flat at 379).
+
+Per-step cost in the planner's read pattern (`stepbench <model> 0 <case>`: 9 candidates a step, 3 reads each with
+the early exit at 0.15 of D, then one cut; run alone):
+```
+arcfront s: 22.8 reads/step | reads 94.55 us/step (4.15 us/read) | cut 14.26 us | step 108.81 us
+dense    s: 22.5 reads/step | reads 155.96 us/step (6.93 us/read) | cut 37.58 us | step 193.54 us
+arcfront q: 24.8 reads/step | reads 61.93 us/step (2.49 us/read)  | cut 11.68 us | step 73.61 us
+dense    q: 24.0 reads/step | reads 176.72 us/step (7.36 us/read) | cut 44.62 us | step 221.34 us
+```
+(The bench's dense model has no early exit, so its reads are full reads.)

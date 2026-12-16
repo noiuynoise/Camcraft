@@ -36,6 +36,13 @@ const NEAR: f64 = 1e-6;
 const MIN_RAD: f64 = 1e-12;
 /// Angle slack when deciding whether an angle lies on an arc.
 const ANG_TOL: f64 = 1e-12;
+/// The room (mm) taken off a radius where a disc or capsule is proved clear (the planner seam's `margin()`): the
+/// read threshold, the thickest film this model reads as air.
+pub const MARGIN: f64 = EPS_READ;
+/// The most (mm) two load reads along a move may be apart (the seam's `pitch()`). NOT exact: an exact front sees a
+/// film of any thickness, so no pitch guarantees that discrete reads along a move meet every film down to
+/// EPS_READ. This keeps the grid's own pitch at D = 10 mm (D/500) until the stations are replaced by a swept read.
+pub const PITCH: f64 = 0.02;
 /// Outline edges are split at build time into pieces of at most this many r (keeps re-filing a trimmed edge local).
 const MAX_EDGE_R: f64 = 8.0;
 
@@ -529,10 +536,13 @@ pub struct ArcFront {
     imax: i32,
     journal: Vec<u32>,
     /// Per journaled cut: (last_cut_end, area) before it.
-    cuts: Vec<(Option<Point2>, f64)>,
+    cuts: Vec<(Option<(Point2, f64)>, f64)>,
     area: f64,
     origin: Point2,
-    last_cut_end: Option<Point2>,
+    /// The outline's bounding box (for `squares`).
+    bounds: (Point2, Point2),
+    /// The end and radius of the last cut (the chained-cut rule).
+    last_cut_end: Option<(Point2, f64)>,
     live: usize,
     stamp: RefCell<Vec<u32>>,
     tick: Cell<u32>,
@@ -569,6 +579,7 @@ impl ArcFront {
             cuts: Vec::new(),
             area: 0.0,
             origin,
+            bounds: stock.bounds().unwrap_or((Point2::new(0.0, 0.0), Point2::new(0.0, 0.0))),
             last_cut_end: None,
             live: 0,
             stamp: RefCell::new(Vec::new()),
@@ -845,8 +856,7 @@ impl ArcFront {
     // --- load ------------------------------------------------------------------------------------------------------
 
     /// The stock intervals of the leading half-rim at c heading u, as (s0, s1) with s = l / r in [-1, 1].
-    fn rim_stock(&self, c: Point2, u: Point2, mut each: impl FnMut(f64, f64) -> bool) {
-        let r = self.r;
+    fn rim_stock(&self, c: Point2, u: Point2, r: f64, mut each: impl FnMut(f64, f64) -> bool) {
         let mut ids = std::mem::take(&mut *self.ids_buf.borrow_mut());
         // Every cell within one side of the leading half-rim: all pieces within `side` of any rim point, so the
         // midpoints can be classified from this list alone when their nearest piece is within `side`.
@@ -901,10 +911,14 @@ impl ArcFront {
         *self.ids_buf.borrow_mut() = ids;
     }
 
-    /// The load, stopping once it passes `most` (the planner's early exit).
+    /// The load, stopping once it passes `most` (the planner's early exit: what is told then is only over it).
     pub fn load_upto(&self, c: Point2, u: Point2, most: f64) -> f64 {
+        self.load_upto_r(c, u, self.r, most)
+    }
+    /// The load of a cutter of radius `rr` (the model's own r is only the default).
+    pub fn load_upto_r(&self, c: Point2, u: Point2, rr: f64, most: f64) -> f64 {
         let mut s = 0.0;
-        self.rim_stock(c, u, |s0, s1| {
+        self.rim_stock(c, u, rr, |s0, s1| {
             s += s1 - s0;
             0.5 * s <= most
         });
@@ -913,8 +927,7 @@ impl ArcFront {
 
     // --- cut -------------------------------------------------------------------------------------------------------
 
-    fn plan_cut(&self, a: Point2, b: Point2, chained: bool) -> Plan {
-        let r = self.r;
+    fn plan_cut(&self, a: Point2, b: Point2, r: f64, chained: bool) -> Plan {
         let len = norm(sub(b, a));
         let mut cands: Vec<Piece> = Vec::with_capacity(4);
         let mut bounds: Vec<Cutter> = Vec::with_capacity(4);
@@ -1061,7 +1074,10 @@ impl ArcFront {
     /// ends within `reach` of the capsule with no other piece end within 1e-6 mm, the ends met by a piece dropped
     /// under EPS_LEN excepted).
     pub fn invariants_near(&self, a: Point2, b: Point2, reach: f64) -> (usize, usize) {
-        let r = self.r;
+        self.invariants_near_r(a, b, self.r, reach)
+    }
+    /// As `invariants_near`, for a capsule of radius `r`.
+    pub fn invariants_near_r(&self, a: Point2, b: Point2, r: f64, reach: f64) -> (usize, usize) {
         let pad = r + reach;
         let lo = Point2::new(a.x.min(b.x) - pad, a.y.min(b.y) - pad);
         let hi = Point2::new(a.x.max(b.x) + pad, a.y.max(b.y) + pad);
@@ -1104,28 +1120,42 @@ impl ArcFront {
     }
 }
 
+impl ArcFront {
+    /// Cut the capsule of radius `rad` about a -> b (the planner bores with r + rh as well as r); returns the area
+    /// of stock it cleared (the area before less the area after, both kept by Green's theorem).
+    pub fn cut_rad(&mut self, a: Point2, b: Point2, rad: f64) -> f64 {
+        let before = self.area;
+        self.journal.push(Edit::Cut(self.cuts.len() as u32).enc());
+        self.cuts.push((self.last_cut_end, self.area));
+        // Chained: the start cap lies within the disc the last cut already removed (no smaller than this one).
+        let chained = self.last_cut_end.is_some_and(|(e, lr)| e == a && lr >= rad);
+        if !(chained && a == b) {
+            let plan = self.plan_cut(a, b, rad, chained);
+            self.apply(plan);
+        }
+        self.last_cut_end = Some((b, rad));
+        if self.check {
+            let full = self.area_full();
+            assert!((full - self.area).abs() <= 1e-6 * (1.0 + full.abs()), "incremental area {} vs full {}", self.area, full);
+            let (inside, _) = self.invariants_near_r(a, b, rad, 0.0);
+            assert!(inside == 0, "{inside} live pieces strictly inside the capsule just cut");
+        }
+        before - self.area
+    }
+}
+
 impl Stock for ArcFront {
     fn name(&self) -> String {
         format!("arcfront (exact segment/arc front, bucket {:.2} r)", self.side / self.r)
     }
     fn load(&self, c: Point2, u: Point2) -> f64 {
-        self.load_upto(c, u, f64::INFINITY)
+        self.load_upto_r(c, u, self.r, f64::INFINITY)
+    }
+    fn load_upto(&self, c: Point2, u: Point2, most: f64) -> f64 {
+        self.load_upto_r(c, u, self.r, most)
     }
     fn cut(&mut self, a: Point2, b: Point2) {
-        self.journal.push(Edit::Cut(self.cuts.len() as u32).enc());
-        self.cuts.push((self.last_cut_end, self.area));
-        let chained = self.last_cut_end == Some(a);
-        if !(chained && a == b) {
-            let plan = self.plan_cut(a, b, chained);
-            self.apply(plan);
-        }
-        self.last_cut_end = Some(b);
-        if self.check {
-            let full = self.area_full();
-            assert!((full - self.area).abs() <= 1e-6 * (1.0 + full.abs()), "incremental area {} vs full {}", self.area, full);
-            let (inside, _) = self.invariants_near(a, b, 0.0);
-            assert!(inside == 0, "{inside} live pieces strictly inside the capsule just cut");
-        }
+        self.cut_rad(a, b, self.r);
     }
     fn mark(&mut self) -> usize {
         self.journal.len()
@@ -1183,7 +1213,7 @@ impl Stock for ArcFront {
             + self.index.capacity() * (size_of::<(i32, i32)>() + size_of::<Vec<u32>>() + 8)
             + self.index.values().map(|v| v.capacity() * 4).sum::<usize>()
             + self.journal.capacity() * 4
-            + self.cuts.capacity() * size_of::<(Option<Point2>, f64)>()
+            + self.cuts.capacity() * size_of::<(Option<(Point2, f64)>, f64)>()
             + self.stamp.borrow().capacity() * 4
     }
 }
@@ -1240,5 +1270,110 @@ impl ArcFront {
             }
         }
         out
+    }
+}
+
+/// The standing stock per square: exact areas (mm2), row after row from the lower corner `o`.
+pub struct SquareAreas {
+    pub o: Point2,
+    pub side: f64,
+    pub sx: usize,
+    pub sy: usize,
+    pub areas: Vec<f64>,
+}
+
+impl ArcFront {
+    /// Does stock stand at p? The same erosion as the read: deeper than EPS_READ.
+    pub fn at(&self, p: Point2) -> bool {
+        self.depth(p) > self.eps_read
+    }
+
+    /// The exact area of stock in each square of side `side` over the outline's box, with `pad` squares more round
+    /// it. Rasterised from the front on demand: each square's area is Green's integral over the pieces clipped to
+    /// it plus the parts of its own edges that lie in stock.
+    pub fn square_areas(&self, side: f64, pad: usize) -> SquareAreas {
+        let (lo, hi) = self.bounds;
+        let o = Point2::new(lo.x - pad as f64 * side, lo.y - pad as f64 * side);
+        let sx = ((hi.x - lo.x) / side).ceil().max(1.0) as usize + 2 * pad;
+        let sy = ((hi.y - lo.y) / side).ceil().max(1.0) as usize + 2 * pad;
+        let mut areas = Vec::with_capacity(sx * sy);
+        for j in 0..sy {
+            for i in 0..sx {
+                let a = Point2::new(o.x + i as f64 * side, o.y + j as f64 * side);
+                areas.push(self.box_area(a, Point2::new(a.x + side, a.y + side)));
+            }
+        }
+        SquareAreas { o, side, sx, sy, areas }
+    }
+
+    /// The exact area of stock in the box lo..hi.
+    pub fn box_area(&self, lo: Point2, hi: Point2) -> f64 {
+        let side = (hi.x - lo.x).max(hi.y - lo.y);
+        let mut ids = Vec::new();
+        // Pieces within `side` of the box too, so the box edges' midpoints classify from this list.
+        self.collect(sub(lo, Point2::new(side, side)), add(hi, Point2::new(side, side)), &mut ids, |_, _| true);
+        let mid = mul(add(lo, hi), 0.5);
+        let full = (hi.x - lo.x) * (hi.y - lo.y);
+        let touching: Vec<u32> = ids.iter().copied().filter(|&id| self.pieces[id as usize].bb_meets(lo, hi, 2.0 * NEAR)).collect();
+        if touching.is_empty() {
+            return if self.depth(mid) > 0.0 { full } else { 0.0 };
+        }
+        let corners = [lo, Point2::new(hi.x, lo.y), hi, Point2::new(lo.x, hi.y)];
+        let edges: Vec<Cutter> = (0..4).map(|k| Cutter::Seg(corners[k], corners[(k + 1) % 4])).collect();
+        let tol = 1e-12 * (1.0 + side);
+        let strictly_in = |q: Point2| q.x > lo.x + tol && q.x < hi.x - tol && q.y > lo.y + tol && q.y < hi.y - tol;
+        let on_or_in = |q: Point2| q.x >= lo.x - tol && q.x <= hi.x + tol && q.y >= lo.y - tol && q.y <= hi.y + tol;
+        let mut sum = 0.0;
+        let mut sp = Vec::new();
+        // The front inside the box.
+        for &id in &touching {
+            let pc = &self.pieces[id as usize];
+            sp.clear();
+            for k in &edges {
+                splits(&pc.geom, k, &mut sp);
+            }
+            breaks(&mut sp, pc.geom.pend());
+            for w in sp.windows(2) {
+                if w[1] <= w[0] {
+                    continue;
+                }
+                let um = 0.5 * (w[0] + w[1]);
+                let m = pc.geom.at(um);
+                let take = if strictly_in(m) {
+                    true
+                } else if on_or_in(m) {
+                    // Along the box's edge: it bounds the stock in the box only if the stock is on the box's side.
+                    let t = pc.geom.tangent(um);
+                    let n = if pc.stock_left { Point2::new(-t.y, t.x) } else { Point2::new(t.y, -t.x) };
+                    strictly_in(add(m, mul(n, 1e-7 * (1.0 + side))))
+                } else {
+                    false
+                };
+                if take {
+                    let g = pc.geom.part(w[0], w[1]).green(mid);
+                    sum += if pc.stock_left { g } else { -g };
+                }
+            }
+        }
+        // The box's own edges, counter-clockwise, where they run through stock.
+        for k in 0..4 {
+            let e = Geom::Seg { a: corners[k], b: corners[(k + 1) % 4] };
+            sp.clear();
+            for &id in &touching {
+                splits(&e, &Cutter::of(&self.pieces[id as usize].geom), &mut sp);
+            }
+            breaks(&mut sp, 1.0);
+            for w in sp.windows(2) {
+                if w[1] <= w[0] {
+                    continue;
+                }
+                let m = e.at(0.5 * (w[0] + w[1]));
+                let d = self.nearest_signed(m, &ids, side).unwrap_or_else(|| self.depth(m));
+                if d > 1e-12 {
+                    sum += e.part(w[0], w[1]).green(mid);
+                }
+            }
+        }
+        sum
     }
 }

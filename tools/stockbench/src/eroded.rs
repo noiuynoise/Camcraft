@@ -235,17 +235,33 @@ impl Eroded {
     pub fn true_depth(&self, p: Point2) -> f64 {
         let mut d: f64 = 1e-3;
         let mut cut = false;
-        for id in self.near(p, self.r + 1e-3) {
+        for id in self.near(p, 1e-3) {
             let k = &self.caps[id as usize];
             let s = seg_dist(p, k.a, k.b);
             if (id as usize) < self.edges {
                 d = d.min(s);
             } else {
-                d = d.min((s - self.r).abs());
-                cut |= s < self.r;
+                let rad = k.rho - self.e;
+                d = d.min((s - rad).abs());
+                cut |= s < rad;
             }
         }
         if self.region.contains(p) && !cut { d } else { -d }
+    }
+}
+
+impl Eroded {
+    /// Cut a capsule of radius `rad` (tested at rad + e).
+    pub fn cut_rad(&mut self, a: Point2, b: Point2, rad: f64) {
+        self.push(Cap { a, b, rho: rad + self.e });
+    }
+    /// The load of a cutter of radius `rr` other than the model's r.
+    pub fn load_r(&self, c: Point2, u: Point2, rr: f64) -> f64 {
+        let r0 = self.r;
+        // The rim radius is only used through self.r: a shallow copy with it changed.
+        let tmp = Eroded { region: self.region.clone(), r: rr, e: self.e, caps: self.caps.clone(), edges: self.edges, cell: self.cell, buckets: self.buckets.clone() };
+        let _ = r0;
+        tmp.load(c, u)
     }
 }
 
