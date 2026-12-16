@@ -982,7 +982,8 @@ fn floor_run_meets_stock(reach: &Region, done: &[Item], helix: &[Option<(Point2,
     // Square boxes (centre, half side), from ones of half the radius.
     let h0 = 0.25 * r;
     let (nx, ny) = (((hi.x - lo.x) / (2.0 * h0)).ceil().max(1.0), ((hi.y - lo.y) / (2.0 * h0)).ceil().max(1.0));
-    if !(nx * ny <= EXACT_RUN_BOXES as f64) {
+    // A NaN count (no finite extent) gives up as a spent budget does.
+    if (nx * ny).partial_cmp(&(EXACT_RUN_BOXES as f64)).is_none_or(|o| o.is_gt()) {
         return true;
     }
     let mut stack: Vec<(Point2, f64)> = Vec::new();
