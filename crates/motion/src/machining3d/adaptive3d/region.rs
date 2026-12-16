@@ -70,3 +70,34 @@ pub(super) fn window(r: &Region, margin: f64) -> Result<Option<Region>, GenError
     let pts = vec![Point2::new(x0, y0), Point2::new(x1, y0), Point2::new(x1, y1), Point2::new(x0, y1)];
     Ok(Some(Region::new(vec![Loop::new(pts)?])?))
 }
+
+/// The connected pieces of `r`: each outer loop with the holes that lie in
+/// it. A hole goes to the smallest outer loop that holds all of it (by a
+/// boolean, so a hole vertex on its shell is no trouble), and is taken out
+/// by a boolean.
+pub fn components(r: &Region) -> Result<Vec<Region>, GenError> {
+    let (outers, holes): (Vec<&Loop>, Vec<&Loop>) = r.loops().iter().partition(|l| l.area() > 0.0);
+    let shells = outers.iter().map(|o| Region::new(vec![(*o).clone()])).collect::<Result<Vec<_>, _>>()?;
+    let mut cut = vec![Region::empty(); shells.len()];
+    for h in holes {
+        let fill = Region::from_slices(vec![Loop::new(h.points().iter().rev().copied().collect())?])?;
+        let mut best: Option<(usize, f64)> = None;
+        for (i, s) in shells.iter().enumerate() {
+            let a = s.area();
+            if best.is_some_and(|b| b.1 <= a) {
+                continue;
+            }
+            if fill.difference(s)?.area().abs() < 1e-6 * fill.area().abs().max(1.0) {
+                best = Some((i, a));
+            }
+        }
+        if let Some(c) = best.and_then(|(i, _)| cut.get_mut(i)) {
+            *c = c.union(&fill)?;
+        }
+    }
+    let mut out = Vec::with_capacity(shells.len());
+    for (s, c) in shells.into_iter().zip(cut) {
+        out.push(if c.is_empty() { s } else { s.difference(&c)? });
+    }
+    Ok(out)
+}
