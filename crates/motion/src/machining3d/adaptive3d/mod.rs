@@ -18,6 +18,7 @@ pub mod levels;
 pub mod region;
 pub mod run;
 pub mod stock;
+pub mod untangle;
 
 pub use levels::{schedule, Pass, MIN_FINE_GAP};
 pub use region::{area_at, keep_out, stock_with_part};
@@ -36,3 +37,5 @@ mod plots;
 mod run_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod untangle_tests;

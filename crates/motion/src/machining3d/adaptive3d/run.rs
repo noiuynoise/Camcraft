@@ -15,6 +15,7 @@ use super::join::append;
 use super::levels::schedule;
 use super::region::{area_at, keep_out, stock_with_part};
 use super::stock::{band_worth_cutting, carried, cleared, BAND_FLOOR_MM2};
+use super::untangle::untangle;
 
 /// How many times a fine pass that stopped short is planned again on the
 /// stock it left.
@@ -149,6 +150,7 @@ pub fn adaptive3d_with(
     let mut reports = Vec::new();
     let mut skipped = 0usize;
     let mut replans = 0usize;
+    let (mut trimmed, mut dropped_runs) = (0usize, 0usize);
     let mut dropped: Vec<String> = Vec::new();
     let mut hits = Vec::new();
     // Pieces an upper coarse level should have cut and did not, with its Z.
@@ -219,6 +221,12 @@ pub fn adaptive3d_with(
             match plan(&area, &pp, &rest) {
                 Ok(again) => {
                     let (more, more_air) = again.path;
+                    // The replan does not know the walks already cut here:
+                    // keep its runs clear of them (no crossing at a shared
+                    // depth).
+                    let (more, done) = untangle(&cut, more, z, pass.slab_top, lv.clearance_z, Some(lv.plunge_feed));
+                    trimmed += done.trimmed;
+                    dropped_runs += done.dropped;
                     air &= more_air;
                     swept = swept.union(&cleared(&more, z, r)?)?;
                     cut = append(cut, more, lv.clearance_z);
@@ -245,6 +253,11 @@ pub fn adaptive3d_with(
     path.notes.extend(dropped);
     if replans > 0 {
         path.notes.push(format!("3D adaptive: fine passes that stopped short were planned again on what they left ({replans} more plan(s))"));
+    }
+    if trimmed + dropped_runs > 0 {
+        path.notes.push(format!(
+            "3D adaptive: {trimmed} replanned run(s) were cut from after their last crossing with a walk already cut at the level, and {dropped_runs} dropped"
+        ));
     }
     if skipped > 0 {
         path.notes.push(format!("3D adaptive: {skipped} fine level(s) had no band worth cutting (a vertical wall) and were skipped"));
