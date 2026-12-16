@@ -43,6 +43,7 @@ pub(super) fn roughing2d_pane(
     corner_relief: &mut camcraft_app::machining2d::CornerRelief,
     tilt: &mut Option<Tilt>,
     pass_start: Option<&mut camcraft_app::machining2d::PassStart>,
+    tool_d: Option<f64>,
 ) {
     if tab == SEC_HEIGHTS {
         orientation_editor(ui, u, tilt);
@@ -90,7 +91,11 @@ pub(super) fn roughing2d_pane(
             consequence(ui, "corner relief is not available with the Trochoidal method: the operation is refused");
         }
         match optimal_load {
-            Some(m) => super::load_field::optimal_load_field(ui, m),
+            // The 2D Adaptive operation enters its load as a length (ae).
+            Some(m) => match troch.as_mut() {
+                Some((_, _, tune)) => super::load_field::optimal_load_length_field(ui, u, m, tune, tool_d),
+                None => super::load_field::optimal_load_field(ui, m),
+            },
             None => {
                 hint(ui, "concentric rings from the boundary inward, one stepover apart");
             }

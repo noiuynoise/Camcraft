@@ -231,6 +231,7 @@ mod bore_strategy;
 mod bore_entry_group;
 mod ma_deburr_page;
 mod radial_step_field;
+mod adaptive_load_length;
 mod auto_input_manual;
 mod numeric_commit;
 // #5956: typed fractions (kit parse_number) in the display unit.
@@ -1211,7 +1212,8 @@ fn every_field_lives_on_exactly_one_section() {
                     vec!["Clearance Z", "Levels", "Top Z", "Bottom Z", "Stepdown"],
                 ),
                 // #1512: the load sets the step, so no Stepover row.
-                ("Passes", vec!["Stock to leave", "Optimal load (% of D)"]),
+                // The 2D Adaptive load is a length (ae) beside its tool.
+                ("Passes", vec!["Stock to leave", "Optimal load"]),
                 ("Lead in / Lead out", vec!["Entry", "Level to level", "Between levels", "Between passes"]),
                 ("Feeds", vec!["Feed", "Plunge feed", "Climb milling"]),
             ],

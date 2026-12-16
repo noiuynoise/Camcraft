@@ -86,11 +86,12 @@ const STEERED_AVOID_REFUSAL: &str = "the Steered method does not read \"Do not t
 
 /// The lead law of an op (user DD2): `Some` for the Steered 2D Adaptive only,
 /// at the load limit its planner asks (`optimal_load x (1 + PLAN_TOL)`, as
-/// `prepared` of the motion crate sets `ZoneAsk::limit`).
-pub(crate) fn steered_lead_law(params: &OpParams) -> Option<verify::LeadLaw> {
+/// `prepared` of the motion crate sets `ZoneAsk::limit`), for a tool of
+/// diameter `d` (mm): a load set as a width is read over it.
+pub(crate) fn steered_lead_law(params: &OpParams, d: f64) -> Option<verify::LeadLaw> {
     match params {
-        OpParams::Adaptive2D { method: machining2d::AdaptiveMethod::Steered, optimal_load, .. } => {
-            Some(verify::LeadLaw { load: optimal_load * (1.0 + crate::pathkernel::load::PLAN_TOL) })
+        OpParams::Adaptive2D { method: machining2d::AdaptiveMethod::Steered, optimal_load, tune, .. } => {
+            Some(verify::LeadLaw { load: tune.load(*optimal_load, d) * (1.0 + crate::pathkernel::load::PLAN_TOL) })
         }
         _ => None,
     }
@@ -1456,11 +1457,20 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 strategy: PocketStrategy::Adaptive,
                 entry: *entry,
                 helix_radius: *helix_radius,
-                optimal_load: *optimal_load,
+                optimal_load: tune.load(*optimal_load, d),
                 blend_turns: *blend_turns,
                 blend_radius: *blend_radius,
             };
             pp.validate()?;
+            // A load set as a width is checked against this tool's diameter.
+            if let Some(w) = tune.load_width
+                && !crate::load::load_in_door(pp.optimal_load)
+            {
+                return Err(GenError::Invalid(format!(
+                    "2D Adaptive: the {w:.3} mm optimal load is more than half the {d:.3} mm tool diameter - ask at most {:.3} mm",
+                    0.5 * d
+                )));
+            }
             if let Some(why) = lk.tune.refusal().or_else(|| lk.tune.lift_refusal(pp.clearance_z - pp.top_z)).or_else(|| lk.tune.radius_refusal(0.5 * d)) {
                 return Err(GenError::Invalid(format!("2D Adaptive: {why}")));
             }
@@ -4954,7 +4964,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 center_cutting: Some(tool.center_cutting),
                 // User DD2: the Steered 2D Adaptive's leads may cut, judged
                 // by the load law; every other op keeps law V1.
-                lead_law: steered_lead_law(&params),
+                lead_law: steered_lead_law(&params, d),
             };
             // The picks' touching bodies, read as their union
             // (M13.11); empty for one body.

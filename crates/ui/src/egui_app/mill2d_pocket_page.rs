@@ -158,6 +158,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             corner_relief,
             tilt,
             Some(pass_start),
+            cx.tool_diameter,
         ),
         OpParams::Offset2D {
             links,
@@ -200,6 +201,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             corner_relief,
             tilt,
             Some(pass_start),
+            cx.tool_diameter,
         ),
         _ => {}
     }

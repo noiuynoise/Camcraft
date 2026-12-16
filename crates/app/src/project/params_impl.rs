@@ -369,6 +369,7 @@ impl ParamsDto {
                     vertical_lead_in: tune.vlead_in,
                     vertical_lead_out: tune.vlead_out,
                     xy_lead_radius: tune.xy_lead,
+                    optimal_load_width: tune.load_width,
                     rest: (*rest).map(Into::into),
                     corner_relief: cr_to_dto(corner_relief),
                     tilt: (*tilt).map(Into::into),
@@ -1847,6 +1848,7 @@ impl ParamsDto {
                 vertical_lead_in,
                 vertical_lead_out,
                 xy_lead_radius,
+                optimal_load_width,
                 blend_turns,
                 blend_radius,
                 rest,
@@ -1897,7 +1899,7 @@ impl ParamsDto {
                     return_feed: *return_feed,
                     loop_width: *loop_width,
                 },
-                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed, vlead_in: *vertical_lead_in, vlead_out: *vertical_lead_out, xy_lead: *xy_lead_radius },
+                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed, vlead_in: *vertical_lead_in, vlead_out: *vertical_lead_out, xy_lead: *xy_lead_radius, load_width: *optimal_load_width },
                 blend_turns: *blend_turns,
                 blend_radius: *blend_radius,
                 rest: (*rest).map(Into::into),
@@ -3223,6 +3225,21 @@ mod vlead_file_law {
         assert!(s.contains("\"xy_lead_radius\":0.0"), "{s}");
         let back: ParamsDto = serde_json::from_str(&s).expect("read");
         assert!(matches!(back.to_params(), OpParams::Adaptive2D { tune, .. } if tune.xy_lead == Some(0.0)));
+    }
+
+    /// The optimal load width: absent in an earlier file, set survives a round trip.
+    #[test]
+    fn the_file_carries_the_optimal_load_width_only_when_set() {
+        let s = serde_json::to_string(&ParamsDto::from_params(&adaptive(None, None))).expect("json");
+        assert!(!s.contains("optimal_load_width"), "{s}");
+        let mut p = adaptive(None, None);
+        if let OpParams::Adaptive2D { tune, .. } = &mut p {
+            tune.load_width = Some(1.25);
+        }
+        let s = serde_json::to_string(&ParamsDto::from_params(&p)).expect("json");
+        assert!(s.contains("\"optimal_load_width\":1.25"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::Adaptive2D { tune, .. } if tune.load_width == Some(1.25)));
     }
 
     fn adaptive(i: Option<f64>, o: Option<f64>) -> OpParams {

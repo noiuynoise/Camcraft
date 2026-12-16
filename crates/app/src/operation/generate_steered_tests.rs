@@ -77,9 +77,21 @@ fn only_the_steered_op_sets_the_lead_law() {
     let OpParams::Adaptive2D { method, optimal_load, .. } = &mut p else { panic!("not adaptive") };
     *optimal_load = 0.2;
     *method = crate::machining2d::AdaptiveMethod::Steered;
-    let law = super::steered_lead_law(&p).map(|l| l.load);
+    let law = super::steered_lead_law(&p, 10.0).map(|l| l.load);
     assert!(law.is_some_and(|l| (l - 0.2 * (1.0 + crate::pathkernel::load::PLAN_TOL)).abs() < 1e-12), "{law:?}");
     let OpParams::Adaptive2D { method, .. } = &mut p else { panic!("not adaptive") };
     *method = crate::machining2d::AdaptiveMethod::Spiral;
-    assert!(super::steered_lead_law(&p).is_none());
+    assert!(super::steered_lead_law(&p, 10.0).is_none());
+}
+
+/// A load set as a width reads over the tool diameter in the lead law.
+#[test]
+fn the_steered_lead_law_reads_a_load_width_over_the_tool() {
+    let mut p = super::rest_op_tests::adaptive(None);
+    let OpParams::Adaptive2D { method, optimal_load, tune, .. } = &mut p else { panic!("not adaptive") };
+    *optimal_load = 0.2;
+    *method = crate::machining2d::AdaptiveMethod::Steered;
+    tune.load_width = Some(1.0);
+    let law = super::steered_lead_law(&p, 8.0).map(|l| l.load);
+    assert!(law.is_some_and(|l| (l - 0.125 * (1.0 + crate::pathkernel::load::PLAN_TOL)).abs() < 1e-12), "{law:?}");
 }

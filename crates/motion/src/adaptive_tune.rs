@@ -45,16 +45,27 @@ pub struct AdaptiveTune {
     /// The radius of the XY lead arcs at the cut plane, in and out (mm);
     /// `None` is the default of [`AdaptiveTune::xy_lead`].
     pub xy_lead: Option<f64>,
+    /// The optimal load as a length: the radial width ae of the cut (mm).
+    /// `None` keeps the operation's own `optimal_load` ratio (ae/D) - every
+    /// earlier file. See [`AdaptiveTune::load`].
+    pub load_width: Option<f64>,
 }
 
 impl AdaptiveTune {
     /// Nothing set: every earlier file.
-    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None, vlead_in: None, vlead_out: None, xy_lead: None };
+    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None, vlead_in: None, vlead_out: None, xy_lead: None, load_width: None };
 
     /// The lift of a floor link (mm).
     #[must_use]
     pub fn lift(&self) -> f64 {
         self.microlift.unwrap_or(DEFAULT_FLOOR_LIFT)
+    }
+
+    /// The load (ae/D) a tool of diameter `tool_d` (mm) cuts at: the set
+    /// width over the diameter, else the operation's own `ratio`.
+    #[must_use]
+    pub fn load(&self, ratio: f64, tool_d: f64) -> f64 {
+        self.load_width.map_or(ratio, |w| w / tool_d)
     }
 
     /// The vertical lead radii (in, out) for a tool of diameter `tool_d` (mm):
@@ -94,6 +105,9 @@ impl AdaptiveTune {
         }
         if let Some(v) = self.xy_lead.filter(|v| !(v.is_finite() && *v >= 0.0)) {
             return Some(format!("XY lead radius must be a number of at least 0 mm, not {v}"));
+        }
+        if let Some(v) = self.load_width.filter(|v| !(v.is_finite() && *v > 0.0)) {
+            return Some(format!("optimal load must be a width above 0 mm, not {v}"));
         }
         None
     }
@@ -158,6 +172,17 @@ mod tests {
     use super::*;
     use crate::cl::PathBuilder;
     use crate::geometry::Point3;
+
+    #[test]
+    fn a_load_width_reads_over_the_tool_diameter_and_none_keeps_the_ratio() {
+        let t = AdaptiveTune { load_width: Some(1.5), ..AdaptiveTune::NONE };
+        assert!((t.load(0.2, 10.0) - 0.15).abs() < 1e-12);
+        assert_eq!(AdaptiveTune::NONE.load(0.2, 10.0).to_bits(), 0.2f64.to_bits());
+        for v in [0.0, -1.0, f64::NAN] {
+            let t = AdaptiveTune { load_width: Some(v), ..AdaptiveTune::NONE };
+            assert!(t.refusal().is_some_and(|w| w.contains("optimal load")), "{v}");
+        }
+    }
 
     #[test]
     fn nothing_set_is_never_refused_and_reads_as_before() {

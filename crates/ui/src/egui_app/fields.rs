@@ -86,6 +86,11 @@ pub(super) fn num_valid(ui: &mut Ui, u: Unit, v: &mut f64) -> bool {
     !numeric::refused(ui, response.id)
 }
 
+/// Like `num`, and says whether the user moved the number this frame.
+pub(super) fn num_changed(ui: &mut Ui, u: Unit, v: &mut f64) -> bool {
+    num_prec(ui, u, v, 4, u.suffix()).changed()
+}
+
 /// The unit-lens widget law (M1.1): in mm mode the historical number
 /// field (speed 0.1, default format; the kit number field since #4603), with the unit as its
 /// suffix. In inch mode the widget works on a display copy -
