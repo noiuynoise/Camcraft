@@ -68,18 +68,21 @@ A fix for one red step then costs one step, not a full run.
   the build ready. A step has its own log, its own time and its own pass or fail line.
 - Run one binary again: `cargo xtask gate batch --only "app suites: cmds"`. `--only "app suites"` selects
   each app step. `--failed gate-logs/<run>` runs only the red steps.
-- Quick runs the steps one after the other. If a build step (`debug build (--no-run)` or
-  `<crate> build (--no-run)`) fails, quick stops there (#3601). The summary lists each later step as
+- Quick, batch and release run their steps in the lanes of `lanes.rs`: the builds first and alone, then a
+  shared queue (longest first, by the newest batch or release `timings.tsv`), then the `ISOLATED` targets,
+  the ui steps and clippy one at a time. In quick, a step that compiles its own crate (a crate with one
+  step has no build step, and `xtask unit tests`) also runs alone, so two lanes never wait on cargo's
+  build lock. `CAMCRAFT_GATE_JOBS=<cores>` sets the job budget that the lanes share; at most half of it
+  in lanes, two jobs or more each. `CAMCRAFT_GATE_JOBS=1` gives one lane: the steps run one after the other.
+- If a build step (`debug build (--no-run)`, `debug build: <crate> (--no-run)` or `<crate> build
+  (--no-run)`) fails, the gate stops there (#3601). The summary lists each step that did not start as
   `SKIP ... not run (build failed: <step>)`, and the gate exits red. Each such step gets a log with that one
   line, so `cargo xtask gate quick --failed gate-logs/<run>` runs the build step and each step that it
   stopped. If the build log of a `--no-run` step has a rustc metadata
   error (E0786 `found invalid metadata files`, E0460 `found possibly newer version`), the step prints a
   `BUILD FAULT` block: the crate of the error, then two things to try, one at a time: the same gate with
   `CAMCRAFT_GATE_JOBS=4`, and `cargo clean -p <package of the step>`. The gate does not retry or clean by
-  itself. Batch and release run them in the lanes of `lanes.rs`: the builds
-  first and alone, then a shared queue (longest first, by the newest `timings.tsv`), then the `ISOLATED`
-  targets, the ui steps and clippy one at a time. A quick gate that falls back to batch uses the lanes too.
-  `CAMCRAFT_GATE_JOBS=<cores>` sets the job budget that the lanes share.
+  itself.
 - Each step starts cargo, about 0.5 s on Windows. A batch plan has about 700 steps.
 
 ## Lanes for separate runners (#2908, #5153)

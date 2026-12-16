@@ -1,4 +1,4 @@
-//! The parallel-lanes executor for batch and release: builds first and alone, then heavy targets
+//! The parallel-lanes executor for quick, batch and release: builds first and alone, then heavy targets
 //! before debug suites. Each phase drains its longest-first shared queue, then runs isolated steps
 //! one at a time with the whole budget.
 //! Provenance: our own build law (AGENTS.md "Three gate tiers", #1703, #2057, #2727); Graham's LPT list
@@ -25,12 +25,16 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Run {
-    /// Runs a queued plan (`lanes::schedule`) for batch or release. A failed build stops the run; a VOID
+    /// Runs a queued plan (`lanes::schedule`) for quick, batch or release. A failed build stops the run and
+    /// lists each step that did not start as not run (#3601); a VOID
     /// checkout stops it before the next step; a failed suite never stops the others. Writes `lanes::TIMINGS`
     /// for the next run.
     pub(crate) fn run_lanes(&mut self, plan: &Plan) -> Result<(), String> {
         let (history, from) = lanes::history_for(&self.root, &self.label);
-        let sched: Schedule = lanes::schedule(&plan.steps, &history);
+        let mut sched: Schedule = lanes::schedule(&plan.steps, &history);
+        if self.label == "quick" {
+            lanes::unbuilt_alone(&mut sched, &plan.steps);
+        }
         let has_heavy = sched.queue.iter().chain(&sched.alone).any(|&i| heavy(&plan.steps[i]));
         let order = match &from {
             Some(f) => format!("longest first, by {}", f.display()),
@@ -62,7 +66,7 @@ impl Run {
             let ok = d.ok;
             self.keep(d);
             if !ok {
-                return Ok(());
+                return self.stop_after_build(plan, sched, i);
             }
         }
         // The builds are done: a long queued step now becomes its shards (#3431), after the plan's steps.
@@ -93,6 +97,21 @@ impl Run {
                 let d = Self::execute(&self.root, &self.log_dir, self.dry, i + 1, s, self.budget, &self.built)?;
                 self.done.push(d);
             }
+        }
+        Ok(())
+    }
+
+    /// After the failed build `failed`: every later build, queued and alone step is not run (#3601), with
+    /// a one-line log each, so `--failed gate-logs/<run>` selects the build and each step that it stopped.
+    fn stop_after_build(&mut self, plan: &Plan, sched: &Schedule, failed: usize) -> Result<(), String> {
+        let note = crate::build_stop::not_run_note(&plan.steps[failed].name);
+        let mut rest: Vec<usize> = sched.builds.iter().copied().skip_while(|&i| i != failed).skip(1).collect();
+        rest.extend(sched.queue.iter().chain(&sched.alone).copied());
+        rest.sort_unstable();
+        for i in rest {
+            let row = (plan.steps[i].name.clone(), note.clone());
+            crate::build_stop::write_not_run(&self.log_dir, i + 1, std::slice::from_ref(&row))?;
+            self.not_run.push(row);
         }
         Ok(())
     }
