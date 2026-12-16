@@ -159,3 +159,13 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 1
 debug = false
+
+# Test builds (`cargo test`, every gate tier but release) carry no debug info and strip the
+# standard library's: each camcraft-app test binary links all of app, so on a quick gate of
+# ~550 app suites the line tables alone were tens of GB of target/ written and linked.
+# Panic messages keep their file:line (that comes from the panic location, not debug info);
+# backtraces keep function names but lose file:line. `--config profile.test.debug=true`
+# restores it for one run. `cargo build` / `cargo run` keep the dev profile above.
+[profile.test]
+debug = false
+strip = "debuginfo"
