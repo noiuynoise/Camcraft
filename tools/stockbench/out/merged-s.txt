@@ -1,0 +1,14 @@
+dense bit grid, cell 0.0200 mm | case s | stations 26320 | build 0.012 s | load 8.07 us/read | cut 42.54 us/cut | total 1.34 s | peak 134.43 MB | area left 0.185 mm2
+   vs out/arcs-0-s.f64: n 26320  low-most -0.007  p1 +0.004  mean +0.150  p99 +0.329  high-most +2.860  rms 0.173  (% of D; negative = read LOW)
+sparse 2-level bit grid (B 64), cell 0.0200 mm | case s | stations 26320 | build 0.015 s | load 7.15 us/read | cut 30.02 us/cut | total 0.99 s | peak 134.06 MB | area left 0.185 mm2
+   vs out/arcs-0-s.f64: n 26320  low-most -0.007  p1 +0.004  mean +0.150  p99 +0.329  high-most +2.860  rms 0.173  (% of D; negative = read LOW)
+poly front (clipper2), arc tol 1.00 um, commit 24 of 48 pending | case s | stations 26320 | build 0.000 s | load 2.32 us/read | cut 33.83 us/cut | total 0.95 s | peak 0.22 MB | area left 0.397 mm2
+   vs out/arcs-0-s.f64: n 26320  low-most -0.000  p1 -0.000  mean +0.000  p99 +0.004  high-most +0.082  rms 0.001  (% of D; negative = read LOW)
+sdf (distance field) h 0.1000 mm | case s | stations 26320 | build 0.002 s | load 6.03 us/read | cut 37.23 us/cut | total 1.14 s | peak 46.87 MB | area left 0.001 mm2
+   vs out/arcs-0-s.f64: n 26320  low-most -3.062  p1 -0.442  mean -0.020  p99 +0.002  high-most +0.116  rms 0.081  (% of D; negative = read LOW)
+sdfc (distance field + may-stand bit) h 0.1000 mm | case s | stations 26320 | build 0.003 s | load 8.06 us/read | cut 43.18 us/cut | total 1.35 s | peak 51.66 MB | area left 0.001 mm2
+   vs out/arcs-0-s.f64: n 26320  low-most +0.000  p1 +0.023  mean +0.154  p99 +0.533  high-most +3.846  rms 0.180  (% of D; negative = read LOW)
+sdfc (distance field + may-stand bit) h 0.0500 mm | case s | stations 26320 | build 0.012 s | load 15.39 us/read | cut 95.18 us/cut | total 2.92 s | peak 116.82 MB | area left 0.018 mm2
+   vs out/arcs-0-s.f64: n 26320  low-most +0.000  p1 +0.016  mean +0.070  p99 +0.133  high-most +2.429  rms 0.077  (% of D; negative = read LOW)
+arcs (exact capsule union, merge 1um, drop buried) | case s | stations 26320 | build 0.000 s | load 7.01 us/read | cut 8.47 us/cut | total 0.41 s | peak 1.37 MB | area left 6.860 mm2
+   vs out/arcs-0-s.f64: n 26320  low-most -0.030  p1 -0.010  mean -0.002  p99 +0.010  high-most +1.048  rms 0.011  (% of D; negative = read LOW)

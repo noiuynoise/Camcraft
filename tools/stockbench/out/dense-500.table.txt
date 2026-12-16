@@ -1,0 +1,18 @@
+dense bit grid, cell 0.0200 mm | case wall:1.464:0 | stations 1200 | build 0.005 s | load 11.42 us/read | cut 10.17 us/cut | total 0.03 s | peak 5.01 MB | area left 2283.200 mm2
+   vs exact: n 499  low-most +0.260  p1 +0.260  mean +0.260  p99 +0.260  high-most +0.260  rms 0.260  (% of D; negative = read LOW)
+dense bit grid, cell 0.0200 mm | case wall:1.464:17 | stations 1200 | build 0.006 s | load 8.06 us/read | cut 36.23 us/cut | total 0.06 s | peak 9.15 MB | area left 2282.879 mm2
+   vs exact: n 499  low-most +0.060  p1 +0.060  mean +0.185  p99 +0.260  high-most +0.260  rms 0.194  (% of D; negative = read LOW)
+dense bit grid, cell 0.0200 mm | case wall:0.3:17 | stations 1200 | build 0.008 s | load 8.18 us/read | cut 35.14 us/cut | total 0.06 s | peak 6.15 MB | area left 2376.000 mm2
+   vs exact: n 499  low-most +0.100  p1 +0.100  mean +0.198  p99 +0.300  high-most +0.300  rms 0.204  (% of D; negative = read LOW)
+dense bit grid, cell 0.0200 mm | case wall:0.05:17 | stations 1200 | build 0.007 s | load 9.49 us/read | cut 36.62 us/cut | total 0.06 s | peak 5.65 MB | area left 2395.999 mm2
+   vs exact: n 499  low-most +0.100  p1 +0.100  mean +0.211  p99 +0.300  high-most +0.300  rms 0.214  (% of D; negative = read LOW)
+dense bit grid, cell 0.0200 mm | case film:0.3:17 | stations 600 | build 0.003 s | load 9.07 us/read | cut 42.11 us/cut | total 0.03 s | peak 0.99 MB | area left 9.000 mm2
+   vs exact: n 600  low-most +0.000  p1 +0.000  mean +0.068  p99 +1.230  high-most +7.600  rms 0.383  (% of D; negative = read LOW)
+dense bit grid, cell 0.0200 mm | case film:0.05:0 | stations 600 | build 0.002 s | load 11.07 us/read | cut 42.17 us/cut | total 0.03 s | peak 0.41 MB | area left 1.800 mm2
+   vs exact: n 600  low-most +0.000  p1 +0.000  mean +0.076  p99 +1.299  high-most +9.000  rms 0.457  (% of D; negative = read LOW)
+dense bit grid, cell 0.0060 mm | case plate:3:300 | stations 3120 | build 1.393 s | load 10.96 us/read | cut 11.52 us/cut | total 1.46 s | peak 929.27 MB | area left 89868.600 mm2
+   vs exact: n 2909  low-most +0.060  p1 +0.060  mean +0.060  p99 +0.060  high-most +0.060  rms 0.060  (% of D; negative = read LOW)
+dense bit grid, cell 0.0200 mm | case s | stations 26320 | build 0.013 s | load 9.86 us/read | cut 50.63 us/cut | total 1.61 s | peak 134.43 MB | area left 0.185 mm2
+   vs /home/user/stockbench/out/dense-2000-s.f64: n 26320  low-most +0.000  p1 +0.000  mean +0.112  p99 +0.275  high-most +2.375  rms 0.136  (% of D; negative = read LOW)
+dense bit grid, cell 0.0200 mm | case q | stations 29973 | build 0.005 s | load 8.82 us/read | cut 54.15 us/cut | total 1.89 s | peak 66.66 MB | area left 1.498 mm2
+   vs /home/user/stockbench/out/dense-500-q.f64: n 29973  low-most +0.000  p1 +0.000  mean +0.000  p99 +0.000  high-most +0.000  rms 0.000  (% of D; negative = read LOW)
