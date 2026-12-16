@@ -18,7 +18,7 @@ use crate::cl::{MoveKind, Toolpath};
 use crate::geo2d::{Point2, Region};
 use crate::geometry::Triangle;
 use crate::machining2d::{adaptive_op_steered, GenError, PassStart, PocketParams, StartSide, SteerStop, SteeredOut};
-use crate::stock_sim::Dexel;
+use crate::stock_sim::{Backend, SimOp, Stock};
 
 const CELL: f64 = 0.25;
 const FINE: f64 = 2.5;
@@ -81,20 +81,41 @@ fn part_top(part: &[Triangle], q: Point2, floor: f64) -> f64 {
     top
 }
 
-/// The stock left after `paths`, as a dexel grid over the stock outline.
-fn simulate<'a>(stock: &Region, top: f64, paths: impl Iterator<Item = &'a Toolpath>) -> Dexel {
-    let Some((lo, hi)) = stock.bounds() else { panic!("no stock") };
-    let mut d = ok(Dexel::block(lo.x, lo.y, hi.x, hi.y, top, CELL));
-    for p in paths {
-        for m in &p.moves {
-            d.subtract(m, super::run_tests::R, 0.002);
-        }
+/// The simulated stock on its cell grid, read through the `Stock` seam.
+struct Sim {
+    stock: Stock,
+    x0: f64,
+    y0: f64,
+    cell: f64,
+    nx: usize,
+    ny: usize,
+}
+
+impl Sim {
+    fn center(&self, ix: usize, iy: usize) -> Point2 {
+        Point2::new(self.x0 + (ix as f64 + 0.5) * self.cell, self.y0 + (iy as f64 + 0.5) * self.cell)
     }
-    d
+    fn top_at(&self, k: usize) -> f64 {
+        let q = self.center(k % self.nx, k / self.nx);
+        self.stock.top(q.x, q.y)
+    }
+}
+
+/// The stock left after `paths`, simulated over the stock outline.
+fn simulate<'a>(stock: &Region, top: f64, paths: impl Iterator<Item = &'a Toolpath>) -> Sim {
+    let Some((lo, hi)) = stock.bounds() else { panic!("no stock") };
+    let mut s = ok(Stock::block(Backend::Column, lo.x, lo.y, hi.x, hi.y, top, CELL));
+    for p in paths {
+        let op = SimOp { moves: &p.moves, radius: super::run_tests::R, ball: false, cone: None, corner: None };
+        ok(s.simulate(&[op]));
+    }
+    let nx = ((hi.x - lo.x) / CELL).round() as usize;
+    let ny = ((hi.y - lo.y) / CELL).round() as usize;
+    Sim { stock: s, x0: lo.x, y0: lo.y, cell: CELL, nx, ny }
 }
 
 /// (stock left above the part, part top) per column, row by row.
-fn left_over(d: &Dexel, part: &[Triangle]) -> Vec<Vec<(f64, f64)>> {
+fn left_over(d: &Sim, part: &[Triangle]) -> Vec<Vec<(f64, f64)>> {
     (0..d.ny)
         .map(|iy| {
             (0..d.nx)
@@ -108,7 +129,7 @@ fn left_over(d: &Dexel, part: &[Triangle]) -> Vec<Vec<(f64, f64)>> {
         .collect()
 }
 
-fn worst_in(d: &Dexel, part: &[Triangle], x: (f64, f64), y: (f64, f64)) -> (f64, f64) {
+fn worst_in(d: &Sim, part: &[Triangle], x: (f64, f64), y: (f64, f64)) -> (f64, f64) {
     let (mut over, mut under) = (f64::MIN, f64::MAX);
     for (iy, row) in left_over(d, part).iter().enumerate() {
         for (ix, &(l, _)) in row.iter().enumerate() {
@@ -207,7 +228,7 @@ fn moves_json(p: &Toolpath) -> Value {
     )
 }
 
-fn grid_json(d: &Dexel, part: &[Triangle]) -> Value {
+fn grid_json(d: &Sim, part: &[Triangle]) -> Value {
     let rows = left_over(d, part);
     json!({
         "x0": d.x0, "y0": d.y0, "cell": d.cell, "nx": d.nx, "ny": d.ny,
