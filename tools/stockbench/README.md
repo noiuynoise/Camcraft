@@ -45,3 +45,13 @@ and write RESULT.md. Rules:
   read especially, and on films), how undo works and what it costs, what breaks or is awkward (thin films, sharp
   cusps between passes, many small pieces, long jobs), and your honest verdict against the dense grid.
 - timebox: about 30 minutes. Return a short summary with the run_all table as your final message.
+
+## In the Camcraft repository (tools/stockbench)
+Not a member of the Camcraft workspace (its own `[workspace]` table): build it here with `cargo build --release`.
+`run_all.sh` reads reference loads from `out/` (`bench dense 2000 s` and `bench dense 500 q` write them).
+
+Added for the exact arc stock model (phase 1), see `results/arcfront.md`:
+- `arcfront`: the exact segment/arc front (`src/arcfront.rs`), `./run_all.sh arcfront 0`.
+- `eroded`: its oracle, the capsule union eroded by EPS_READ (`src/eroded.rs`).
+- `arcfrontcheck <case> [planner] [fuzz] [inv]`: the differential replay against `eroded`.
+- `cargo test --release --test arcfront`: the named degenerate cases, random capsules, `clear`.

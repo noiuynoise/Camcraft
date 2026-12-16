@@ -634,6 +634,12 @@ impl ArcFront {
     }
     fn cells_of(&self, g: &Geom, mut f: impl FnMut((i32, i32))) {
         let (lo, hi) = g.bbox();
+        let (i0, i1, j0, j1) = (self.cell(lo.x), self.cell(hi.x), self.cell(lo.y), self.cell(hi.y));
+        if i0 == i1 && j0 == j1 {
+            // Most pieces are short: one cell, no test needed.
+            f((i0, j0));
+            return;
+        }
         let reach = 0.70711 * self.side * (1.0 + 1e-9) + 1e-12;
         for j in self.cell(lo.y)..=self.cell(hi.y) {
             for i in self.cell(lo.x)..=self.cell(hi.x) {
