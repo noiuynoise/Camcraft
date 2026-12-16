@@ -81,6 +81,25 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             // #5645: the column reading, when the axis is no direction.
             // Its own line: the words differ from a cylinder collision.
             Warning::ShankEnclosure { part, .. } => (235, *part),
+            // V1: a feed link through standing stock - holds the post.
+            Warning::FeedLinkInStock { .. } => (246, false),
+            // V3: an in-air descent that meets stock - holds the post.
+            Warning::AirDescentHitsStock { .. } => (254, false),
+            // #6102: a piece a zone plan left uncut - advisory; each piece
+            // is its own line (never folded: each names its own piece).
+            Warning::AreaLeftUncut { .. } => (245, false),
+            // The setup stock assumed for an Outside loop - advisory.
+            Warning::SetupStockAssumed { .. } => (247, false),
+            // The stock declared by a picked contour - advisory.
+            Warning::StockDeclared { .. } => (248, false),
+            // Plan A8: a corner a minimum radius left - advisory, own line.
+            Warning::CornerLeft { .. } => (251, false),
+            // The Steered plan's stop and its closed lane - advisory, own line.
+            Warning::SteeredStopped { .. } => (252, false),
+            Warning::SteeredLaneClosed { .. } => (253, false),
+            Warning::SteeredLeadStraight { .. } => (254, false),
+            // The Steered plan's lead past the load law - blocking, one per move.
+            Warning::LeadOverLoad { .. } => (255, false),
             // A lathe holder's rub (#369) splits part from stock too.
             Warning::HolderHit { part, .. } => (212 + *part as u8, false),
         }
@@ -96,6 +115,9 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::HolderHit { at, .. }
             | Warning::SweepHit { at, .. }
             | Warning::RapidInStock { at }
+            | Warning::FeedLinkInStock { at, .. }
+            | Warning::LeadOverLoad { at, .. }
+            | Warning::AirDescentHitsStock { at, .. }
             | Warning::RapidNotJudged { at }
             | Warning::CenterCutPlunge { at }
             | Warning::RapidInPart { at }
@@ -121,13 +143,21 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::PlungeIntoStock { at }
             | Warning::StandInDive { at, .. }
             | Warning::EngagementExceeded { at, .. }
+            | Warning::SetupStockAssumed { at }
+            | Warning::StockDeclared { at }
+            | Warning::CornerLeft { at, .. }
+            | Warning::SteeredStopped { at, .. }
+            | Warning::SteeredLaneClosed { at, .. }
+            | Warning::SteeredLeadStraight { at, .. }
+            | Warning::AreaLeftUncut { at, .. } => *at,
             | Warning::RestMaterialLeft { at, .. } => *at,
         }
     }
     let mut lines: Vec<(String, Option<usize>)> = Vec::new();
     let mut groups: Vec<((u8, bool), usize, usize)> = Vec::new();
     for w in warnings {
-        match groups.iter_mut().find(|g| g.0 == key(w)) {
+        let own_line = matches!(w, Warning::AreaLeftUncut { .. } | Warning::CornerLeft { .. } | Warning::SteeredStopped { .. } | Warning::SteeredLaneClosed { .. } | Warning::SteeredLeadStraight { .. });
+        match groups.iter_mut().find(|g| g.0 == key(w) && !own_line) {
             Some(g) => {
                 g.1 += 1;
                 g.2 = last_move(w);

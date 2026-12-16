@@ -73,6 +73,7 @@ fn cuts_square_wall(params: &OpParams) -> bool {
         OpParams::Contour { .. }
             | OpParams::Pocket { .. }
             | OpParams::Adaptive2D { .. }
+            | OpParams::SteeredAdaptive2D { .. }
             | OpParams::Offset2D { .. }
             | OpParams::Circular { .. }
             | OpParams::Slot { .. }
@@ -95,6 +96,7 @@ fn axial_cut_depth(params: &OpParams, hs: &ResolvedHeights) -> Option<f64> {
         OpParams::Contour { stepdown, .. }
         | OpParams::Pocket { stepdown, .. }
         | OpParams::Adaptive2D { stepdown, .. }
+        | OpParams::SteeredAdaptive2D { stepdown, .. }
         | OpParams::Offset2D { stepdown, .. }
         | OpParams::Circular { stepdown, .. }
         | OpParams::Pocket3D { stepdown, .. }
@@ -114,6 +116,7 @@ fn entry_of(params: &OpParams) -> Option<Entry3D> {
         OpParams::Contour { entry, .. }
         | OpParams::Pocket { entry, .. }
         | OpParams::Adaptive2D { entry, .. }
+        | OpParams::SteeredAdaptive2D { entry, .. }
         | OpParams::Offset2D { entry, .. }
         | OpParams::Circular { entry, .. }
         | OpParams::Pocket3D { entry, .. }

@@ -42,6 +42,9 @@ mod air_chain;
 mod air_links;
 mod air_rings;
 mod air_uncross;
+// #5568, #6102: the open-edge plan by zones, and its adapter.
+mod air_zones;
+pub(crate) mod zones;
 mod budget;
 mod conform;
 mod core;
@@ -52,8 +55,10 @@ mod kernel;
 mod lift;
 mod lift_coarse;
 mod lift_link;
+mod lift_over;
 mod lift_split;
 mod lift_swept;
+mod swept_proof;
 mod link;
 mod loops;
 // Issue #5: the trochoidal fallback (`pocket_hsm`: spiral -> trochoid ->
@@ -70,6 +75,9 @@ mod route;
 mod slit;
 mod spiral;
 mod star;
+// The steered planner; the adapter in `machining2d/adaptive_steered.rs` calls it.
+#[allow(dead_code)] // nothing outside the adapter's tests calls the adapter until the app is wired (seam-map step 5)
+pub(in crate::machining2d) mod steer;
 mod tidy;
 mod troch_plan;
 mod trochoid;
@@ -86,8 +94,15 @@ pub(crate) use troch_plan::{plan as plan_trochoid, seed as trochoid_seed};
 
 pub(crate) use lift::Travel;
 pub(crate) use air_rings::plan_from_air;
+pub(crate) use air_zones::air_zones;
+pub(crate) use zones::Ask as ZoneAsk;
+pub(crate) use zones::WINDOW_PER_R as ZONE_WINDOW_PER_R;
+pub(crate) use zones::Loops as ZoneLoops;
 pub(crate) use lift_link::Return;
-pub(crate) use loops::boundary_dist;
+pub(crate) use lift_link::lifts;
+pub(crate) use loops::{boundary_dist, nearest_on_boundary};
+#[cfg(test)]
+pub(crate) use air_zones_fixtures::fixture_maps;
 pub(crate) use medial::{Spine, spine as medial_spine};
 /// The plan's chord sagitta (`morph`): the finest tessellation the
 /// pocket family posts, which `quality` walks arcs at.
@@ -117,7 +132,7 @@ const SPIRAL_STEPS: [f64; 11] = [1.0, 0.85, 0.7, 0.55, 0.45, 0.35, 0.28, 0.22, 0
 pub(crate) const OVERLOAD_CAP: f64 = 2.0;
 
 /// A contact standing for less than this load (ae/D) is a graze.
-const BITE_LOAD: f64 = 0.005;
+pub(crate) const BITE_LOAD: f64 = 0.005;
 
 /// Rounds are capped (the Prime Directive's "never hang").
 const MAX_ROUNDS: usize = 3000;
@@ -155,6 +170,8 @@ pub(crate) struct AdaptiveSpec {
     pub helix_r: f64,
     /// Lead / link arc radius (mm): the smoothing radius.
     pub smooth: f64,
+    /// The operation's settings over every planner.
+    pub tune: crate::adaptive_tune::AdaptiveTune,
 }
 
 /// The plan: cutter-center walks (each starts where the previous one
@@ -246,7 +263,7 @@ fn plan_within(reach: &Region, center: &Region, s: &AdaptiveSpec, work: budget::
         p.ras.cut(s.seed, s.seed, s.bore);
         p.mat = p.mat.difference(&Region::sweep(&[vec![s.seed]], s.bore)?)?;
     }
-    let ras0 = p.ras.clone();
+    let (ras0, mat0) = (p.ras.clone(), p.mat.clone());
     let star = star::star_cell(center, s)?;
     let mut fronts = false;
     if let Some(star) = &star {
@@ -289,11 +306,11 @@ fn plan_within(reach: &Region, center: &Region, s: &AdaptiveSpec, work: budget::
     }
     // Round 4: the spiral (grown or morphed) cut where it bites, its air
     // returns lifted (`lift`).
-    let lifted = if fronts { None } else { p.lift_returns(&ras0)? };
+    let lifted = if fronts { None } else { p.lift_returns((&ras0, &mat0))? };
     let mut out = std::mem::take(&mut p.plan);
     match lifted {
         Some(l) => {
-            out.notes.push(lift::note(&l));
+            out.notes.push(lift::note(&l, s.tune.lift()));
             out.rest = l.ras.standing() as f64 * l.ras.h * l.ras.h;
             p.worst = l.worst;
             (out.passes, out.joins) = (l.passes, l.joins);
@@ -354,4 +371,18 @@ mod tests;
 #[cfg(test)]
 mod lift_tests;
 #[cfg(test)]
+mod posted_link_tests;
+#[cfg(test)]
 mod troch_tests;
+#[cfg(test)]
+pub(super) mod air_zones_tests;
+#[cfg(test)]
+mod zones_round_tests;
+#[cfg(test)]
+mod air_zones_dump;
+#[cfg(test)]
+pub(super) mod air_zones_fixtures;
+#[cfg(test)]
+mod air_zones_lanes_tests;
+#[cfg(test)]
+mod air_zones_pins;

@@ -1,4 +1,4 @@
-//! The 2D Pocket, 2D Adaptive and 2D Offset operation pages: split out of
+//! The 2D Pocket, 2D Adaptive, Steered 2D Adaptive and 2D Offset operation pages: split out of
 //! `mill2d_page.rs` along the pocket and roughing seam to stay under the
 //! 400-line limit (#3564, #3586). Each arm draws its fields for the open
 //! tab through the `layout` form helpers; every value edits the page
@@ -136,11 +136,12 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             climb,
             entry,
             helix_radius,
-            optimal_load, method, troch, blend_turns, blend_radius,
+            optimal_load, method, troch, tune, blend_turns, blend_radius,
             rest: _, // #1446: no rows on this page yet; the draft keeps the value
             corner_relief,
             tilt,
             pass_start, picks: _,
+            loops: _, // the Geometry page has them, with the picks
         } => roughing2d_pane(
             ui,
             world,
@@ -160,11 +161,57 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             climb,
             entry,
             helix_radius,
-            Some(optimal_load), Some((method, troch)),
+            Some(optimal_load), Some((method, troch, tune)),
             links, (blend_turns, blend_radius),
             corner_relief,
             tilt,
             Some(pass_start),
+        ),
+        // Steered 2D Adaptive: its own page, with only the rows its plan reads.
+        OpParams::SteeredAdaptive2D {
+            links,
+            stepover: _, // inert under the engagement law, as on 2D Adaptive
+            stock_to_leave,
+            clearance_z,
+            retract_z,
+            top_z,
+            bottom_z,
+            stepdown,
+            feed,
+            plunge_feed,
+            climb,
+            entry,
+            helix_radius,
+            optimal_load,
+            tune,
+            tilt,
+            pass_start,
+            picks: _,
+            loops: _, // the Geometry page has them, with the picks
+        } => super::super::steered_pane::steered_pane(
+            ui,
+            world,
+            op_ctx.as_deref(),
+            u,
+            tab,
+            super::super::steered_pane::SteeredDraft {
+                links,
+                stock_to_leave,
+                clearance_z,
+                retract_z,
+                top_z,
+                bottom_z,
+                stepdown,
+                feed,
+                plunge_feed,
+                climb,
+                entry,
+                helix_radius,
+                optimal_load,
+                tune,
+                tilt,
+                pass_start,
+            },
         ),
         OpParams::Offset2D {
             links,

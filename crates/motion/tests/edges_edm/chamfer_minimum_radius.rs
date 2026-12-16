@@ -297,8 +297,11 @@ fn captured_legacy_path(closed: bool) -> camcraft_motion::cl::Toolpath {
     }
 }
 
-fn assert_captured_legacy(actual: camcraft_motion::cl::Toolpath, closed: bool) {
+fn assert_captured_legacy(mut actual: camcraft_motion::cl::Toolpath, closed: bool) {
     let expected = captured_legacy_path(closed);
+    // The capture predates move roles (P3): every other field, the moves
+    // included, is compared whole; only the role spans are set aside.
+    actual.roles.clear();
     assert_eq!(
         actual, expected,
         "the complete legacy Toolpath must survive"

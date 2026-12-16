@@ -30,6 +30,9 @@ use super::*;
 
 #[path = "open_slot.rs"]
 mod open_slot;
+#[path = "open_band_auto.rs"]
+mod auto;
+pub use auto::{spells_band, ADAPTIVE_AUTO_IN_BAND};
 
 /// Past this angle between the two walls' chords they are not "facing
 /// each other": the band would be a wedge, and which wedge is a guess.
@@ -57,7 +60,7 @@ pub(super) fn mid_edge(label: &str, params: &OpParams) -> GenError {
 }
 
 fn band_kind(params: &OpParams) -> bool {
-    matches!(params, OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. })
+    matches!(params, OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } | OpParams::Offset2D { .. })
 }
 
 /// The setup's stock outline in world XY.

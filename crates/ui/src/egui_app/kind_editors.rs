@@ -37,7 +37,7 @@ pub(super) fn roughing2d_pane(
     entry: &mut camcraft_app::machining3d::Entry3D,
     helix_radius: &mut f64,
     optimal_load: Option<&mut f64>,
-    mut troch: Option<(&mut camcraft_app::machining2d::AdaptiveMethod, &mut camcraft_app::machining2d::AdaptiveTrochParams)>,
+    mut troch: Option<super::adaptive_tune_rows::AdaptiveDraft<'_>>,
     links: &mut camcraft_app::links::Links,
     arc: (&mut bool, &mut Option<f64>),
     corner_relief: &mut camcraft_app::machining2d::CornerRelief,
@@ -57,8 +57,8 @@ pub(super) fn roughing2d_pane(
     if tab == SEC_PASSES {
         // #1509: how 2D Adaptive clears its region - the choice the
         // Adaptive operations own (maintainer, 2026-11-13).
-        let trochoidal = troch.as_ref().is_some_and(|(m, _)| **m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal);
-        if let Some((m, _)) = &mut troch {
+        let trochoidal = troch.as_ref().is_some_and(|(m, _, _)| **m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal);
+        if let Some((m, _, _)) = &mut troch {
             adaptive_method_row(ui, m);
         }
         // #1512: the adaptive twin steps by its optimal load and never
@@ -68,9 +68,15 @@ pub(super) fn roughing2d_pane(
         }
         // #3316: the shared pass-order row; the kinds that own it pass it.
         if let Some(s) = pass_start {
-            super::pass_start_row::pass_start_row(ui, tag, s);
+            // #6102: 2D Adaptive's hover text also says what its Auto does.
+            if troch.is_some() {
+                super::pass_start_row::adaptive_pass_start_row(ui, tag, s);
+            } else {
+                super::pass_start_row::pass_start_row(ui, tag, s);
+            }
             // #3355: the Trochoidal loops have no ring order; said by name.
-            if trochoidal && *s != camcraft_app::machining2d::PassStart::Auto {
+            // #6102: Outside enters an open edge from the air, not refused.
+            if trochoidal && *s == camcraft_app::machining2d::PassStart::Inside {
                 consequence(ui, super::pass_start_row::TROCH_PASS_START_REFUSED);
             }
         }
@@ -89,10 +95,11 @@ pub(super) fn roughing2d_pane(
                 hint(ui, "concentric rings from the boundary inward, one stepover apart");
             }
         }
-        if let Some((m, t)) = troch
-            && *m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal
-        {
-            adaptive_troch_passes(ui, u, t);
+        if let Some((m, t, tune)) = troch {
+            if *m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal {
+                adaptive_troch_passes(ui, u, t);
+            }
+            super::adaptive_tune_rows::passes_rows(ui, u, *m, tune);
         }
     } else if tab == SEC_LEADS {
         // #3748: the entry advice of the ring twin (2D Offset); the
@@ -105,12 +112,13 @@ pub(super) fn roughing2d_pane(
         }
     } else if tab == SEC_FEEDS {
         prop_row(ui, "Feed", |ui| num_feed(ui, u, feed));
-        if let Some((m, t)) = troch
-            && *m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal
-        {
-            auto_opt(ui, "Return feed", "Cutting feed", &mut t.return_feed, "the cutting feed", *feed, |ui, v| {
-                num_feed(ui, u, v)
-            });
+        if let Some((m, t, tune)) = troch {
+            if *m == camcraft_app::machining2d::AdaptiveMethod::Trochoidal {
+                auto_opt(ui, "Return feed", "Cutting feed", &mut t.return_feed, "the cutting feed", *feed, |ui, v| {
+                    num_feed(ui, u, v)
+                });
+            }
+            super::adaptive_tune_rows::link_feed_row(ui, u, *feed, tune);
         }
         prop_row(ui, "Plunge feed", |ui| num_feed(ui, u, plunge_feed));
         check_row(ui, "Climb milling", climb);
@@ -231,13 +239,13 @@ pub(super) fn corner_relief_rows(
     }
 }
 
-/// The names of 2D Adaptive's Method combo, in the combo's order
-/// (`AdaptiveMethod::ALL`).
+/// The names of the Method combo of 2D Adaptive and 3D Pocket, in the
+/// combo's order (`AdaptiveMethod::ALL`).
 pub(crate) fn adaptive_method_names() -> Vec<&'static str> {
     camcraft_app::machining2d::AdaptiveMethod::ALL.iter().map(|m| m.label()).collect()
 }
 
-/// What the two methods do: the Method row's hover text.
+/// What the methods do: the Method row's hover text.
 const METHOD_HINT: &str = "Spiral: a spiral out of the entry bore, then passes that hold the optimal load. Trochoidal: loops along the region's medial line, kept inside the region; the optimal load is the most the loops advance a turn";
 
 /// 2D Adaptive's Method row (#1509): Spiral (the path it always cut)

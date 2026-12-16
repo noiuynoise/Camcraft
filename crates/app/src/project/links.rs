@@ -137,6 +137,7 @@ pub fn links_from_dto(d: Option<&LinksDto>, def: Links) -> Links {
         pass: d.pass.map_or(def.pass, link_of),
         max_stay_down: d.max_stay_down.unwrap_or(def.max_stay_down),
         approach: if d.approach.is_some() { approach_from_dto(d.approach.as_ref()) } else { def.approach },
+        tune: def.tune,
     }
 }
 

@@ -8,11 +8,12 @@
 //! Provenance: our own tool surface over this repo's pick commands.
 
 use super::edit::find_op;
+use super::pick_sides::{loop_side_of, sided_view};
 use super::tools::req_str;
 use crate::commands::SetOperationGeometry;
 use crate::geometry::sketch_chains::ChainId;
 use crate::model;
-use crate::operation::{self, ChainOverride, ChainSide, FeatureSel, GeoSel, OpParams, SrcRef};
+use crate::operation::{self, ChainOverride, ChainSide, FeatureSel, GeoSel, LoopSideRow, OpParams, SrcRef};
 use crate::script::Env;
 
 use flecs_ecs::prelude::{Entity, World};
@@ -125,7 +126,7 @@ struct ContourPick {
     override_spec: Option<(Option<ChainSide>, bool)>,
 }
 
-fn contour_pick_of(env: &Env, v: &Value) -> Result<ContourPick, String> {
+fn contour_pick_of(env: &Env, v: &Value, any_loop: bool) -> Result<ContourPick, String> {
     let Value::Object(m) = v else {
         return Err(format!("a pick is an object {{\"model\", \"id\"}}, got {v}"));
     };
@@ -147,7 +148,8 @@ fn contour_pick_of(env: &Env, v: &Value) -> Result<ContourPick, String> {
         Some(other) => return Err(format!("\"reverse\" must be a boolean, got {other}")),
     };
     let has_override = side.is_some() || reverse;
-    if has_override && !matches!(pick.feature, FeatureSel::SketchChain(_)) {
+    // A 2D Adaptive states a side of any pick that bounds an area.
+    if has_override && !any_loop && !matches!(pick.feature, FeatureSel::SketchChain(_)) {
         return Err(format!(
             "per-chain \"side\" and \"reverse\" require a sketch_chain id, not '{}'",
             feature_id(&pick.feature)
@@ -234,8 +236,19 @@ pub(super) fn set_operation_geometry(env: &mut Env, a: &Map<String, Value>) -> R
     };
     let mut items = Vec::with_capacity(raw.len());
     let mut overrides = Vec::new();
+    let e = model::find_by_name(&env.world, &key).ok_or_else(|| format!("no operation named '{key}'"))?;
+    let op = model::operation_of(&env.world, &e).ok_or_else(|| format!("'{key}' is not an operation"))?;
+    let loops = matches!(op.params, OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. });
+    let mut sides = Vec::new();
     for entry in raw {
-        let parsed = contour_pick_of(env, entry)?;
+        let parsed = contour_pick_of(env, entry, loops)?;
+        if loops {
+            if let Some(spec) = parsed.override_spec {
+                sides.push(LoopSideRow { side: loop_side_of(spec)?, pick: parsed.sel.clone() });
+            }
+            items.push(parsed.sel);
+            continue;
+        }
         if let Some((side, reverse)) = parsed.override_spec
             && let FeatureSel::SketchChain(chain) = parsed.sel.feature
         {
@@ -248,11 +261,11 @@ pub(super) fn set_operation_geometry(env: &mut Env, a: &Map<String, Value>) -> R
         }
         items.push(parsed.sel);
     }
-    let e = model::find_by_name(&env.world, &key).ok_or_else(|| format!("no operation named '{key}'"))?;
-    let op = model::operation_of(&env.world, &e).ok_or_else(|| format!("'{key}' is not an operation"))?;
     kind_door(&env.world, op.params.kind().info().label, &op.params, &items)?;
     let cmd = if matches!(op.params, OpParams::Contour { .. } | OpParams::PlasmaProfile(_)) {
         SetOperationGeometry::with_chain_overrides(&env.world, &key, items, overrides)
+    } else if loops {
+        SetOperationGeometry::with_loop_sides(&env.world, &key, items, sides)
     } else if !overrides.is_empty() {
         return Err(format!(
             "per-chain overrides apply to 2D Contour and Plasma Profile only, not {}",
@@ -281,7 +294,7 @@ pub(super) fn geometry_view(env: &Env, key: &str) -> Result<Value, String> {
         SrcRef::Stock => (json!("stock"), Vec::new()),
         SrcRef::Entity(n) => (json!({ "model": n }), Vec::new()),
         SrcRef::Selection(items) => (
-            json!({ "picks": picks_view(w, items) }),
+            json!({ "picks": sided_view(&op.params, items, picks_view(w, items)) }),
             operation::selection_notes(w, op.setup.as_deref(), items, &op.params),
         ),
     };
@@ -298,7 +311,7 @@ pub(super) fn geometry_view(env: &Env, key: &str) -> Result<Value, String> {
             })
         })
         .collect();
-    Ok(json!({
+    let mut out = json!({
         "operation": key,
         "kind": op.params.kind().info().label,
         "source": source,
@@ -307,7 +320,11 @@ pub(super) fn geometry_view(env: &Env, key: &str) -> Result<Value, String> {
         "do_not_touch": super::do_not_touch::view(w, &op.area.do_not_touch),
         "area_applies": operation::area_unsupported(op.params.kind()).is_none(),
         "notes": notes,
-    }))
+    });
+    if let OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } = &op.params {
+        out["stock_contour"] = super::stock_contour_tool::view(w, op.setup.as_deref(), &op.params, loops);
+    }
+    Ok(out)
 }
 
 // ---- input schemas ----------------------------------------------------
@@ -355,14 +372,14 @@ pub(super) fn s_set_geometry() -> Value {
             "operation": { "type": "string", "description": "Operation name (key or label)." },
             "picks": {
                 "type": "array",
-                "description": "Features to machine, in order. DXF 2D Contour side: inside/outside for closed chains; left/right looking from drawn_start to drawn_end for open chains, flipped by reverse. Null keeps the default.",
+                "description": "Features to machine, in order. DXF 2D Contour side: inside/outside for closed chains; left/right looking from drawn_start to drawn_end for open chains, flipped by reverse. Null keeps the default. 2D Adaptive side: inside (default) clears what the loop encloses, outside clears from the loop out to the stock contour; sides may be mixed. A call replaces the sides of all picks.",
                 "items": {
                     "type": "object",
                     "properties": {
                         "model": { "type": "string", "description": "The model or DXF profile the feature is on." },
                         "id": { "type": "string", "description": "A feature id from list_features: face:0x…, chain:0x…, patch:0x…, vertex:0x…, sketch_chain:<hex>, or sketch_layer:<layer>." },
-                        "side": { "type": ["string", "null"], "enum": ["inside", "outside", "left", "right", null], "description": "Closed chain: inside/outside. Open chain: left/right looking from list_features drawn_start to drawn_end, flipped by reverse; offset is cutter radius plus wall stock. Null keeps the default (open centerline). 2D Contour only." },
-                        "reverse": { "type": "boolean", "description": "Reverse the drawn_start to drawn_end direction before choosing Left/Right. On unset or closed chains, flip travel relative to operation climb." }
+                        "side": { "type": ["string", "null"], "enum": ["inside", "outside", "left", "right", null], "description": "Closed chain: inside/outside. Open chain: left/right looking from list_features drawn_start to drawn_end, flipped by reverse; offset is cutter radius plus wall stock. Null keeps the default (open centerline). 2D Contour. On 2D Adaptive: inside/outside on any loop, chain, face or sketch layer pick; left/right are refused. Other kinds refuse a side." },
+                        "reverse": { "type": "boolean", "description": "Reverse the drawn_start to drawn_end direction before choosing Left/Right. On unset or closed chains, flip travel relative to operation climb. 2D Contour only." }
                     },
                     "required": ["model", "id"],
                     "additionalProperties": false

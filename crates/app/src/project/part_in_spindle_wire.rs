@@ -85,7 +85,13 @@ pub(super) fn written_version(entities: &[EntityDto]) -> u32 {
     // other keys it holds.
     let holds_op_spindle_rpm =
         entities.iter().filter_map(|entity| entity.operation.as_ref()).any(|op| op.spindle_rpm.is_some());
-    if holds_op_spindle_rpm { edge.max(super::op_spindle_version::OP_SPINDLE_RPM_PROJECT_VERSION) } else { edge }
+    let spindle_step = if holds_op_spindle_rpm { edge.max(super::op_spindle_version::OP_SPINDLE_RPM_PROJECT_VERSION) } else { edge };
+    // A 2D Adaptive's loop side or stock contour (v102) steps above every other.
+    if super::loop_side_dto::holds_loop_sides(entities) {
+        spindle_step.max(super::loop_side_dto::LOOP_SIDE_PROJECT_VERSION)
+    } else {
+        spindle_step
+    }
 }
 
 /// #1449: the operation's saved approach says "pre-drilled only", on any

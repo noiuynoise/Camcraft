@@ -51,7 +51,12 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
     use NcFindingKind as K;
     match w {
         Warning::Crossing { moves } => (K::Path, moves[0]),
-        Warning::Gouge { at } | Warning::StockChamferGouge { at } | Warning::StockDeburrGouge { at } => (K::Gouge, *at),
+        Warning::Gouge { at }
+        | Warning::StockChamferGouge { at }
+        | Warning::StockDeburrGouge { at }
+        | Warning::FeedLinkInStock { at, .. }
+        | Warning::LeadOverLoad { at, .. }
+        | Warning::AirDescentHitsStock { at, .. } => (K::Gouge, *at),
         Warning::RapidInPart { at } => (K::RapidInPart, *at),
         Warning::ShankHit { at, .. }
         | Warning::ShankEnclosure { at, .. }
@@ -81,6 +86,13 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::PlungeIntoStock { at }
         | Warning::StandInDive { at, .. }
         | Warning::EngagementExceeded { at, .. }
+        | Warning::SetupStockAssumed { at }
+        | Warning::StockDeclared { at }
+        | Warning::CornerLeft { at, .. }
+        | Warning::SteeredStopped { at, .. }
+        | Warning::SteeredLaneClosed { at, .. }
+        | Warning::SteeredLeadStraight { at, .. }
+        | Warning::AreaLeftUncut { at, .. } => (K::Path, *at),
         | Warning::RestMaterialLeft { at, .. } => (K::Path, *at),
     }
 }

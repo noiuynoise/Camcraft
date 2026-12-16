@@ -83,6 +83,13 @@ mod contour_centre_distance;
 #[path = "operations/contour5d_window.rs"]
 mod contour5d_window;
 // #5890: a plain click picks one face (the flat top beside fillets), a double-click the tangent faces.
+// The side of each picked loop of a 2D Adaptive, and its stock contour.
+#[path = "operations/adaptive_loop_side.rs"]
+mod adaptive_loop_side;
+#[path = "operations/adaptive_stock_contour.rs"]
+mod adaptive_stock_contour;
+#[path = "operations/adaptive_stock_contour_safety.rs"]
+mod adaptive_stock_contour_safety;
 #[path = "operations/fillet_top_face.rs"]
 mod fillet_top_face;
 // #6582: a tangent edge between two source faces of an import is a pickable feature edge.

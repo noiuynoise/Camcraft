@@ -254,6 +254,7 @@ impl ParamsDto {
                 optimal_load,
                 method,
                 troch,
+                tune,
                 blend_turns,
                 blend_radius,
                 rest,
@@ -261,6 +262,7 @@ impl ParamsDto {
                 tilt,
                 pass_start,
                 picks,
+                loops,
             } => {
                 let (troch_return, lift) = match troch.ret {
                     None => (AdaptiveTrochReturnDto::Auto, None),
@@ -300,13 +302,70 @@ impl ParamsDto {
                     lift,
                     return_feed: troch.return_feed,
                     loop_width: troch.loop_width,
+                    min_cutting_radius: tune.min_radius,
+                    microlift_height: tune.microlift,
+                    link_feed: tune.link_feed,
                     rest: (*rest).map(Into::into),
                     corner_relief: cr_to_dto(corner_relief),
                     tilt: (*tilt).map(Into::into),
                     pass_start: (*pass_start).into(),
                     picks: PathPicksDto::from_picks(picks),
+                    loop_sides: loop_sides_dto(loops),
+                    stock_contour: stock_contour_dto(loops),
                 }
             }
+            OpParams::SteeredAdaptive2D {
+                links,
+                stepover,
+                stock_to_leave,
+                clearance_z,
+                retract_z,
+                top_z,
+                bottom_z,
+                stepdown,
+                feed,
+                plunge_feed,
+                climb,
+                entry,
+                helix_radius,
+                optimal_load,
+                tune,
+                tilt,
+                pass_start,
+                picks,
+                loops,
+            } => ParamsDto::SteeredAdaptive2D {
+                links: links_to_dto(links, &p.default_links()),
+                stepover: *stepover,
+                stock_to_leave: *stock_to_leave,
+                clearance_z: (*clearance_z).into(),
+                top_z: (*top_z).into(),
+                bottom_z: (*bottom_z).into(),
+                stepdown: *stepdown,
+                feed: *feed,
+                plunge_feed: *plunge_feed,
+                climb: *climb,
+                retract_z: (*retract_z).map(Into::into),
+                entry: match entry {
+                    Entry3D::Plunge => EntryDto::Plunge,
+                    Entry3D::Ramp => EntryDto::Ramp,
+                    Entry3D::Helix => EntryDto::Helix,
+                    Entry3D::Arc => EntryDto::Arc,
+                },
+                helix_radius: *helix_radius,
+                optimal_load: *optimal_load,
+                min_cutting_radius: tune.min_radius,
+                microlift_height: tune.microlift,
+                link_feed: tune.link_feed,
+                vertical_lead_in: tune.vlead_in,
+                vertical_lead_out: tune.vlead_out,
+                xy_lead_radius: tune.xy_lead,
+                tilt: (*tilt).map(Into::into),
+                pass_start: (*pass_start).into(),
+                picks: PathPicksDto::from_picks(picks),
+                loop_sides: loop_sides_dto(loops),
+                stock_contour: stock_contour_dto(loops),
+            },
             OpParams::Offset2D {
                 links,
                 stepover,
@@ -1772,6 +1831,9 @@ impl ParamsDto {
                 lift,
                 return_feed,
                 loop_width,
+                min_cutting_radius,
+                microlift_height,
+                link_feed,
                 blend_turns,
                 blend_radius,
                 rest,
@@ -1779,6 +1841,8 @@ impl ParamsDto {
                 tilt,
                 pass_start,
                 picks,
+                loop_sides,
+                stock_contour,
             } => OpParams::Adaptive2D {
                 links: links_from_dto(links.as_ref(), crate::links::Links::PLANAR),
                 stepover: *stepover,
@@ -1819,6 +1883,7 @@ impl ParamsDto {
                     return_feed: *return_feed,
                     loop_width: *loop_width,
                 },
+                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed, ..crate::links::AdaptiveTune::NONE },
                 blend_turns: *blend_turns,
                 blend_radius: *blend_radius,
                 rest: (*rest).map(Into::into),
@@ -1826,6 +1891,66 @@ impl ParamsDto {
                 tilt: (*tilt).map(Into::into),
                 pass_start: (*pass_start).into(),
                 picks: legacy_picks(picks, links.as_ref()),
+                loops: loops_of(loop_sides, stock_contour),
+            },
+            ParamsDto::SteeredAdaptive2D {
+                links,
+                stepover,
+                stock_to_leave,
+                clearance_z,
+                top_z,
+                bottom_z,
+                stepdown,
+                feed,
+                plunge_feed,
+                climb,
+                retract_z,
+                entry,
+                helix_radius,
+                optimal_load,
+                min_cutting_radius,
+                microlift_height,
+                link_feed,
+                vertical_lead_in,
+                vertical_lead_out,
+                xy_lead_radius,
+                tilt,
+                pass_start,
+                picks,
+                loop_sides,
+                stock_contour,
+            } => OpParams::SteeredAdaptive2D {
+                links: links_from_dto(links.as_ref(), crate::links::Links::PLANAR),
+                stepover: *stepover,
+                stock_to_leave: *stock_to_leave,
+                clearance_z: (*clearance_z).into(),
+                retract_z: (*retract_z).map(Into::into),
+                top_z: (*top_z).into(),
+                bottom_z: (*bottom_z).into(),
+                stepdown: *stepdown,
+                feed: *feed,
+                plunge_feed: *plunge_feed,
+                climb: *climb,
+                entry: match entry {
+                    EntryDto::Plunge => Entry3D::Plunge,
+                    EntryDto::Ramp => Entry3D::Ramp,
+                    EntryDto::Helix => Entry3D::Helix,
+                    EntryDto::Arc => Entry3D::Arc,
+                },
+                helix_radius: *helix_radius,
+                optimal_load: *optimal_load,
+                tune: crate::links::AdaptiveTune {
+                    min_radius: *min_cutting_radius,
+                    microlift: *microlift_height,
+                    link_feed: *link_feed,
+                    vlead_in: *vertical_lead_in,
+                    vlead_out: *vertical_lead_out,
+                    xy_lead: *xy_lead_radius,
+                },
+                tilt: (*tilt).map(Into::into),
+                pass_start: (*pass_start).into(),
+                picks: legacy_picks(picks, links.as_ref()),
+                loops: loops_of(loop_sides, stock_contour),
             },
             ParamsDto::Offset2D {
                 links,
@@ -3087,3 +3212,52 @@ pub(super) fn settle_drill_break_through(entities: &mut [EntityDto]) {
 #[path = "params_impl_face_holes_tests.rs"]
 mod face_holes_law;
 
+
+#[cfg(test)]
+mod vlead_file_law {
+    use super::*;
+
+    fn adaptive_xy(x: Option<f64>) -> OpParams {
+        let mut p = adaptive(None, None);
+        if let OpParams::SteeredAdaptive2D { tune, .. } = &mut p {
+            tune.xy_lead = x;
+        }
+        p
+    }
+
+    /// Unset stays absent in the file; set survives a round trip.
+    #[test]
+    fn the_file_carries_the_xy_lead_radius_only_when_set() {
+        let s = serde_json::to_string(&ParamsDto::from_params(&adaptive_xy(None))).expect("json");
+        assert!(!s.contains("xy_lead"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::SteeredAdaptive2D { tune, .. } if tune.xy_lead.is_none()));
+        let s = serde_json::to_string(&ParamsDto::from_params(&adaptive_xy(Some(0.0)))).expect("json");
+        assert!(s.contains("\"xy_lead_radius\":0.0"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::SteeredAdaptive2D { tune, .. } if tune.xy_lead == Some(0.0)));
+    }
+
+    fn adaptive(i: Option<f64>, o: Option<f64>) -> OpParams {
+        let kind = crate::operation::KindInfo::ALL.iter().position(|k| k.ty == crate::operation::OpType::SteeredAdaptive2D).unwrap_or(0);
+        let mut p = crate::operation::seed_params(kind);
+        if let OpParams::SteeredAdaptive2D { tune, .. } = &mut p {
+            tune.vlead_in = i;
+            tune.vlead_out = o;
+        }
+        p
+    }
+
+    /// Unset stays absent in the file; set survives a round trip.
+    #[test]
+    fn the_file_carries_the_vertical_lead_radii_only_when_set() {
+        let s = serde_json::to_string(&ParamsDto::from_params(&adaptive(None, None))).expect("json");
+        assert!(!s.contains("vertical_lead"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::SteeredAdaptive2D { tune, .. } if tune.vlead_in.is_none() && tune.vlead_out.is_none()));
+        let s = serde_json::to_string(&ParamsDto::from_params(&adaptive(Some(0.0), Some(1.5)))).expect("json");
+        assert!(s.contains("\"vertical_lead_in\":0.0") && s.contains("\"vertical_lead_out\":1.5"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::SteeredAdaptive2D { tune, .. } if tune.vlead_in == Some(0.0) && tune.vlead_out == Some(1.5)));
+    }
+}

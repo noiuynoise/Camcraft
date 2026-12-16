@@ -204,6 +204,15 @@ pub enum Warning {
     /// is shown and named everywhere a warning is and the post is not
     /// held.
     PlungeTooDeep { at: usize, mm: f64, limit_mm: f64 },
+    /// V1 (2D Adaptive plan 3.7): the feed link at move `at`, stated by
+    /// its emitter as a floor link, an away link or a lead, runs `mm`
+    /// (its worst sample) through stock the cuts before it left standing.
+    /// Blocks the post.
+    FeedLinkInStock { at: usize, mm: f64 },
+    /// V3 (2D Adaptive plan 3.7): the descent at move `at`, stated by its
+    /// emitter as running in free air, meets stock the cuts before it left
+    /// standing, `mm` deep at its worst sample. Blocks the post.
+    AirDescentHitsStock { at: usize, mm: f64 },
     /// #3748: a start-side pass ("Pass starts at" Inside, or Outside when
     /// `inside` is false) round a part that the user set to the `entry`
     /// lead-in, where Arc from the air is the recommended one. The entry
@@ -234,6 +243,49 @@ pub enum Warning {
     /// gouge): shown on the operation and status line; does not hold the
     /// post.
     EngagementExceeded { at: usize, measured_deg: f64, limit_deg: f64 },
+    /// #6102: a 2D Adaptive zone plan from the air left a whole piece of
+    /// the area uncut - no legal cutter position of the plan reaches it (a
+    /// through hole narrower than the tool, a closed piece with no open
+    /// edge). One per piece: the centre of its bounds (`x_mm`, `y_mm`),
+    /// the floor level `z_mm`, its width (`None` where not measured), the
+    /// tool's diameter and the stock left on each wall; `at` is the first
+    /// cut. Advisory: it does not hold the post. It claims only that
+    /// a piece of the area, at that place and Z, about that wide, is narrower
+    /// than the tool (or has no open edge) and that no pass of the plan
+    /// reaches it.
+    AreaLeftUncut { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, width_mm: Option<f64>, tool_mm: f64, leave_mm: f64 },
+    /// A 2D Adaptive loop set to Outside is cleared out to the setup
+    /// stock's outline, and the user did not choose that stock contour; `at`
+    /// is the first cut. Advisory: the path is verified against that stock,
+    /// so the post is not held. The explicit choice takes it away.
+    SetupStockAssumed { at: usize },
+    /// 2D Adaptive: the stock was declared by the user (a picked stock
+    /// contour), so every stock-reading law judged that contour, not the
+    /// setup stock; `at` is the first cut. Advisory: a wrong contour is the
+    /// user's responsibility, the part and fixture checks still stand.
+    StockDeclared { at: usize },
+    /// 2D Adaptive plan A8: a corner, or a neck, that the minimum cutting radius
+    /// leaves standing for a rest pass - the centre of its bounds, the floor
+    /// level, its area, its share of the stock of the operation's area and
+    /// the radius asked; `at` is the first cut. Advisory: the user asked
+    /// for the radius, and no cut of the path is wrong.
+    CornerLeft { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, area_mm2: f64, share_pct: f64, radius_mm: f64 },
+    /// Steered 2D Adaptive: the plan stopped on a cap of its own (barren
+    /// starts, passes or laps) with `rest_pct` % of the stock still standing;
+    /// `at` is the first cut. Advisory: every move posted is checked, and the
+    /// stock left is for another pass - but never silent.
+    SteeredStopped { at: usize, rest_pct: f64 },
+    /// Steered 2D Adaptive: the minimum cutting radius closes the lane
+    /// to `share_pct` % of the stock in the area, so the plan does not reach
+    /// it; `at` is the first cut. Advisory: the user asked for the radius.
+    SteeredLaneClosed { at: usize, share_pct: f64 },
+    /// Steered 2D Adaptive: `count` vertical leads did not fit and were
+    /// posted as a straight descent; `at` is the first cut. Advisory.
+    SteeredLeadStraight { at: usize, count: usize },
+    /// Steered 2D Adaptive: the lead move at `at` meets `pct` % of the
+    /// tool diameter in radial engagement, past the operation's load of
+    /// `limit_pct` % (the lead law, [`super::LeadLaw`]). Blocks the post.
+    LeadOverLoad { at: usize, pct: f64, limit_pct: f64 },
     /// #3696: a 2D Adaptive rest pass held back `area_mm2` of rest
     /// material near move `at` where no pass held the optimal load.
     /// Advisory: a finishing pass takes it; does not hold the post.
@@ -244,7 +296,9 @@ impl Warning {
     /// Whether this warning holds the post: every kind but the advisory
     /// readings - the scallop (M13.9), the probe search, the sinker
     /// order, the undersize drill, the strategy fallback, the flute
-    /// reach (#3525) and the plunge depth (#3679) - which name a risk
+    /// reach (#3525), the plunge depth (#3679), a piece left uncut
+    /// (#6102), a corner left by a minimum radius and the two readings of the
+    /// Steered plan's stop - which name a risk
     /// the collision laws alone decide.
     #[must_use]
     pub fn blocks_post(&self) -> bool {
@@ -260,6 +314,13 @@ impl Warning {
                 | Warning::PlungeIntoStock { .. }
                 | Warning::StandInDive { .. }
                 | Warning::EngagementExceeded { .. }
+                | Warning::AreaLeftUncut { .. }
+                | Warning::SetupStockAssumed { .. }
+                | Warning::StockDeclared { .. }
+                | Warning::CornerLeft { .. }
+                | Warning::SteeredStopped { .. }
+                | Warning::SteeredLaneClosed { .. }
+                | Warning::SteeredLeadStraight { .. }
                 | Warning::RestMaterialLeft { .. })
     }
 

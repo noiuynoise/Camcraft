@@ -29,6 +29,9 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         | Warning::ShankEnclosure { at, .. }
         | Warning::SweepHit { at, .. }
         | Warning::RapidInStock { at }
+        | Warning::FeedLinkInStock { at, .. }
+        | Warning::LeadOverLoad { at, .. }
+        | Warning::AirDescentHitsStock { at, .. }
         | Warning::RapidNotJudged { at }
         | Warning::CenterCutPlunge { at }
         | Warning::RapidInPart { at }
@@ -60,8 +63,17 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         // #3696: rest material held back where no pass holds the load.
         | Warning::RestMaterialLeft { at, .. } => [Some(*at), None],
         // #3035: the fallback names areas in the notes, not one move;
-        // #3884: so do the stand-in entries; #5730: and the stand-in dives.
+        // #3884: so do the stand-in entries; #5730: and the stand-in dives;
+        // #6102: a piece left uncut is a place no move reaches.
         Warning::RestUnjudged { .. }
+        // The assumed stock contour is no one move's matter.
+        | Warning::SetupStockAssumed { .. }
+        | Warning::StockDeclared { .. }
+        | Warning::AreaLeftUncut { .. }
+        | Warning::CornerLeft { .. }
+        | Warning::SteeredStopped { .. }
+        | Warning::SteeredLaneClosed { .. }
+        | Warning::SteeredLeadStraight { .. }
         // #7036: an unjudged envelope measured nothing to locate.
         | Warning::EnvelopeUnjudged { .. }
         | Warning::StrategyFallback { .. }

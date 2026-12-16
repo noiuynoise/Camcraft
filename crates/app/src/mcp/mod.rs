@@ -42,6 +42,7 @@ mod cutting_tools;
 mod do_not_touch;
 mod document_tools;
 mod edit;
+mod stock_contour_tool;
 // #3812: external stdio MCP servers - their tools' names, and the client.
 pub mod external_tools;
 #[cfg(not(target_arch = "wasm32"))]
@@ -89,6 +90,7 @@ mod hole_pick_tools;
 // #6131: grouped hole detection and one-action operation creation.
 mod hole_groups;
 mod pick;
+mod pick_sides;
 // #979: the box pick, the viewport's Ctrl+drag box select headless.
 mod box_pick;
 mod pockets;

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use flecs_ecs::prelude::World;
 
-use crate::cl::{CompSpan, Cycle, EdgeBreak, Move, Toolpath};
+use crate::cl::{CompSpan, Cycle, EdgeBreak, Move, RoleSpan, Toolpath};
 use crate::geo2d::{Loop, Point2, Region};
 use crate::geometry::{Point3, Triangle};
 use crate::machining2d::{self, GenError, SlotBound};
@@ -155,6 +155,14 @@ impl Rot2 {
                 ..*cs
             })
             .collect();
+        let roles = path
+            .roles
+            .iter()
+            .filter_map(|r| {
+                let (first, end) = (remap(r.first), remap(r.last.saturating_add(1)));
+                (end > first).then(|| RoleSpan { first, last: end - 1, role: r.role })
+            })
+            .collect();
         let breaks = path
             .breaks
             .iter()
@@ -176,6 +184,7 @@ impl Rot2 {
             })
             .collect();
         Toolpath {
+            roles,
             moves,
             cycles,
             notes: path.notes.clone(),
@@ -199,7 +208,7 @@ pub(crate) fn op_applies(kind: crate::machine::Kind, params: &OpParams) -> bool 
         OpParams::Face { .. }
         | OpParams::Contour { .. }
         | OpParams::Pocket { .. }
-        | OpParams::Adaptive2D { .. }
+        | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. }
         | OpParams::Offset2D { .. }
         | OpParams::VCarve { .. }
         | OpParams::Engrave { .. }

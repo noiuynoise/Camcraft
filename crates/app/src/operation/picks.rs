@@ -107,6 +107,11 @@ pub fn selection_refusal(
     // the same resolver that Generate uses. An open chain or a partial
     // overlap is refused here, at the pick, by name.
     if super::area_sketch::is_sketch_area(world, src, params) {
+        // With an Outside loop the sides are judged by the page and by
+        // Generate: the door lets the loops be flipped one by one.
+        if super::loop_region::has_outside(params) {
+            return None;
+        }
         return super::area_sketch::account(world, src, params).1;
     }
     let facing_face = matches!(params, OpParams::Face { .. })
@@ -142,7 +147,7 @@ fn stitched_collapse(msg: &str) -> bool {
 fn pocket_family(params: &OpParams) -> bool {
     matches!(
         params,
-        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. }
+        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } | OpParams::Offset2D { .. }
     )
 }
 

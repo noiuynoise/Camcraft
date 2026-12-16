@@ -81,7 +81,7 @@ pub(super) fn pocket_region_on_part(
 /// `planes`; `None` when nothing stands inside (the caller keeps its own
 /// byte-stable reading). A plane where the part fills the whole area is
 /// the named refusal `full` spells - never a cut into the part.
-fn minus_standing(
+pub(super) fn minus_standing(
     enclosed: &Region,
     part: &[Triangle],
     planes: &[f64],
@@ -125,7 +125,7 @@ pub(super) fn whole_model_pocket(
 ) -> Option<Result<Region, GenError>> {
     let (top, bottom, stepdown) = match params {
         OpParams::Pocket { top_z, bottom_z, stepdown, .. }
-        | OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. }
+        | OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. } | OpParams::SteeredAdaptive2D { top_z, bottom_z, stepdown, .. }
         | OpParams::Offset2D { top_z, bottom_z, stepdown, .. } => (*top_z, *bottom_z, *stepdown),
         _ => return None,
     };
@@ -170,7 +170,7 @@ pub(super) fn stock_pocket(
 ) -> Option<Result<Region, GenError>> {
     let (top, bottom, stepdown) = match params {
         OpParams::Pocket { top_z, bottom_z, stepdown, .. }
-        | OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. }
+        | OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. } | OpParams::SteeredAdaptive2D { top_z, bottom_z, stepdown, .. }
         | OpParams::Offset2D { top_z, bottom_z, stepdown, .. } => (*top_z, *bottom_z, *stepdown),
         _ => return None,
     };

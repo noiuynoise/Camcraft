@@ -161,7 +161,7 @@ impl OpParams {
             OpParams::CenterPunch(p) => p.refusal(),
             OpParams::Pocket { corner_relief, .. }
             | OpParams::Offset2D { corner_relief, .. } => corner_relief.validate().err().map(|e| e.to_string()),
-            OpParams::Adaptive2D { method, troch, corner_relief, pass_start, .. } => troch.refusal().or_else(|| {
+            OpParams::Adaptive2D { method, troch, tune, corner_relief, pass_start, blend_turns, blend_radius, .. } => troch.refusal().or_else(|| tune_refusal("2D Adaptive", tune, blend_radius.filter(|_| *blend_turns), corner_relief)).or_else(|| {
                 if let Some(why) = crate::machining2d::trochoidal_pass_start_refusal(*method, *pass_start) {
                     Some(why)
                 } else if *method == crate::machining2d::AdaptiveMethod::Trochoidal && !corner_relief.is_off() {
@@ -170,6 +170,7 @@ impl OpParams {
                     corner_relief.validate().err().map(|e| e.to_string())
                 }
             }),
+            OpParams::SteeredAdaptive2D { tune, .. } => tune_refusal("Steered 2D Adaptive", tune, None, &crate::machining2d::CornerRelief::default()),
             // #3828: the entry word; #3360 x #2830: one helix per hole has
             // no ring order; #3828 x #2830: the helix is the hole's entry.
             OpParams::Bore { strategy, pass_start, entry, .. } => Self::bore_entry_refusal(*entry)
@@ -401,7 +402,11 @@ impl OpParams {
                 optimal_load,
                 method,
                 troch,
+                tune,
+                blend_turns,
+                blend_radius,
                 corner_relief,
+                loops,
                 ..
             } => {
                 pos(*stepover)
@@ -416,8 +421,40 @@ impl OpParams {
                     && pos(*helix_radius)
                     && crate::load::load_in_door(*optimal_load)
                     && troch.is_sane()
+                    && loops.is_sane()
+                    && tune_refusal("2D Adaptive", tune, blend_radius.filter(|_| *blend_turns), corner_relief).is_none()
                     && corner_relief.validate().is_ok()
                     && !(*method == crate::machining2d::AdaptiveMethod::Trochoidal && !corner_relief.is_off())
+            }
+            OpParams::SteeredAdaptive2D {
+                stepover,
+                stock_to_leave,
+                clearance_z,
+                retract_z,
+                top_z,
+                bottom_z,
+                stepdown,
+                feed,
+                plunge_feed,
+                helix_radius,
+                optimal_load,
+                tune,
+                loops,
+                ..
+            } => {
+                pos(*stepover)
+                    && nneg(*stock_to_leave)
+                    && clearance_z.is_sane()
+                    && retract_z.is_none_or(|r| r.is_sane())
+                    && top_z.is_sane()
+                    && bottom_z.is_sane()
+                    && pos(*stepdown)
+                    && pos(*feed)
+                    && pos(*plunge_feed)
+                    && pos(*helix_radius)
+                    && crate::load::load_in_door(*optimal_load)
+                    && loops.is_sane()
+                    && tune_refusal("Steered 2D Adaptive", tune, None, &crate::machining2d::CornerRelief::default()).is_none()
             }
             OpParams::Offset2D {
                 stepover,
@@ -1599,6 +1636,13 @@ impl OpParams {
     /// resolved; the motion layer holds the same law as a backstop.
     #[must_use]
     pub fn microlift_refusal(&self, clearance: f64, top: f64) -> Option<String> {
+        // 2D Adaptive plan A9 (F33): the Spiral's own microlift height.
+        if let OpParams::Adaptive2D { method: crate::machining2d::AdaptiveMethod::Spiral, tune, .. } = self {
+            return tune.lift_refusal(clearance - top).map(|why| format!("2D Adaptive: {why}"));
+        }
+        if let OpParams::SteeredAdaptive2D { tune, .. } = self {
+            return tune.lift_refusal(clearance - top).map(|why| format!("Steered 2D Adaptive: {why}"));
+        }
         let (who, height) = match self {
             OpParams::TrochoidalSlot { ret: crate::machining2d::TrochoidReturn::Microlift { height }, .. } => {
                 ("the trochoidal slot's", *height)
@@ -1617,4 +1661,14 @@ impl OpParams {
             )
         })
     }
+}
+
+/// Why 2D Adaptive's settings over its planners cannot be cut with the
+/// rest of the operation (plan A8, A9): each setting's own range, then
+/// the arcs it puts into a cut against the minimum cutting radius.
+fn tune_refusal(who: &str, t: &crate::links::AdaptiveTune, blend: Option<f64>, relief: &crate::machining2d::CornerRelief) -> Option<String> {
+    t.refusal()
+        .or_else(|| blend.and_then(|r| t.arc_under_min_radius("corner arc", r)))
+        .or_else(|| (t.min_radius.is_some() && !relief.is_off()).then(|| "corner relief cuts a spur into each corner, which no minimum cutting radius allows - turn one of them off".into()))
+        .map(|why| format!("{who}: {why}"))
 }

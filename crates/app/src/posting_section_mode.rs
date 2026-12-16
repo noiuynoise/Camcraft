@@ -15,7 +15,7 @@ pub fn classify(params: &OpParams, path: &Toolpath) -> Option<SectionMode> {
         OpParams::Face { .. }
         | OpParams::Contour { .. }
         | OpParams::Pocket { .. }
-        | OpParams::Adaptive2D { .. }
+        | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. }
         | OpParams::Offset2D { .. }
         | OpParams::VCarve { .. }
         | OpParams::Engrave { .. }

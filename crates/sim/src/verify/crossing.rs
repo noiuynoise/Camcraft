@@ -14,7 +14,7 @@ use super::crossing_arcs::{planar_circles_non_crossing, planar_feed_runs};
 use super::laws::{CROSSING_TOUCH, dist2_seg, orient, proper_cross_touch};
 use super::types::{Mode, VerifyContext, Warning};
 
-use crate::cl::{MoveKind, Toolpath};
+use crate::cl::{MoveKind, MoveRole, Toolpath};
 use crate::geo2d::Point2;
 
 /// A Feed chord: its move, its XY ends, the move's Z ends.
@@ -61,7 +61,9 @@ pub(super) fn crossings(path: &Toolpath, cx: &VerifyContext, chord_tol: f64) -> 
     if matches!(cx.mode, Mode::Envelope | Mode::Revolve | Mode::Radial | Mode::Rotary | Mode::Carve | Mode::Undercut) {
         return Vec::new();
     }
-    crossed_pairs(path, chord_tol)
+    // Steered lead law (user DE): a Lead feed crossing an EARLIER Cut feed
+    // at the same planar Z is the entry swing, not a crossing.
+    crossed_pairs_lead(path, chord_tol, cx.lead_law.is_some())
         .into_iter()
         .map(|moves| Warning::Crossing { moves })
         .collect()
@@ -167,11 +169,25 @@ fn crosses(a: &Chord, b: &Chord, na: Ends, nb: Ends) -> bool {
         && !rests(b1, b0, nb[1], a0, a1)
 }
 
+/// The lead law's exempt pair: the later move is a role-Lead, the earlier a
+/// role-Cut, and both chords are planar at one Z.
+fn lead_after_cut(path: &Toolpath, a: &Chord, b: &Chord) -> bool {
+    let (early, late) = if a.0 < b.0 { (a, b) } else { (b, a) };
+    path.role_of(late.0) == Some(MoveRole::Lead)
+        && path.role_of(early.0) == Some(MoveRole::Cut)
+        && early.3 == early.4
+        && late.3 == late.4
+        && early.3 == late.3
+}
+
 /// Pair crossing predicate shared by both [`crossed_pairs`] and
 /// [`crossed_pairs_all`] so the grid broad phase and all-pairs reference agree.
 /// Each chord comes with its [`walk_ends`].
-fn crosses_moves(path: &Toolpath, runs: &[usize], chord_tol: f64, (a, na): (&Chord, Ends), (b, nb): (&Chord, Ends)) -> bool {
+fn crosses_moves(path: &Toolpath, runs: &[usize], chord_tol: f64, lead: bool, (a, na): (&Chord, Ends), (b, nb): (&Chord, Ends)) -> bool {
     if !crosses(a, b, na, nb) {
+        return false;
+    }
+    if lead && lead_after_cut(path, a, b) {
         return false;
     }
     let (Some(ra), Some(rb)) = (runs.get(a.0), runs.get(b.0)) else {
@@ -191,13 +207,20 @@ fn crosses_moves(path: &Toolpath, runs: &[usize], chord_tol: f64, (a, na): (&Cho
 #[doc(hidden)]
 #[must_use]
 pub fn crossed_pairs_all(path: &Toolpath, chord_tol: f64) -> Vec<[usize; 2]> {
+    crossed_pairs_all_lead(path, chord_tol, false)
+}
+
+/// [`crossed_pairs_all`] with the lead law's exemption when `lead`.
+#[doc(hidden)]
+#[must_use]
+pub fn crossed_pairs_all_lead(path: &Toolpath, chord_tol: f64, lead: bool) -> Vec<[usize; 2]> {
     let feeds = chords(path, chord_tol);
     let ends = walk_ends(&feeds);
     let runs = planar_feed_runs(path);
     let mut crossed = Vec::new();
     for (k, (a, na)) in feeds.iter().zip(&ends).enumerate() {
         for (b, nb) in feeds.iter().zip(&ends).skip(k + 1) {
-            if crosses_moves(path, &runs, chord_tol, (a, *na), (b, *nb)) {
+            if crosses_moves(path, &runs, chord_tol, lead, (a, *na), (b, *nb)) {
                 crossed.push([a.0.min(b.0), a.0.max(b.0)]);
             }
         }
@@ -269,6 +292,13 @@ impl Grid {
 #[doc(hidden)]
 #[must_use]
 pub fn crossed_pairs(path: &Toolpath, chord_tol: f64) -> Vec<[usize; 2]> {
+    crossed_pairs_lead(path, chord_tol, false)
+}
+
+/// [`crossed_pairs`] with the lead law's exemption when `lead`.
+#[doc(hidden)]
+#[must_use]
+pub fn crossed_pairs_lead(path: &Toolpath, chord_tol: f64, lead: bool) -> Vec<[usize; 2]> {
     let feeds = chords(path, chord_tol);
     let ends = walk_ends(&feeds);
     let runs = planar_feed_runs(path);
@@ -294,7 +324,7 @@ pub fn crossed_pairs(path: &Toolpath, chord_tol: f64) -> Vec<[usize; 2]> {
     let mut test = |p: usize, q: usize| {
         let (lo, hi) = (p.min(q), p.max(q));
         if let (Some(a), Some(b), Some(na), Some(nb)) = (feeds.get(lo), feeds.get(hi), ends.get(lo), ends.get(hi))
-            && crosses_moves(path, &runs, chord_tol, (a, *na), (b, *nb))
+            && crosses_moves(path, &runs, chord_tol, lead, (a, *na), (b, *nb))
         {
             crossed.push([a.0.min(b.0), a.0.max(b.0)]);
         }

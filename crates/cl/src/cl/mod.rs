@@ -34,6 +34,7 @@ mod moves;
 mod path;
 mod plane;
 mod pose;
+mod role;
 mod rotary;
 mod rotary_unwind;
 pub mod sheet_report;
@@ -55,6 +56,7 @@ pub use frame::TiltedFrame;
 pub use jet::{parse_header as parse_waterjet_header, parse_off as parse_jet_off, parse_on as parse_jet_on, JetSpan, WaterjetCut};
 pub use mark::{dwell_ok as mark_dwell_ok, MarkSet, MARK_LINE, MAX_MARK_DWELL};
 pub use moves::{arc_chords, lattice, ArcMove, Move, MoveKind, MAX_ARC_CHORDS};
+pub use role::{role_in, MoveRole, RoleSpan};
 pub use path::{PathBuilder, Toolpath};
 pub use plane::ArcPlane;
 pub use thread::{ThreadCycle, ThreadHand};
@@ -70,6 +72,8 @@ pub use pose::{angles_to_axis, axis_to_angles, is_vertical, normalize_axis};
 mod tests;
 #[cfg(test)]
 mod plane_tests;
+#[cfg(test)]
+mod role_tests;
 #[cfg(test)]
 mod arc_floor_tests;
 #[cfg(test)]

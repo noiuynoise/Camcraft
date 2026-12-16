@@ -69,7 +69,7 @@ pub fn of(params: &OpParams) -> Option<Smoothing> {
         | OpParams::AdvancedSwarf { tolerance, .. }
         | OpParams::RotaryContour { tolerance, .. } => Some(finish(*tolerance)),
         OpParams::Pocket { stock_to_leave, .. }
-        | OpParams::Adaptive2D { stock_to_leave, .. }
+        | OpParams::Adaptive2D { stock_to_leave, .. } | OpParams::SteeredAdaptive2D { stock_to_leave, .. }
         | OpParams::Offset2D { stock_to_leave, .. }
         | OpParams::Slot { stock_to_leave, .. }
         | OpParams::Circular { stock_to_leave, .. }

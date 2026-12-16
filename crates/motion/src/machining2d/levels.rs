@@ -135,9 +135,7 @@ pub(super) struct Motion {
     pub(super) feed: f64,
     pub(super) plunge_feed: f64,
     /// How the first engagement goes. `Plunge` is the legacy climb-and-
-    /// dive every depth-stepping operation has always posted; the
-    /// pocket's validation already proved the other arms' radii against
-    /// the tool, the way `machining3d`'s does.
+    /// dive; the pocket's validation proved the other arms' radii.
     pub(super) entry: Entry3D,
     pub(super) helix_radius: f64,
     /// The arc entry's nominal radius (M11.1); 0 asks the quarter turn.
@@ -155,16 +153,12 @@ pub(super) struct Motion {
     /// The pocket's horizontal arc entry (M11.3, `descent_xy`): only a
     /// ladder that opts in reads `Approach::arc_xy`.
     pub(super) xy_arc: bool,
-    /// Holes the caller proved open (#1449, `predrilled`): read only
-    /// when the approach asks for pre-drilled entry.
+    /// Holes the caller proved open (#1449): read only for pre-drilled entry.
     pub(super) holes: Vec<super::predrilled::PreHole>,
-    /// Every pass is a ring walked as arcs about one centre (#1558, the
-    /// circular kernel; #1665, the bore's ring and its radial sweep): the
-    /// ramp entry zig-zags along the first cut at the ramp angle, and a
-    /// zig-zag ramp rides the ring's arcs.
+    /// Every pass is a ring walked as arcs about one centre (#1558, #1665):
+    /// the ramp entry zig-zags along the first cut, riding the ring's arcs.
     pub(super) ring_zig: bool,
-    /// The most out-and-back legs one zig-zag ramp may take
-    /// ([`crate::links::MAX_ZIG_LEGS`]; a bore's ring takes more).
+    /// Most out-and-back legs of one zig-zag ramp (a bore's ring takes more).
     pub(super) zig_legs: usize,
     /// #2265: a pass start inside a level that is still solid takes the
     /// user's entry (helix, ramp, arc), not a silent plunge - the pocket
@@ -174,11 +168,21 @@ pub(super) struct Motion {
     /// path already cut (the start-side plan's open pieces end on walls,
     /// beside stock no cut has reached yet).
     pub(super) cleared_links: bool,
+    /// Only the Adaptive plan: its keep-down links run over cleared floor (FloorLink).
+    pub(super) floor_links: bool,
     /// #3747: a ring area round a part links ring to ring in the plane.
     pub(super) ring_links: Option<super::ring_links::RingLinks>,
     /// #3746: a start-side ladder's air round the stock box; its Arc
     /// entry plunges there and arcs onto the first ring.
     pub(super) air: Option<super::air_entry::AirRoom>,
+    pub(super) air_seat: Option<(Point2, f64)>, // the zone plan's proved free-air disc: seed, radius
+    /// The Steered plan's air seat: its descent is a straight drop in the
+    /// air at the seed whatever the entry kind and the helix radius of the
+    /// later restarts, and it is not an axial feed through material.
+    pub(super) seat_straight: bool,
+    /// Only the Steered plan: the vertical arc at each air entry and exit
+    /// the mapper decided (`vlead`); `None` leaves every move as ever.
+    pub(super) vleads: Option<std::sync::Arc<super::vlead::VLeads>>,
     /// #6482: known stock footprint in XY (`None`: every plunge is over stock).
     pub(super) stock_footprint: Option<Region>,
 }
@@ -210,10 +214,33 @@ impl Motion {
             zig_legs: crate::links::MAX_ZIG_LEGS,
             solid_restart: false,
             cleared_links: false,
+            floor_links: false,
             ring_links: None,
             air: None,
+            air_seat: None,
+            seat_straight: false,
+            vleads: None,
             stock_footprint: None,
         }
+    }
+
+    /// The Steered plan's vertical leads (see `vlead`).
+    pub(super) fn with_vleads(mut self, v: Option<std::sync::Arc<super::vlead::VLeads>>) -> Self {
+        self.vleads = v;
+        self
+    }
+
+    /// The Steered plan's air seat drops straight (see `seat_straight`).
+    pub(super) fn with_seat_straight(mut self, on: bool) -> Self {
+        self.seat_straight = on;
+        self
+    }
+
+    /// The helix radii to try at the pass start `e`, largest first: the
+    /// entry's; at a straight air seat the seat's own (a drop).
+    pub(super) fn helix_radii_at(&self, e: Point2) -> Vec<f64> {
+        let r = if self.seat_straight && super::move_role::in_seat(self, e) { self.air_seat.map_or(self.helix_radius, |(_, r)| r) } else { self.helix_radius };
+        self.links.approach.helix_radii(r)
     }
 
     /// #2265: enter a solid pass start by the entry arm (the pocket).
@@ -421,7 +448,9 @@ pub(super) fn walk_one_level(
             ws.st.begin_level(dove);
         } else if ws.last_cut_z == Some(z) {
             if let Some(Some(ret)) = m.micro.get(pi) {
-                super::microlift::link(b, ret, z, lift_mat_top, m);
+                if !super::vlead::high_link(b, ret, pi, z, lift_mat_top, m) {
+                    super::microlift::link(b, ret, z, lift_mat_top, m);
+                }
             } else {
                 pass_link(b, &lv, m, links_cert, &mut ws.st);
             }
@@ -435,22 +464,20 @@ pub(super) fn walk_one_level(
         let entered = ws.last_cut_z != Some(z);
         let scale = m.links.approach.engagement_scale();
         ws.first = false;
-        if entered && scale < 1.0 && m.arc_radius > 0.0 {
-            let segs = match walk {
-                Some(w) => w.to_vec(),
-                None => vec![Seg::Line(rest.to_vec())],
-            };
-            push_settling(b, &segs, z, m.feed, m.feed * scale, m.arc_radius);
-        } else {
-            match walk {
-                Some(w) => push_segs(b, w, z, m.feed),
-                None => {
-                    for q in rest {
-                        b.push(MoveKind::Feed, Point3::new(q.x, q.y, z), Some(m.feed));
-                    }
+        super::move_role::tagged(b, crate::cl::MoveRole::Cut, |b| {
+            if entered && scale < 1.0 && m.arc_radius > 0.0 {
+                let segs = match walk {
+                    Some(w) => w.to_vec(),
+                    None => vec![Seg::Line(rest.to_vec())],
+                };
+                push_settling(b, &segs, z, m.feed, m.feed * scale, m.arc_radius);
+            } else {
+                match walk {
+                    Some(w) => push_segs(b, w, z, m.feed),
+                    None => super::move_role::feed_line(b, rest, z, m.feed),
                 }
             }
-        }
+        });
         ws.last_cut_z = Some(z);
     }
 }

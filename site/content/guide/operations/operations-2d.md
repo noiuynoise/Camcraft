@@ -713,7 +713,8 @@ stands, and a note on the path says why.
   as its bore, and each level plunges down it with no helix and no ramp.
   This needs a hole proved open to the last cut level, a centre at least
   0.05 mm inside the cutter-centre area, a centre-cutting tool and **Pass
-  starts at** Auto. Rest machining, the Trochoidal method and **Do not
+  starts at** Auto, on an area that Auto does not enter from the air.
+  Rest machining, the Trochoidal method and **Do not
   touch** items do not read holes yet, and each says so in a note.
 - **3D Pocket:** on the plain ladder each level plunges down a hole that is
   open to the plane of the level, whose centre lies inside the cutter-centre
@@ -805,7 +806,14 @@ apply to Spiral.
 **Pass starts at** (Passes tab) sets where each level starts. It is the
 same option as on 2D Offset:
 
-- **Auto** is the plan that 2D Adaptive always cut.
+- **Auto** enters an area that is open past the stock edge, or ends on
+  it, from the air, exactly as **Outside** does (see below), where that
+  plan holds. Elsewhere, and wherever the plan from the air does not hold,
+  Auto is the plan that 2D Adaptive always cut. It never falls back to
+  Outside's Offset rings. When the open area keeps that plan, a note
+  says why. Auto plans from the air only without rest machining and
+  without **Do not touch** items, and not on the band of an Outside
+  containment round the part.
 - **Outside** starts at the outer edge of the area and works in. Where
   the area reaches past the stock edge with room for an entry in air,
   the adaptive plan cuts the band from the air inward and ends on the
@@ -818,7 +826,22 @@ same option as on 2D Offset:
   it is cut with Offset rings from the island or part wall out, and the
   notes say so.
 
-The Trochoidal method has no ring order: it refuses Inside and Outside.
+With **Outside**, an area that is open past the stock edge, or ends on
+it, is entered from the air. Spiral seats its entry helix in the air
+outside the stock and grows into the material from the open side.
+Trochoidal goes down in the air by a plunge and clears the area's
+channels with loops, each loop back through the last one's cut on the
+floor; the rest is cut by passes held to its **Max engagement**. It does
+not bore. Where the open edge is too narrow, or the entry cannot be
+proved clear of the stock, or (Trochoidal) the Return is Retract or the
+whole path reads over a stated **Max engagement**, the operation keeps
+its usual entry and the notes say why. The stock outline decides what is open: clamps
+and fixtures are not read. Under Auto a note says that the area is
+entered from the air, so that you check that the air there is clear.
+A plan from the air does not read pre-drilled holes, or the Trochoidal
+**Entry** and **Return** settings; the notes say so.
+
+The Trochoidal method has no ring order: it refuses Inside.
 
 **Do not touch** (Geometry tab, **Boundaries**): as 2D Offset, with both
 methods. 2D Adaptive plans one area for all levels, so its keep-out covers
@@ -826,8 +849,45 @@ each level from the floor up to the clearance height. Beside a protected
 item that is lower than the top of the cut, it leaves more stock than
 2D Offset, which keeps out level by level.
 
-**Common refusals:** as Pocket. With **Method = Trochoidal**, a **Pass
-starts at** other than Auto.
+**Common refusals:** as Pocket. With **Method = Trochoidal**, **Pass
+starts at** Inside.
+
+## Steered 2D Adaptive
+
+<!-- catalog:examples:start -->
+**Example cases**
+
+No catalog case yet.
+<!-- catalog:examples:end -->
+
+{{ <icon name="op-steered-adaptive2d" /> }} ![Top view of steered pocket passes entering on a lead arc from the air.](../../../operation-paths.svg#SteeredAdaptive2D)
+
+**For:** roughing a pocket or an open area with passes steered to hold the
+optimal load, entering from the air where it can. It is its own operation,
+beside 2D Adaptive.
+
+**Picks:** as 2D Adaptive, with the loop sides and the stock contour on the
+Geometry tab. It needs the stock outline, which it reads under every
+**Pass starts at** choice.
+
+| Tab | Setting | Default |
+|---|---|---|
+| Passes | Optimal load (% of D) | about 14.6 |
+| Passes | Stock to leave | 0 |
+| Passes | Vertical lead-in and lead-out radius | 0.1 D, or half the minimum cutting radius |
+| Passes | XY lead radius | 0.1 D, or 0.9 of the minimum cutting radius |
+| Heights | Stepdown | 5 |
+| Lead in / Lead out | Entry | Helix, radius 1 |
+
+The first descent is in the air beside the stock, on a vertical arc. Stock
+that no start reaches from the air is entered by the **Entry** setting, a
+helix of its radius. Each pass is met on an XY
+quarter arc at the cut depth; a lead that does not fit is posted straight
+and a note says how many. A radius of 0 turns that lead off.
+
+It has no Method, Trochoidal, arc-turn, rest-machining or corner-relief
+settings. "Do not touch" items, an open-edge band and clearing around the
+part are refused by name: use 2D Adaptive for those areas.
 
 ## 2D Offset
 

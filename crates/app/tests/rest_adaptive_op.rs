@@ -104,6 +104,7 @@ fn adaptive_with(
     tilt: Option<Tilt>,
 ) -> OpParams {
     OpParams::Adaptive2D {
+        tune: Default::default(),
         rest,
         blend_radius: None,
         blend_turns,
@@ -127,6 +128,7 @@ fn adaptive_with(
         pass_start: Default::default(),
         tilt,
         picks: Default::default(),
+        loops: Default::default(),
     }
 }
 

@@ -2,7 +2,7 @@
 //! two biting pieces of its spiral (`adaptive::lift` proved it: inside
 //! the center area, its swept disc over cleared stock only, crossing no
 //! other return and no entry orbit). Posted as feeds: a climb to its
-//! lift over the floor (`adaptive::MICROLIFT`, or a multiple of it where
+//! lift over the floor (`AdaptiveTune::lift`, or a multiple of it where
 //! the returns below would cross), the lifted traverse
 //! (straight, or routed through its via points), and the ramp down
 //! along the next piece's own air lead (the spiral's path there, so the
@@ -12,7 +12,8 @@
 //! clearing (Otkur & Lazoglu 2007, Int. J. Mach. Tools Manuf. 47). The
 //! ramp's run is ours.
 
-use crate::cl::{MoveKind, PathBuilder, lattice};
+use crate::adaptive_tune::{DEFAULT_FLOOR_LIFT, LIFT_RUNGS};
+use crate::cl::{MoveKind, MoveRole, PathBuilder, lattice};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
@@ -23,11 +24,14 @@ use super::levels::Motion;
 pub(super) const RUN_PER_RISE: f64 = 3.0;
 
 /// The return's vertices from `a` (on the plane): each XY point with its
-/// height over the plane, lattice-snapped. Up along `ret.up` (straight up
-/// where it is empty), across at its lift through `ret.via` to the
-/// ramp's top, down `ret.down` by its own length (ending on the next
-/// pass's start) - a one-point `down` descends along the traverse's own
-/// last run.
+/// height over the plane, lattice-snapped but for the last: the next
+/// pass's start exactly as planned, so the pass's first chord is posted as
+/// the plan's crossing law read it. A start snapped by under a nanometre
+/// tipped that chord across an earlier pass along the same wall (law (a)).
+/// Up along `ret.up` (straight up where it is empty), across at its lift
+/// through `ret.via` to the ramp's top, down `ret.down` by its own length
+/// (ending on the next pass's start) - a one-point `down` descends along
+/// the traverse's own last run.
 pub(super) fn profile(a: Point2, ret: &Return) -> Vec<(Point2, f64)> {
     let mut out = vec![(a, 0.0)];
     let Some(&e) = ret.down.last() else { return out };
@@ -44,6 +48,7 @@ pub(super) fn profile(a: Point2, ret: &Return) -> Vec<(Point2, f64)> {
             let f = if total > 1e-12 { (acc / total).min(1.0) } else { 1.0 };
             out.push((snap(w[1]), lattice(hz * (1.0 - f))));
         }
+        land(&mut out, e);
         return out;
     }
     // A polyline from `from` walked by its own length, the height running
@@ -74,6 +79,7 @@ pub(super) fn profile(a: Point2, ret: &Return) -> Vec<(Point2, f64)> {
             out.push((snap(q), hz));
         }
         ramp(&mut out, ret.down[0], &ret.down[1..], (hz, 0.0));
+        land(&mut out, e);
         return out;
     }
     let mut poly = vec![top];
@@ -93,17 +99,22 @@ pub(super) fn profile(a: Point2, ret: &Return) -> Vec<(Point2, f64)> {
         let h = if fall > 1e-12 { hz * ((total - acc) / fall).clamp(0.0, 1.0) } else { 0.0 };
         out.push((snap(w[1]), lattice(h)));
     }
-    if let Some(last) = out.last_mut() {
-        *last = (snap(e), 0.0);
-    }
+    land(&mut out, e);
     out
+}
+
+/// The profile's last vertex on the plane at `e`, unsnapped.
+fn land(out: &mut [(Point2, f64)], e: Point2) {
+    if let Some(last) = out.last_mut() {
+        *last = (e, 0.0);
+    }
 }
 
 /// Feed from where the tool stands on plane `z` along [`profile`] onto
 /// the next pass's start on plane `z`.
 pub(super) fn link(b: &mut PathBuilder, ret: &Return, z: f64, mat_top: f64, m: &Motion) {
     let hz = crate::fed_retract::switch_z(&m.links.approach, mat_top, m.hop_z);
-    link_at_retract(b, ret, z, m.hop_z, m.feed, hz, m.links.approach.retract_feed);
+    link_at_retract(b, ret, z, m.hop_z, m.feed, hz, (m.links.approach.retract_feed, LIFT_RUNGS * m.links.tune.lift()));
 }
 
 fn push_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, feed: f64, high: bool, ret_lift: (f64, Option<f64>)) {
@@ -111,13 +122,15 @@ fn push_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, fe
         // Up, across and down to the lift (fed to switch height if retract_feed is set, #4719).
         let Some(&(top, hz)) = prof.first() else { return };
         let hop = hop_z.max(z + hz);
-        crate::fed_retract::lift_up(b, hop, ret_lift.0, ret_lift.1);
-        b.push(MoveKind::Rapid, Point3::new(top.x, top.y, hop), None);
-        b.push(MoveKind::Rapid, Point3::new(top.x, top.y, lattice(z + hz)), None);
+        super::move_role::tagged(b, MoveRole::AwayLink, |b| {
+            crate::fed_retract::lift_up(b, hop, ret_lift.0, ret_lift.1)
+        });
+        super::move_role::rapid(b, Point3::new(top.x, top.y, hop));
+        super::move_role::rapid(b, Point3::new(top.x, top.y, lattice(z + hz)));
     }
     for &(p, dz) in prof.iter().skip(1) {
         let zz = if dz > 0.0 { lattice(z + dz) } else { z };
-        b.push(MoveKind::Feed, Point3::new(p.x, p.y, zz), Some(feed));
+        super::move_role::floor_feed(b, Point3::new(p.x, p.y, zz), feed);
     }
 }
 
@@ -137,10 +150,11 @@ fn try_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, fee
 /// [`link`] on bare numbers: the hop plane a `high` return rides and
 /// the cutting feed (the 3-D ladder's per-level port, `machining3d::hsm`).
 pub(crate) fn link_at(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: f64) {
-    link_at_retract(b, ret, z, hop_z, feed, hop_z, None);
+    link_at_retract(b, ret, z, hop_z, feed, hop_z, (None, LIFT_RUNGS * DEFAULT_FLOOR_LIFT));
 }
 
-fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: f64, hz: f64, retract_feed: Option<f64>) {
+/// `top`: the height the highest of crossing returns runs at.
+fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: f64, hz: f64, (retract_feed, top): (Option<f64>, f64)) {
     let at = b.at();
     let Some(end) = ret.down.last().or(ret.via.last()).or(ret.up.last()).copied() else {
         return;
@@ -158,15 +172,19 @@ fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: 
         && g <= 0.02
     {
         let hop = hop_z.max(z + 0.1);
-        crate::fed_retract::lift_up(b, hop, hz, retract_feed);
-        b.push(MoveKind::Rapid, Point3::new(end.x, end.y, hop), None);
-        b.push(MoveKind::Plunge, Point3::new(end.x, end.y, z), Some(feed));
+        super::move_role::tagged(b, MoveRole::AwayLink, |b| {
+            crate::fed_retract::lift_up(b, hop, hz, retract_feed)
+        });
+        super::move_role::rapid(b, Point3::new(end.x, end.y, hop));
+        super::move_role::tagged(b, super::move_role::DESCENT, |b| {
+            b.push(MoveKind::Plunge, Point3::new(end.x, end.y, z), Some(feed))
+        });
         return;
     }
     let lift = match gap {
-        Some(g) if g <= 1.5 + 1e-2 || ret.lift >= g - 1e-2 => {
+        Some(g) if g <= top + 1e-2 || ret.lift >= g - 1e-2 => {
             let ceil = g - 0.01;
-            let denom = ret.lift.max(1.5);
+            let denom = ret.lift.max(top);
             lattice((ret.lift * ceil / denom).max(0.005)).min(lattice(ceil))
         }
         _ => ret.lift,
@@ -185,9 +203,13 @@ fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: 
         return;
     }
     let hop = hop_z.max(z + lift);
-    crate::fed_retract::lift_up(b, hop, hz, retract_feed);
-    b.push(MoveKind::Rapid, Point3::new(end.x, end.y, hop), None);
-    b.push(MoveKind::Plunge, Point3::new(end.x, end.y, z), Some(feed));
+    super::move_role::tagged(b, MoveRole::AwayLink, |b| {
+        crate::fed_retract::lift_up(b, hop, hz, retract_feed)
+    });
+    super::move_role::rapid(b, Point3::new(end.x, end.y, hop));
+    super::move_role::tagged(b, super::move_role::DESCENT, |b| {
+        b.push(MoveKind::Plunge, Point3::new(end.x, end.y, z), Some(feed))
+    });
 }
 
 #[cfg(test)]

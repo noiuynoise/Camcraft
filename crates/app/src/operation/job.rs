@@ -142,6 +142,20 @@ pub struct GenJob {
     /// around the part" (#12, `area::whole_model_pocket`). False with no
     /// stock set up, where the model stays the volume to remove.
     pub(super) around_part: bool,
+    /// A 2D Adaptive cleared from a loop set to Outside out to the stock
+    /// contour (`loop_region`).
+    pub(super) outside_loops: bool,
+    /// ... and the user chose no stock contour: the setup stock's outline
+    /// was assumed, and the operation says it.
+    pub(super) setup_stock_assumed: bool,
+    /// A picked stock contour stands for the setup stock in `stock_facets`
+    /// and `stock_aabb`; the operation says that the user declared it.
+    pub(super) stock_declared: bool,
+    /// #1735 / #6102: a 2D Adaptive selection that spells an open-edge
+    /// band or a blind slot (`open_band::spells_band`): its walls and the
+    /// stock (plus the extension) bound the cut, so no plan from the air
+    /// past them is taken under Auto.
+    pub(super) open_band: bool,
     /// #1603: the setup's parts a pocket-family op on the stock must
     /// keep (`keep_law::parts_in_stock`); empty for every other job.
     pub(super) keep_parts: Vec<Triangle>,
@@ -328,8 +342,14 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         }
     }
     let sketch_chamfer = super::chamfer_sketch::is_sketch_chamfer(world, &op.src, &op.params);
+    // A 2D Adaptive with a loop set to Outside has its own region law.
+    let sided = super::loop_region::of_op(world, op);
+    let outside_loops = matches!(&sided, Some(Ok(s)) if s.around_stock);
+    let setup_stock_assumed = outside_loops && matches!(&op.params, OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } if loops.setup_stock_assumed());
     let sketch_plasma_flag = super::plasma_sketch::is_sketch_plasma(world, &op.src, &op.params);
-    let picked_region = if sketch_mark.is_some()
+    let picked_region = if let Some(sided) = sided {
+        Some(sided.map(|s| s.region))
+    } else if sketch_mark.is_some()
         || sketch_chamfer
         || sketch_plasma_flag
         || super::contour_sketch::is_sketch_contour(world, &op.src, &op.params)
@@ -454,6 +474,31 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         stock_facets = Some(facets);
         stock_aabb = Some(aabb);
         analytic_stock = true;
+    }
+    // A picked stock contour is trusted: it is the stock in XY for the
+    // planner and every check that reads stock, the setup stock's height
+    // stays (docs/decisions/adaptive-stock-contour.md).
+    let mut stock_declared = false;
+    if let Some(made) = super::stock_contour::declared(world, setup, &op.params) {
+        let region = made?;
+        // Wholly inside the part: no stock stands outside it, whatever the loops say.
+        if !matches!(op.src, SrcRef::Stock)
+            && let Some(part) = super::stock_contour::silhouette(&material.facets)
+            && region.difference(&part)?.area() <= super::loop_paint::TOUCH_AREA
+        {
+            return Err(GenError::Invalid(
+                "the picked stock contour lies wholly inside the part - nothing of the stock stands outside it; pick the contour of the stock that is left".into(),
+            ));
+        }
+        let Some((lo, hi)) = stock_aabb else {
+            return Err(GenError::Invalid("a picked stock contour takes its height from the setup stock, and this setup has no stock".into()));
+        };
+        stock_facets = Some(super::stock_contour_prism::prism(&region, lo.z, hi.z)?);
+        if let Some((a, b)) = region.bounds() {
+            stock_aabb = Some((Point3::new(a.x, a.y, lo.z), Point3::new(b.x, b.y, hi.z)));
+        }
+        analytic_stock = false;
+        stock_declared = true;
     }
     let carried_overhang = carried.overhang;
     let prior_staged = match &op.params {
@@ -641,6 +686,10 @@ pub fn collect_job(world: &World, op: &Operation, op_name: &str) -> Result<GenJo
         rotary_axis,
         part_solid,
         around_part,
+        outside_loops,
+        setup_stock_assumed,
+        stock_declared,
+        open_band: matches!(op.params, OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. }) && !super::loop_region::has_outside(&op.params) && super::open_band::spells_band(world, op),
         keep_parts,
         keep_bodies,
         neighbour_parts: super::keep_law::neighbour_parts(world, setup, &op.params, &op.src, part_solid),

@@ -221,6 +221,17 @@ pub struct VerifyContext<'a> {
     /// `None` - every prism stock and every kind that names none - keeps
     /// the law silent and every stored verdict byte-identical.
     pub thin_stock: Option<super::thin_stock::ThinStock<'a>>,
+    /// Whether the tool cuts at its centre (law (d5), V2): `Some(false)`
+    /// arms the check that no axial feed plunge enters standing stock;
+    /// `None` - the tool is not stated - keeps the law silent and every
+    /// stored verdict byte-identical.
+    pub center_cutting: Option<bool>,
+    /// The Steered 2D Adaptive's lead law (user DD2, DE): `Some` lets a
+    /// role-Lead move cut stock under the load law ([`LeadLaw::load`])
+    /// instead of law V1's link reading, and exempts a Lead from law (a)
+    /// against an EARLIER Cut at the same Z. `None` - every other
+    /// operation - keeps both laws and every stored verdict byte-identical.
+    pub lead_law: Option<LeadLaw>,
     /// Every solid the corner-max [`Self::stock_top_z`] was raised over,
     /// in the path's frame (#4816; #5645 review: the stock and the part,
     /// not the stock alone). A stock conviction from that cap is dropped
@@ -228,6 +239,14 @@ pub struct VerifyContext<'a> {
     /// is a closed shell. A miss of that reading keeps the hit. Empty
     /// keeps the corner cap, the reading every upright call already had.
     pub cap_solids: &'a [&'a [crate::geometry::Triangle]],
+}
+
+/// See [`VerifyContext::lead_law`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LeadLaw {
+    /// The most radial engagement a Lead move may meet, as a share of the
+    /// tool diameter (the operation's target load).
+    pub load: f64,
 }
 
 /// The inert tool of [`VerifyContext::default`].
@@ -273,6 +292,8 @@ impl Default for VerifyContext<'_> {
             plunge_stepdown: None,
             level_stepdown: None,
             thin_stock: None,
+            center_cutting: None,
+            lead_law: None,
             cap_solids: &[],
         }
     }

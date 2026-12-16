@@ -155,7 +155,9 @@ pub(super) fn edit_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Va
     let name = req_str(a, "name")?;
     let key = find_op(env, name)?;
     let after = opt_str(a, "after")?.map(super::program_entry_tools::parse_after).transpose()?;
-    let patch = a.get("params");
+    // A 2D Adaptive's stock contour picks are read into the project's shape first.
+    let patch = a.get("params").map(|p| super::stock_contour_tool::friendly(env, p)).transpose()?;
+    let patch = patch.as_ref();
     if patch.is_none() && after.is_none() {
         return Err("\"params\" or \"after\" is required".into());
     }

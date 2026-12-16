@@ -125,7 +125,7 @@ fn detects_protected_edge_contact_between_vertical_arc_samples() {
         cutter,
         clearance: 0.0,
     };
-    let path = Toolpath {
+    let path = Toolpath { roles: Vec::new(),
         moves: vec![xz_arc],
         cycles: vec![],
         notes: vec![],

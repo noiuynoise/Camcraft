@@ -18,7 +18,9 @@ pub enum AdaptiveMethod {
 }
 
 impl AdaptiveMethod {
-    /// Every method, in the order the page lists them.
+    /// Every method, in the order the page lists them. The steered
+    /// planner is not a method: it is its own operation, Steered 2D
+    /// Adaptive (`OpParams::SteeredAdaptive2D`).
     pub const ALL: [AdaptiveMethod; 2] = [AdaptiveMethod::Spiral, AdaptiveMethod::Trochoidal];
 
     /// The name the page and the notes use.

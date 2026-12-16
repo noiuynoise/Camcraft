@@ -17,6 +17,7 @@ mod edit;
 mod edit_links;
 mod field_refusal;
 mod gates;
+mod stock_contour_gate;
 mod gates_heights;
 mod generate;
 mod geometry;

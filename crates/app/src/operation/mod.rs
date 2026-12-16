@@ -218,7 +218,9 @@ use patch_ring::push_patch_ring;
 mod stitch_cross;
 use stitch_cross::*;
 mod open_band;
+pub use open_band::ADAPTIVE_AUTO_IN_BAND;
 mod open_edge;
+mod adaptive_part_air;
 mod run_out;
 use run_out::*;
 mod area;
@@ -258,6 +260,20 @@ pub use sketch_memo::{display_heights, sketch_chain_info_builds, sketch_chain_in
 mod contour_sketch;
 mod contour_sketch_open;
 mod contour_chain_rows;
+mod loop_rows;
+pub(crate) use loop_rows::{conflict as loop_rows_conflict, reconcile as reconcile_loop_rows};
+// The region of a 2D Adaptive with a loop set to Outside.
+mod loop_arrows;
+pub use loop_arrows::{LoopArrow, loop_mates, loop_side_arrows};
+mod loop_paint;
+mod loop_picks;
+mod loop_region;
+mod stock_contour;
+mod stock_contour_close;
+mod stock_contour_pick;
+mod stock_contour_prism;
+mod stock_contour_view;
+pub use stock_contour_view::{StockContourRow, stock_contour_rows};
 pub(crate) use contour_chain_rows::{reconcile_chain_rows, side_edit_sane, side_pick_sane};
 mod chamfer_edge_z;
 mod chamfer_sketch;
@@ -322,6 +338,8 @@ mod rest_op_tests;
 mod predrilled_entry_tests;
 #[cfg(test)]
 mod authored_law_tests;
+#[cfg(test)]
+mod area_sliver_tests;
 mod rotary_law;
 mod rotary_window;
 pub(crate) mod spindle_law;

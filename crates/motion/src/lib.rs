@@ -23,6 +23,7 @@
 extern crate self as camcraft_motion;
 
 pub mod stock_top_frame;
+pub mod adaptive_tune;
 pub mod approach;
 /// Host-independent trigonometry (#4604, #6919).
 pub(crate) mod det_trig;

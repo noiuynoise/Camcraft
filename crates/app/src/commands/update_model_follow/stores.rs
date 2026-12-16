@@ -10,6 +10,11 @@
 //! | `OpParams::Deburr::exclude_edges` | `project/params.rs`, `params_impl.rs` |
 //! | `OpParams::MultiAxisDeburr::exclude_edges` | `project/multiaxis_deburr_dto.rs` |
 //!
+//! A 2D Adaptive's loop sides (`AdaptiveLoops::sides`) name picks of
+//! `Operation::src` again, to say which side of them is cut. They are not
+//! picks of their own: they are not visited (a pick is followed and
+//! reported one time), and the mutable walk moves them with the source.
+//!
 //! The per-kind stores of the sinker, the probe and the ruled wire hold
 //! coordinates (`PathPicks`, targets), not feature ids; heights read the
 //! selection and hold no picks of their own. `Operation` and
@@ -85,7 +90,18 @@ pub(super) fn for_each_pick_mut(op: &mut Operation, mut f: impl FnMut(&mut GeoSe
         spindle_rpm: _,
     } = op;
     if let SrcRef::Selection(items) = src {
+        let before = match params {
+            OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } if !loops.sides.is_empty() => items.clone(),
+            _ => Vec::new(),
+        };
         items.iter_mut().for_each(&mut f);
+        if let OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } = params {
+            for row in &mut loops.sides {
+                if let Some(now) = before.iter().position(|g| *g == row.pick).and_then(|i| items.get(i)) {
+                    row.pick = now.clone();
+                }
+            }
+        }
     }
     let AreaControls {
         containment: _,
@@ -238,6 +254,21 @@ mod tests {
             let after: Vec<u64> = before.iter().map(|i| i + 100).collect();
             assert_eq!(ids(&op), after, "{kind:?}");
         }
+    }
+
+    /// A loop side follows the pick it speaks of, and is not a second pick.
+    #[test]
+    fn a_loop_side_moves_with_its_pick_and_is_not_visited() {
+        let mut op = op_of(OpType::Adaptive2D);
+        if let OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } = &mut op.params {
+            loops.set_side(&pick(1), crate::operation::LoopSide::Outside);
+        }
+        assert_eq!(ids(&op), vec![1, 2, 3, 4]);
+        for_each_pick_mut(&mut op, |g| g.feature = FeatureSel::Face(g.feature.id() + 100));
+        assert_eq!(op.src, SrcRef::Selection(vec![pick(101)]));
+        let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = &op.params else { panic!("the kind stays") };
+        assert_eq!(loops.side_of(&pick(101)), crate::operation::LoopSide::Outside);
+        assert_eq!(loops.sides.len(), 1);
     }
 
     #[test]

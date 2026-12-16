@@ -358,7 +358,7 @@ fn fit_width(grown: &Region, piece: &Region, reach: f64) -> Result<f64, GenError
 }
 
 /// All the part material of `facets` standing above each of `planes`.
-fn standing(facets: &[Triangle], planes: &[f64]) -> Result<Region, GenError> {
+pub(super) fn standing(facets: &[Triangle], planes: &[f64]) -> Result<Region, GenError> {
     let mut all = Region::empty();
     for &z in planes {
         all = all.union(&slice::material_overhead(facets, z).map_err(from_slice)?)?;

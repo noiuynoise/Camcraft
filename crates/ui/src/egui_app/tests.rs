@@ -253,6 +253,8 @@ mod untouched_fields_setup;
 mod untouched_fields_tools;
 // #1509: 2D Adaptive's Method choice on the Passes tab.
 mod adaptive_method;
+mod adaptive_loop_side;
+mod adaptive_stock_contour;
 mod pass_start;
 mod adaptive3d_method;
 // #661: every operation kind wears its own SVG-mastered glyph.

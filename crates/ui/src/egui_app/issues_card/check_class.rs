@@ -32,6 +32,9 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::ShankEnclosure { .. }
         | Warning::SweepHit { .. }
         | Warning::RapidInStock { .. }
+        | Warning::FeedLinkInStock { .. }
+        | Warning::LeadOverLoad { .. }
+        | Warning::AirDescentHitsStock { .. }
         | Warning::RapidInPart { .. }
         | Warning::CenterCutPlunge { .. }
         | Warning::FirstTraverseLow { fixture: false, .. }
@@ -67,6 +70,13 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::PlungeIntoStock { .. }
         | Warning::StandInDive { .. }
         | Warning::EngagementExceeded { .. }
+        | Warning::SetupStockAssumed { .. }
+        | Warning::StockDeclared { .. }
+        | Warning::CornerLeft { .. }
+        | Warning::SteeredStopped { .. }
+        | Warning::SteeredLaneClosed { .. }
+        | Warning::SteeredLeadStraight { .. }
+        | Warning::AreaLeftUncut { .. } => CheckClass::Advisory,
         | Warning::RestMaterialLeft { .. } => CheckClass::Advisory,
     }
 }
@@ -110,6 +120,16 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::EngagementExceeded { at: 0, measured_deg: 120.0, limit_deg: 90.0 },
         Warning::StandInDive { at: 0, dives: 1 },
         Warning::RapidNotJudged { at: 0 },
+        Warning::FeedLinkInStock { at: 0, mm: 1.0 },
+        Warning::AirDescentHitsStock { at: 0, mm: 1.0 },
+        Warning::SetupStockAssumed { at: 0 },
+        Warning::StockDeclared { at: 0 },
+        Warning::AreaLeftUncut { at: 0, x_mm: 20.0, y_mm: 25.4, z_mm: 0.0, width_mm: Some(5.105), tool_mm: 10.0, leave_mm: 0.0 },
+        Warning::CornerLeft { at: 0, x_mm: -5.0, y_mm: -5.0, z_mm: 0.0, area_mm2: 10.5, share_pct: 0.2, radius_mm: 2.0 },
+        Warning::SteeredStopped { at: 0, rest_pct: 3.0 },
+        Warning::SteeredLaneClosed { at: 0, share_pct: 1.0 },
+        Warning::SteeredLeadStraight { at: 0, count: 2 },
+        Warning::LeadOverLoad { at: 0, pct: 30.0, limit_pct: 20.0 },
         Warning::RestUnformed { at: 0, mm: 0.4 },
         Warning::RestMaterialLeft { at: 0, area_mm2: 1.5 },
         Warning::EnvelopeUnjudged { at: 0, why: camcraft_app::verify::EnvelopeUnjudgedWhy::ScanRefused },
@@ -160,6 +180,16 @@ mod tests {
             Warning::RestUnformed { .. } => 31,
             Warning::RestMaterialLeft { .. } => 33,
             Warning::EnvelopeUnjudged { .. } => 34,
+            Warning::AreaLeftUncut { .. } => 41,
+            Warning::FeedLinkInStock { .. } => 42,
+            Warning::AirDescentHitsStock { .. } => 43,
+            Warning::SetupStockAssumed { .. } => 45,
+            Warning::CornerLeft { .. } => 44,
+            Warning::StockDeclared { .. } => 46,
+            Warning::SteeredStopped { .. } => 47,
+            Warning::SteeredLaneClosed { .. } => 48,
+            Warning::SteeredLeadStraight { .. } => 49,
+            Warning::LeadOverLoad { .. } => 50,
         }
     }
 

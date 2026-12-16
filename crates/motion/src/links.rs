@@ -12,6 +12,7 @@
 //! laws (what proves a keep-down link, what is named when it lifts) are
 //! ours; no vendor material consulted (Clean-Room Protocol).
 
+pub use crate::adaptive_tune::AdaptiveTune;
 pub use crate::approach::{Approach, Compensation, HOLE_EXISTS, TypedHole};
 pub use crate::feed_start::FeedStart;
 use crate::cl::{MoveKind, PathBuilder};
@@ -72,6 +73,10 @@ pub struct Links {
     /// rest of the Lead in / Lead out section; [`Approach::DEFAULT`] is
     /// every file before them.
     pub approach: Approach,
+    /// 2D Adaptive's settings over its planners (2D Adaptive plan A8, A9).
+    /// No file key and no page row of the links: generation copies the
+    /// operation's own here, and only the 2D Adaptive planners read it.
+    pub tune: AdaptiveTune,
 }
 
 /// The ramp transition's default maximum angle, degrees: a gentle
@@ -98,6 +103,7 @@ impl Links {
         pass: Link::Retract,
         max_stay_down: 0.0,
         approach: Approach::DEFAULT,
+        tune: AdaptiveTune::NONE,
     };
 
     /// The 3-D roughing ladder's default: its pass links have always

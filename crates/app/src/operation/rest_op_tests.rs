@@ -68,8 +68,9 @@ fn the_rest_group_moves_the_stamp() {
     assert_eq!(on, digest(&pocket(Some(PREV))), "the stamp is a function");
 }
 
-fn adaptive(rest: Option<RestParams>) -> OpParams {
+pub(super) fn adaptive(rest: Option<RestParams>) -> OpParams {
     OpParams::Adaptive2D {
+        tune: Default::default(),
         rest,
         blend_radius: None,
         blend_turns: false,
@@ -93,6 +94,7 @@ fn adaptive(rest: Option<RestParams>) -> OpParams {
         corner_relief: Default::default(),
         pass_start: Default::default(),
         picks: Default::default(),
+        loops: Default::default(),
     }
 }
 

@@ -5,6 +5,14 @@ pub(super) fn check_and_apply(world: &World, mut file: ProjectFile) -> Result<Ve
     // before any entity touches the world. Anything newer than this build
     // remains refused. The chain must run its steps sequentially - a v1
     // file passes through v2's effects before v3's are applied.
+    // The loop side step (v102) adds two 2D Adaptive keys to the current
+    // project shape; read them natively. Such a file may also hold the
+    // records of each earlier conditional step.
+    if file.version == super::loop_side_dto::LOOP_SIDE_PROJECT_VERSION
+        && super::loop_side_dto::LOOP_SIDE_PROJECT_VERSION > PROJECT_VERSION
+    {
+        file.version = PROJECT_VERSION;
+    }
     // #3368: a tip-form file reads as the v78 file it is (file.rs); #5172's v101 reads natively.
     file.version = super::op_spindle_version::read_natively(super::tip_form_read_version(file.version));
     // #6509 (v100), then #6132 (v99) and #4718 (v98): conditional steps read natively.

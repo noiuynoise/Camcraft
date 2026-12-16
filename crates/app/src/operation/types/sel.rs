@@ -390,6 +390,11 @@ pub enum OpType {
     /// area (see [`crate::multiaxis::rotary_guided`]). Appended: stored
     /// kind ids never move.
     RotaryGuided,
+    /// Steered 2D Adaptive: the engagement-steered planner as its own
+    /// catalog name, beside 2D Adaptive (see
+    /// [`crate::machining2d::adaptive_op_steered`]). Appended: stored kind
+    /// ids never move; the menu lists it in the 2D section by its row.
+    SteeredAdaptive2D,
 }
 
 impl core::fmt::Display for OpType {

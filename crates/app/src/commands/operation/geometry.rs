@@ -8,7 +8,7 @@ use flecs_ecs::prelude::World;
 use crate::commands::{Command, CommandError};
 use crate::geometry::feature;
 use crate::model;
-use crate::operation::{ChainOverride, FeatureSel, GeoSel, SrcRef};
+use crate::operation::{ChainOverride, FeatureSel, GeoSel, LoopSideRow, OpParams, SrcRef};
 use crate::schema::Operation;
 
 /// Set which features an operation machines - the pick list behind
@@ -25,7 +25,18 @@ pub struct SetOperationGeometry {
 
 impl SetOperationGeometry {
     pub fn new(world: &World, name: &str, items: Vec<GeoSel>) -> Result<Self, CommandError> {
-        Self::build(world, name, items, None)
+        Self::build(world, name, items, None, None)
+    }
+
+    /// Replace the picks of a 2D Adaptive and the machined side of each, as
+    /// one undoable command. A pick with no row is Inside.
+    pub fn with_loop_sides(
+        world: &World,
+        name: &str,
+        items: Vec<GeoSel>,
+        sides: Vec<LoopSideRow>,
+    ) -> Result<Self, CommandError> {
+        Self::build(world, name, items, None, Some(sides))
     }
 
     /// #1864: atomically replace geometry picks and Contour per-chain overrides
@@ -36,7 +47,7 @@ impl SetOperationGeometry {
         items: Vec<GeoSel>,
         overrides: Vec<ChainOverride>,
     ) -> Result<Self, CommandError> {
-        Self::build(world, name, items, Some(overrides))
+        Self::build(world, name, items, Some(overrides), None)
     }
 
     fn build(
@@ -44,6 +55,7 @@ impl SetOperationGeometry {
         name: &str,
         items: Vec<GeoSel>,
         overrides: Option<Vec<ChainOverride>>,
+        sides: Option<Vec<LoopSideRow>>,
     ) -> Result<Self, CommandError> {
         let Some(entity) = model::find_by_name(world, name) else {
             return Err(CommandError::NotFound(name.to_string()));
@@ -71,30 +83,49 @@ impl SetOperationGeometry {
             valid_pick(world, g)?;
         }
         let src = SrcRef::Selection(deduped);
-        super::gates::sketch_gate(world, prev.setup.as_deref(), &src, &prev.params)?;
+        // The sides of the new picks are part of what the doors below read.
+        let mut base = prev.params.clone();
+        let explicit_sides = sides.is_some();
+        if let Some(rows) = sides {
+            let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = &mut base else {
+                return Err(CommandError::Invalid(format!(
+                    "the side of a picked loop applies to 2D Adaptive only, not {}",
+                    base.kind()
+                )));
+            };
+            if let Some(why) = crate::operation::loop_rows_conflict(world, &rows) {
+                return Err(CommandError::Invalid(why));
+            }
+            loops.sides.clear();
+            for row in &rows {
+                loops.set_side(&row.pick, row.side);
+            }
+        }
+        crate::operation::reconcile_loop_rows(&src, &mut base);
+        super::gates::sketch_gate(world, prev.setup.as_deref(), &src, &base)?;
         // A re-pick moves every From: Selection height (M11.3 A): the
         // new picks must answer them, in order, before the swap lands.
         // Params that never read the selection pass exactly as before.
         let mut reads_sel = false;
-        prev.params.for_each_height(|h| reads_sel |= h.reference.is_selection());
+        base.for_each_height(|h| reads_sel |= h.reference.is_selection());
         if reads_sel {
-            super::gates::heights_gate(world, prev.setup.as_deref(), &src, &prev.params)?;
+            super::gates::heights_gate(world, prev.setup.as_deref(), &src, &base)?;
         }
         // A pocket-family pick that bounds no area from above is refused
         // here, at the pick, with the fix - Generate stays the backstop.
-        super::gates::area_gate(world, prev.setup.as_deref(), &src, &prev.params)?;
+        super::gates::area_gate(world, prev.setup.as_deref(), &src, &base)?;
         // A probe's pick seeds its touch (#171) in this same command, so
         // one undo takes back the pick and the seed together; a pick the
         // probe cannot touch is refused here, by name.
-        let mut params = match crate::operation::probe_from_picks(world, prev.setup.as_deref(), &prev.params, src_items(&src)) {
+        let mut params = match crate::operation::probe_from_picks(world, prev.setup.as_deref(), &base, src_items(&src)) {
             Some(seeded) => seeded.map_err(CommandError::Invalid)?,
-            None => prev.params.clone(),
+            None => base.clone(),
         };
         // #1504: a Slot's picks seed the slot that fills them, in this
         // same command - one undo takes back the pick and the seed.
         params = crate::operation::slot_from_picks(world, prev.setup.as_deref(), &params, src_items(&src)).unwrap_or(params);
         super::gates::slot_gate(world, prev.setup.as_deref(), &src, &params, &prev.tool)?;
-        let explicit_rows = overrides.is_some();
+        let explicit_rows = overrides.is_some() || explicit_sides;
         if let Some(ovs) = overrides {
             if let Some(chain_overrides) = params.chain_overrides_mut() {
                 *chain_overrides = ovs;

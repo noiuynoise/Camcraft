@@ -60,6 +60,7 @@ mod state_geometry_pick;
 mod pick_overlap;
 pub mod browser_files;
 pub mod boundary_viz;
+pub mod loop_side_viz;
 pub(crate) mod chamfer_side_viz;
 pub mod slot_manual_viz;
 pub mod plate_viz;
@@ -141,6 +142,7 @@ pub mod points_pick;
 pub mod start_exit_pick;
 // #6098: the Geometry tab's hole pick (one hole in or out of the list).
 pub mod hole_pick;
+pub mod stock_contour_pick;
 // #6099: modifier-click toggle and Select-all for geometry picks.
 pub mod geo_pick_toggle;
 pub mod wire_sync_pick;

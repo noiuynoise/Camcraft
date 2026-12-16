@@ -96,7 +96,7 @@ impl OpParams {
             OpParams::Face { tilt, .. }
             | OpParams::Contour { tilt, .. }
             | OpParams::Pocket { tilt, .. }
-            | OpParams::Adaptive2D { tilt, .. }
+            | OpParams::Adaptive2D { tilt, .. } | OpParams::SteeredAdaptive2D { tilt, .. }
             | OpParams::Offset2D { tilt, .. }
             | OpParams::Engrave { tilt, .. }
             | OpParams::Chamfer2D { tilt, .. }

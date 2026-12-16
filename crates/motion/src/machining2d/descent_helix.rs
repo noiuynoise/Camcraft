@@ -31,7 +31,7 @@ pub(super) fn plan_helix(
     }
     let room: &Region = l.cen.room();
     let mut why = "the widened disc fits nowhere at this level";
-    for r in m.links.approach.helix_radii(m.helix_radius) {
+    for r in m.helix_radii_at(e) {
         let Some(t) = helix_turns(from - z, r, pitch_of(r)) else {
             why = "the helix pitch asks too many turns";
             continue;

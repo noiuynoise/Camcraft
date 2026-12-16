@@ -265,5 +265,6 @@ fn splice(mut path: Toolpath, swaps: Vec<(usize, usize, Vec<Move>)>) -> Toolpath
         c.last = index.get(c.last).copied().unwrap_or(c.last);
     }
     path.moves = moves;
+    path.roles.clear(); // moves were dropped: a wrong role is worse than none
     path
 }

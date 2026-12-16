@@ -56,6 +56,7 @@ pub(super) fn trochoid_passes(center: &Region, p: &PocketParams) -> Result<Troch
         bore: r + hr,
         helix_r: hr,
         smooth: r * SMOOTH_PER_R,
+        tune: p.links.tune,
     };
     let reach = center.offset(r)?;
     let pl = plan_trochoid(&reach, center, &spec)?;
@@ -74,6 +75,6 @@ pub(super) fn trochoid_passes(center: &Region, p: &PocketParams) -> Result<Troch
         return Ok(Err(format!("would leave {:.1}% of the area standing", rest * 100.0)));
     }
     notes.extend(pl.notes);
-    let room = EntryRoom { seed, clear: boundary_dist(center, seed) - 1e-6, helix_r: hr, tess };
+    let room = EntryRoom { seed, clear: boundary_dist(center, seed) - 1e-6, helix_r: hr, tess, in_air: false, restart_r: None, vleads: None };
     Ok(Ok((pl.passes, notes, room, pl.joins)))
 }

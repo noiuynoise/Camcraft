@@ -118,6 +118,9 @@ pub(super) fn settle(entities: &mut [EntityDto], from: u32) -> Vec<String> {
             lift: None,
             return_feed: None,
             loop_width: None,
+            min_cutting_radius: None,
+            microlift_height: None,
+            link_feed: None,
             blend_turns,
             blend_radius,
             // #1446: the Pocket's rest group is not carried (noted above):
@@ -127,6 +130,8 @@ pub(super) fn settle(entities: &mut [EntityDto], from: u32) -> Vec<String> {
             tilt,
             pass_start: PassStartDto::Auto,
             picks,
+            loop_sides: Vec::new(),
+            stock_contour: Vec::new(),
         };
         // Adaptive2D uses its own kind tag in the generation stamp digest.
         op.stamp = None;

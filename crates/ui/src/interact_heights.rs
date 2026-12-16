@@ -24,7 +24,7 @@ pub(crate) fn hop_height(draft: &OpParams) -> Option<Height> {
         operation::OpParams::Contour { retract_z, .. } => Some(*retract_z),
         operation::OpParams::Pocket { retract_z, .. }
         // The roughing twins hop like their parent ladder (M2.4 A).
-        | operation::OpParams::Adaptive2D { retract_z, .. }
+        | operation::OpParams::Adaptive2D { retract_z, .. } | operation::OpParams::SteeredAdaptive2D { retract_z, .. }
         | operation::OpParams::Offset2D { retract_z, .. }
         | operation::OpParams::Pocket3D { retract_z, .. }
         | operation::OpParams::Finish3D { retract_z, .. }

@@ -256,9 +256,10 @@ impl OpParams {
                 optimal_load,
                 method,
                 troch,
+                tune,
                 rest,
                 tilt,
-                pass_start, picks: _
+                pass_start, picks: _, loops
             } => {
                 w(h, *stepover);
                 w(h, *stock_to_leave);
@@ -299,6 +300,7 @@ impl OpParams {
                         w(h, troch.loop_width.unwrap_or(-1.0));
                     }
                 }
+                digest_loops::write_tune(tune, h);
                 // #1733: written only when ON, as for the pocket.
                 if *blend_turns {
                     h.write_u8(0xB1);
@@ -312,7 +314,9 @@ impl OpParams {
                 write_rest(rest, h, false);
                 write_corner_relief(corner_relief, h);
                 digest::write_pass_start(*pass_start, h);
+                digest_loops::write_loops(loops, h);
             }
+            OpParams::SteeredAdaptive2D { .. } => digest_loops::write_steered(self, world, setup, src, h),
             OpParams::Offset2D { .. }
             | OpParams::Slot { .. }
             | OpParams::TrochoidalSlot { .. }
@@ -387,6 +391,7 @@ pub(super) fn write_chain_overrides(h: &mut impl Hasher, chain_overrides: &[supe
 }
 
 mod digest;
+mod digest_loops;
 mod mill2d;
 mod mill3d;
 mod multiaxis;

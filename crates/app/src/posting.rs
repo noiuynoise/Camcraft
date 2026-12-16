@@ -1466,6 +1466,12 @@ impl HeightRefs for OpParams {
                 top_z,
                 bottom_z,
                 ..
+            } | OpParams::SteeredAdaptive2D {
+                clearance_z,
+                retract_z,
+                top_z,
+                bottom_z,
+                ..
             }
             | OpParams::Offset2D {
                 clearance_z,

@@ -7,7 +7,7 @@
 //! plan law M8.1 wrote for dive links. No vendor material consulted.
 
 use crate::approach::CENTER_CUT_REFUSAL;
-use crate::cl::{MoveKind, PathBuilder};
+use crate::cl::PathBuilder;
 use crate::entry::{Entry3D, chord_hits_plan};
 use crate::geo2d::{Point2, Region};
 use crate::geometry::Point3;
@@ -72,6 +72,11 @@ pub(super) fn descend(
 ) -> Cuts {
     let cur = b.at();
     let leg = Point2::new(cur.x, cur.y);
+    if let Some(&e) = lv.pass.first()
+        && super::vlead::seat(b, e, lv.z, tz, lv.mat_top, m).is_some()
+    {
+        return Vec::new();
+    }
     match cert {
         Some(cen) => {
             let l = Lvl { cen, passes: lv.passes, pass: lv.pass, walk: lv.walk, mat_top: lv.mat_top, lift_mat_top: lv.lift_mat_top };
@@ -97,8 +102,15 @@ pub(super) fn descend(
             // #5784: a centre-cutting tool's dive here stands in for the
             // selected helix, ramp or arc: named and warned, not a note only.
             super::entry_warn::no_room_dive(b, m, arm, *e, lv.z, lv.mat_top);
-            b.push(MoveKind::Rapid, Point3::new(e.x, e.y, tz), None);
-            feed_down(b, *e, lv.z, lv.mat_top, m, m.links.approach.plunge(m.plunge_feed));
+            super::move_role::rapid(b, Point3::new(e.x, e.y, tz));
+            feed_down(
+                b,
+                *e,
+                lv.z,
+                lv.mat_top,
+                m,
+                m.links.approach.plunge(m.plunge_feed),
+            );
             Vec::new()
         }
     }
@@ -185,8 +197,9 @@ pub(super) fn level_link(
     let at = Point2::new(cur.x, cur.y);
     let up = st.feed_up.take();
     let lift = |b: &mut PathBuilder, to: f64| {
-        crate::fed_retract::feed_up(b, up, to);
-        crate::fed_retract::lift_approach(b, to, lv.lift_mat_top, m.hop_z, &m.links.approach);
+        super::vlead::level_exit(b, m);
+        super::move_role::tagged(b, crate::cl::MoveRole::AwayLink, |b| crate::fed_retract::feed_up(b, up, to));
+        super::move_role::away_lift(b, to, lv.lift_mat_top, m.hop_z, &m.links.approach);
     };
     let dove = match (m.links.level, cert) {
         (Link::Clearance | Link::Auto, _) => {
@@ -214,7 +227,7 @@ pub(super) fn level_link(
                     }
                 }) {
                 Ok(()) => {
-                    b.push(MoveKind::Feed, Point3::new(s.x, s.y, lv.prev_z), Some(m.feed));
+                    super::move_role::link_feed(b, Point3::new(s.x, s.y, lv.prev_z), m);
                     push_held(b, up, &d, &l, lv.z, lv.prev_z, m)
                 }
                 Err(why) => {
@@ -253,12 +266,20 @@ pub(super) fn pass_link(b: &mut PathBuilder, lv: &LevelWalk, m: &Motion, cert: O
         }
         (Some(rl), _) => Some(super::ring_links::link(b, rl, m, cert, &[passes, &st.level], e, z)),
         (None, Link::KeepDown) => Some(
-            cert.map_or(Err(NOT_PROVED), |c| link_proof(c, &[passes, &st.level], at, e, &m.links))
-                .and_then(|()| if !m.cleared_links || through_cut(b, at, e, z, m.tool_r()) { Ok(()) } else { Err(NOT_PROVED) })
-                .map(|()| {
-                    b.push(MoveKind::Feed, Point3::new(e.x, e.y, z), Some(m.feed));
-                    vec![at, e]
-                }),
+            cert.map_or(Err(NOT_PROVED), |c| {
+                link_proof(c, &[passes, &st.level], at, e, &m.links)
+            })
+            .and_then(|()| {
+                if !m.cleared_links || through_cut(b, at, e, z, m.tool_r()) {
+                    Ok(())
+                } else {
+                    Err(NOT_PROVED)
+                }
+            })
+            .map(|()| {
+                super::move_role::link_feed(b, Point3::new(e.x, e.y, z), m);
+                vec![at, e]
+            }),
         ),
         (None, _) => None,
     };
@@ -282,7 +303,7 @@ pub(super) fn pass_link(b: &mut PathBuilder, lv: &LevelWalk, m: &Motion, cert: O
     };
     // The climb-and-dive every planar ladder has posted between passes:
     // the floor its neighbours already cleared, crossed in air.
-    crate::fed_retract::lift_approach(b, plane, lv.lift_mat_top, m.hop_z, &m.links.approach);
+    super::move_role::away_lift(b, plane, lv.lift_mat_top, m.hop_z, &m.links.approach);
     // M11.3 (the centre-cutting law between passes): a tool that may not
     // plunge into solid enters a pass start its neighbours have not
     // cleared like a level - the helix onto it, else the ramp along the
@@ -358,8 +379,9 @@ pub(super) fn pass_link(b: &mut PathBuilder, lv: &LevelWalk, m: &Motion, cert: O
         }
         super::entry_warn::no_room_dive(b, m, m.entry, e, z, mat_top);
     }
-    b.push(MoveKind::Rapid, Point3::new(e.x, e.y, plane), None);
-    feed_down(b, e, z, mat_top, m, m.plunge_feed);
+    // A tool that is not centre-cutting goes down beside a film its rim
+    // would meet at `e`, never into it.
+    st.level.extend(super::plunge_seat::down(b, e, z, plane, mat_top, m, cert, passes));
 }
 
 /// #3316: does the chord `a -> s` at `z` run through material this path

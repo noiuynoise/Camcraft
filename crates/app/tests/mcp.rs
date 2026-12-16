@@ -134,6 +134,11 @@ mod sheet_report;
 // #4303: the 2D Contour finish sequence and finish feed.
 #[path = "mcp/contour_finish.rs"]
 mod contour_finish;
+// The side of each picked loop of a 2D Adaptive.
+#[path = "mcp/loop_side.rs"]
+mod loop_side;
+#[path = "mcp/stock_contour.rs"]
+mod stock_contour;
 // #6822: 2D Contour links stay-down ramp and omitted links defaults.
 #[path = "mcp/contour_links.rs"]
 mod contour_links;

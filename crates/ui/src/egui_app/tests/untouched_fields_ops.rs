@@ -37,14 +37,14 @@ fn adaptive_optimal_load_left_untouched_keeps_the_draft() {
     let mut h = shell_harness();
     let cur = h.state().state.op_ui.params.clone();
     let mut params = crate::operations::retype(&cur, 5);
-    if let OpParams::Adaptive2D { optimal_load, .. } = &mut params {
+    if let OpParams::Adaptive2D { optimal_load, .. } | OpParams::SteeredAdaptive2D { optimal_load, .. } = &mut params {
         *optimal_load = LOAD;
     }
     h.state_mut().state.op_ui.params = params;
     h.state_mut().state.op_tab = super::super::op_tabs::SEC_PASSES;
     h.run_steps(3);
     pin(&mut h, super::super::load_field::OPTIMAL_LOAD_LABEL);
-    let OpParams::Adaptive2D { optimal_load, .. } = &h.state().state.op_ui.params else { panic!("2D Adaptive draft") };
+    let (OpParams::Adaptive2D { optimal_load, .. } | OpParams::SteeredAdaptive2D { optimal_load, .. }) = &h.state().state.op_ui.params else { panic!("2D Adaptive draft") };
     assert_eq!(optimal_load.to_bits(), LOAD.to_bits(), "the load is not re-rounded");
 }
 

@@ -94,11 +94,15 @@ pub(super) fn generation_check(world: &World, src: &SrcRef, params: &OpParams) -
     if !rows.is_empty() && let Some(why) = checked_rows(world, src, rows, false, allow_open)? {
         return Err(GenError::Invalid(why));
     }
+    if let Some(why) = super::loop_rows::refusal(world, src, params) {
+        return Err(GenError::Invalid(why));
+    }
     Ok(())
 }
 
 /// Reconcile inherited rows in the same operation swap as the new picks/source.
 pub(crate) fn reconcile_chain_rows(world: &World, src: &SrcRef, params: &mut OpParams) {
+    super::loop_rows::reconcile(src, params);
     let Some(chain_overrides) = params.chain_overrides_mut() else { return };
     let picked = match selected(world, src) {
         Ok(keys) => keys,
@@ -115,6 +119,7 @@ pub(crate) fn side_pick_sane(world: &World, params: &OpParams, src: &SrcRef) -> 
     if !rows.is_empty()
         && let Some(why) = checked_rows(world, src, rows, true, allow_open).unwrap_or_else(|error| Some(message(error)))
     { return Some(why) }
+    if let Some(why) = super::loop_rows::refusal(world, src, params) { return Some(why) }
     super::contour_sketch_open::whole_source_refusal(world, src, params)
 }
 
@@ -127,5 +132,6 @@ pub(crate) fn side_edit_sane(world: &World, params: &OpParams, prev: &OpParams, 
         let changed: Vec<_> = rows.iter().filter(|row| !old.contains(row)).cloned().collect();
         if let Some(why) = checked_rows(world, src, &changed, true, allow_open).unwrap_or_else(|error| Some(message(error))) { return Some(why) }
     }
+    if let Some(why) = super::loop_rows::edit_refusal(world, src, params, prev) { return Some(why) }
     super::contour_sketch_open::whole_source_refusal(world, src, params)
 }

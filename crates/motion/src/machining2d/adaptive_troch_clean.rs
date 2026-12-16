@@ -171,26 +171,28 @@ pub(super) fn emit_cleanup(bld: &mut PathBuilder, chains: &[CleanChain], p: &Poc
         };
         let cur = bld.at();
         if (cur.z - hop).abs() > 1e-6 {
-            bld.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, hop), None);
+            super::move_role::rapid(bld, Point3::new(cur.x, cur.y, hop));
         }
-        bld.push(MoveKind::Rapid, p3(start, hop), None);
-        bld.push(MoveKind::Rapid, p3(start, near), None);
+        super::move_role::rapid(bld, p3(start, hop));
+        super::move_role::rapid(bld, p3(start, near));
         if pecks > 1 {
             first_pecked.get_or_insert((start, pecks));
             for k in 1..pecks {
                 let zk = above - span * (k as f64 / pecks as f64);
-                bld.push(MoveKind::Feed, p3(start, zk), Some(p.plunge_feed));
+                super::move_role::descent_feed(bld, p3(start, zk), p.plunge_feed);
                 // G83-style retract above `above` to clear chips and break the plunge.
                 // Stay at feed rate on re-entry so no rapid ends under `above` (#1591).
-                bld.push(MoveKind::Rapid, p3(start, retract), None);
+                super::move_role::rapid(bld, p3(start, retract));
             }
         }
-        bld.push(MoveKind::Feed, p3(start, z), Some(p.plunge_feed));
-        for &pt in ch.pts.iter().skip(1) {
-            bld.push(MoveKind::Feed, p3(pt, z), Some(p.feed));
-        }
+        super::move_role::descent_feed(bld, p3(start, z), p.plunge_feed);
+        super::move_role::tagged(bld, crate::cl::MoveRole::Cut, |bld| {
+            for &pt in ch.pts.iter().skip(1) {
+                bld.push(MoveKind::Feed, p3(pt, z), Some(p.feed));
+            }
+        });
         let end = bld.at();
-        bld.push(MoveKind::Rapid, Point3::new(end.x, end.y, hop), None);
+        super::move_role::rapid(bld, Point3::new(end.x, end.y, hop));
     }
     if let Some((xy, count)) = first_pecked {
         const SAID: &str = "entry: a clean-up dive more than one stepdown below the proved top";

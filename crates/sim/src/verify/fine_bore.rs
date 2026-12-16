@@ -127,7 +127,7 @@ mod tests {
             });
             at = to;
         }
-        Toolpath {
+        Toolpath { roles: Vec::new(),
             moves,
             cycles: vec![Cycle {
                 kind: CycleKind::FineBore,

@@ -95,8 +95,10 @@ fn has_saved_geometry(params: &OpParams) -> bool {
         | OpParams::SinkerSideBurn(_) => true,
         // A per-corner relief override is matched by a source corner XY.
         // The global relief kind and T-bone rule carry no coordinate.
+        // A 2D Adaptive's loop sides name picks of its source too.
+        OpParams::Adaptive2D { corner_relief, loops, .. } => !corner_relief.overrides.is_empty() || !loops.sides.is_empty(),
+        OpParams::SteeredAdaptive2D { loops, .. } => !loops.sides.is_empty(),
         OpParams::Pocket { corner_relief, .. }
-        | OpParams::Adaptive2D { corner_relief, .. }
         | OpParams::Offset2D { corner_relief, .. } => !corner_relief.overrides.is_empty(),
         // A tab position, a tab override or a suppressed tab is a world
         // X, Y of the source contour (#1883, #4585, #5169). Automatic tabs by count or spacing and

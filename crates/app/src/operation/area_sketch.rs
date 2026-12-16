@@ -12,7 +12,7 @@ use crate::geometry::sketch_chains::ChainError;
 use crate::machining2d::{GenError, Side};
 
 use super::contour_sketch_pick::collect_chains;
-use super::{FeatureSel, OpParams, SrcRef};
+use super::{AdaptiveLoops, FeatureSel, GeoSel, LoopSide, OpParams, SrcRef};
 
 /// The chord tolerance for sketch arcs. It is the default of a new 2D Contour.
 const SKETCH_AREA_TOL: f64 = 0.01;
@@ -45,7 +45,7 @@ struct Piece {
 pub(crate) fn is_area_kind(params: &OpParams) -> bool {
     matches!(
         params,
-        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. }
+        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } | OpParams::Offset2D { .. }
     )
 }
 
@@ -65,6 +65,75 @@ pub(crate) fn lost_picked_geometry(world: &World, src: &SrcRef, params: &OpParam
 /// The region that the picked closed chains and layers bound.
 pub(crate) fn resolve_region(world: &World, src: &SrcRef, params: &OpParams) -> Result<Region, GenError> {
     resolve(world, src, params).map(|r| r.region)
+}
+
+/// The picks of a 2D Adaptive with an Outside loop, as `loop_paint` reads
+/// them: an Outside pick (a chain or a whole layer) is the area inside its
+/// chains, and each chain of the Inside picks is a loop of its own, so a
+/// drawn loop inside a drawn loop stays the island it always was.
+pub(super) fn sided_pieces(
+    world: &World,
+    src: &SrcRef,
+    items: &[GeoSel],
+    params: &OpParams,
+    loops: &AdaptiveLoops,
+) -> Result<Vec<super::loop_paint::Piece>, GenError> {
+    refuse_lost_geometry(world, src)?;
+    let (outside, inside): (Vec<GeoSel>, Vec<GeoSel>) = items.iter().cloned().partition(|g| loops.side_of(g) == LoopSide::Outside);
+    let mut out = Vec::new();
+    for pick in outside {
+        let label = crate::pick::geo_label(world, &pick);
+        let entity = pick.entity.clone();
+        let mut rings = Vec::new();
+        for (_, label, ring) in closed_chains(world, &SrcRef::Selection(vec![pick]), params)? {
+            super::loop_picks::interior(&label, std::slice::from_ref(&ring))?;
+            rings.push(ring);
+        }
+        let area = super::loop_picks::interior(&label, &rings)?;
+        out.push(super::loop_paint::Piece { label, side: LoopSide::Outside, area, drawing: Some(entity) });
+    }
+    if !inside.is_empty() {
+        for (entity, label, ring) in closed_chains(world, &SrcRef::Selection(inside), params)? {
+            let area = super::loop_picks::interior(&label, &[ring])?;
+            out.push(super::loop_paint::Piece { label, side: LoopSide::Inside, area, drawing: Some(entity) });
+        }
+    }
+    Ok(out)
+}
+
+/// The closed chains of `src` as (profile, label, loop); an open one is
+/// refused by name.
+fn closed_chains(world: &World, src: &SrcRef, params: &OpParams) -> Result<Vec<(String, String, Loop)>, GenError> {
+    let (OpParams::Adaptive2D { climb, .. } | OpParams::SteeredAdaptive2D { climb, .. }) = params else {
+        return Err(GenError::Invalid("the side of a loop is a 2D Adaptive setting".into()));
+    };
+    let items = match collect_chains(world, src, SKETCH_AREA_TOL, Side::Inside, *climb, &[]) {
+        Err(GenError::Empty(_)) => return Err(GenError::Invalid(PICK_HINT.to_string())),
+        other => other?,
+    };
+    items
+        .into_iter()
+        .map(|i| {
+            if !i.closed {
+                return Err(GenError::Invalid(format!("{} is an open chain, and only a closed chain has an inside and an outside", i.label)));
+            }
+            Ok((i.entity, i.label, Loop::new(i.pts)?))
+        })
+        .collect()
+}
+
+/// The picked chains of a drawing as (label, closed, points), open ones too:
+/// the stock contour closes an open one itself.
+pub(super) fn chains_of(world: &World, pick: &GeoSel, params: &OpParams) -> Result<Vec<(String, bool, Vec<Point2>)>, GenError> {
+    let (OpParams::Adaptive2D { climb, .. } | OpParams::SteeredAdaptive2D { climb, .. }) = params else {
+        return Err(GenError::Invalid("a stock contour is a 2D Adaptive setting".into()));
+    };
+    let src = SrcRef::Selection(vec![pick.clone()]);
+    let items = match collect_chains(world, &src, SKETCH_AREA_TOL, Side::Inside, *climb, &[]) {
+        Err(GenError::Empty(_)) => return Err(GenError::Invalid(PICK_HINT.to_string())),
+        other => other?,
+    };
+    Ok(items.into_iter().map(|i| (i.label, i.closed, i.pts)).collect())
 }
 
 /// Summary note and early refusal for the selection account, as `contour_sketch::account` gives them.
@@ -93,7 +162,7 @@ fn resolve(world: &World, src: &SrcRef, params: &OpParams) -> Result<Resolved, G
     }
     let (climb, tilted) = match params {
         OpParams::Pocket { climb, tilt, .. }
-        | OpParams::Adaptive2D { climb, tilt, .. }
+        | OpParams::Adaptive2D { climb, tilt, .. } | OpParams::SteeredAdaptive2D { climb, tilt, .. }
         | OpParams::Offset2D { climb, tilt, .. } => (*climb, tilt.is_some()),
         _ => return Err(GenError::Invalid("not a 2D Pocket, Adaptive or Offset operation".into())),
     };

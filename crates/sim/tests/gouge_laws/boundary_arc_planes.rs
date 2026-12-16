@@ -78,6 +78,8 @@ fn judge(t: &Toolpath, region: &Region, model: Option<&[Triangle]>) -> Vec<Warni
         plunge_stepdown: None,
         level_stepdown: None,
         thin_stock: None,
+        center_cutting: None,
+        lead_law: None,
         cap_solids: &[],
     };
     verify(t, &cx)

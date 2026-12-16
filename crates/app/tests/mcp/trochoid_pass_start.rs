@@ -79,7 +79,7 @@ fn trochoidal_slot_refuses_pass_start_on_add_and_edit_without_mutation() {
 }
 
 #[test]
-fn trochoidal_adaptive_refuses_pass_start_on_mcp_edit_without_mutation() {
+fn trochoidal_adaptive_refuses_inside_and_accepts_outside_pass_start_on_mcp_edit() {
     let mut c = Client::new();
     c.ok(
         "set_stock",
@@ -92,21 +92,22 @@ fn trochoidal_adaptive_refuses_pass_start_on_mcp_edit_without_mutation() {
     );
     let before = c.ok("get_job", json!({}));
 
-    for value in ["inside", "outside"] {
-        let message = c.refused(
-            "edit_operation",
-            json!({ "name": "A1", "params": { "pass_start": value } }),
-        );
-        assert!(
-            message.contains("Pass starts at") && message.contains("Trochoidal"),
-            "{value}: {message}"
-        );
-        assert_eq!(
-            c.ok("get_job", json!({})),
-            before,
-            "rejected {value} changed the job"
-        );
-    }
+    let message = c.refused(
+        "edit_operation",
+        json!({ "name": "A1", "params": { "pass_start": "inside" } }),
+    );
+    assert!(
+        message.contains("Pass starts at") && message.contains("Trochoidal"),
+        "inside: {message}"
+    );
+    assert_eq!(c.ok("get_job", json!({})), before, "rejected inside changed the job");
+
+    // Outside is accepted: the trochoidal loops start from the air (#6102).
+    c.ok("edit_operation", json!({ "name": "A1", "params": { "pass_start": "outside" } }));
+    let after = c.ok("get_job", json!({}));
+    assert_ne!(after, before, "accepted outside must change the job");
+    let params = after["operations"][0]["params"].to_string();
+    assert!(params.contains(r#""pass_start":"outside""#), "{after}");
 
     let mut reverse = Client::new();
     reverse.ok(

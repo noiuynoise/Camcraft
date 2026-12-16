@@ -16,7 +16,9 @@ The imported mesh is embedded in the project, so reopening it requires no extern
 
 The roughing floor allowance comes from the explicit bottom height of Z6.5.
 `stock_to_leave` sets the radial wall allowance.
-Adaptive rounds the wall corners and reports up to 0.71 mm of extra corner scallop beyond the nominal 0.5 mm wall allowance.
+The pocket is open at X30, where it ends on the stock edge.
+With **Pass starts at** Auto, 2D Adaptive enters it from the air past that open end: one helix outside the stock each level, then passes that grow into the material from the open side.
+Its notes say so, report the plan's worst load and the stock it leaves, and remind you that clamps and fixtures past the stock edge are not modelled.
 Pocket finishing recuts the full selected pocket region; this case does not use rest machining.
 
 Inspect the operation order and the different bottom heights in the project and NC program.

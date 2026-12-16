@@ -162,11 +162,36 @@ impl core::fmt::Display for Warning {
                  above the flutes, the shank or the holder goes into the cut; the findings after this one name the moves where \
                  it meets material - use a tool with a longer flute, or cut less deep (this finding alone does not hold the post)"
             ),
+            Warning::SetupStockAssumed { at } => write!(
+                f,
+                "a loop is set to Outside and no stock contour is chosen: the setup stock outline is assumed, from move {at} - \
+                 set Stock contour to \"Setup stock outline\" if that is the stock on the machine (the post is not held)"
+            ),
+            Warning::StockDeclared { at } => write!(
+                f,
+                "the stock is declared by the user (a picked stock contour), from move {at}: the planner and the stock checks read that contour, \
+                 not the setup stock, so the contour must match the metal on the machine - the part, holder and fixture checks still apply (the post is not held)"
+            ),
             Warning::PlungeTooDeep { at, mm, limit_mm } => write!(
                 f,
                 "feed plunge at move {at} reaches {mm:.3} mm below the floor that no level above cut, deeper than one \
                  stepdown ({limit_mm:.3} mm) - cut the levels above first, or plunge in pecks of one stepdown (the post is \
                  not held: the risk is the tool load)"
+            ),
+            Warning::FeedLinkInStock { at, mm } => write!(
+                f,
+                "the feed link at move {at} runs through standing stock ({mm:.3} mm deep): the post is refused - \
+                 lift the link clear of the stock, or cut that stock first"
+            ),
+            Warning::LeadOverLoad { at, pct, limit_pct } => write!(
+                f,
+                "the lead at move {at} meets {pct:.1}% of the tool diameter in stock, over the {limit_pct:.1}% load of the operation: \
+                 the post is refused - a larger lead radius or a lower load keeps the lead within the load"
+            ),
+            Warning::AirDescentHitsStock { at, mm } => write!(
+                f,
+                "the descent at move {at} was planned in free air but meets standing stock ({mm:.3} mm deep): the post \
+                 is refused - start the descent where the stock is already cut, or cut that stock first"
             ),
             Warning::EntryNotRecommended { at, entry, inside } => write!(
                 f,
@@ -191,11 +216,64 @@ impl core::fmt::Display for Warning {
                 "clean-up engagement measured {measured_deg:.1} deg from move {at}, above the {limit_deg:.1} deg limit - \
                  reduce optimal load or increase the engagement limit (the post is not held: the risk is the tool load)"
             ),
+            Warning::CornerLeft { at, x_mm, y_mm, z_mm, area_mm2, share_pct, radius_mm } => write!(
+                f,
+                "corner or neck stock left: {area_mm2:.2} mm2 ({share_pct:.2}% of the stock) at ({x_mm:.3}, {y_mm:.3}) at Z{z_mm:.3} stands behind the {radius_mm:.3} mm minimum cutting radius, \
+                 for a rest pass (the first cut is move {at}; this finding does not hold the post)"
+            ),
+            Warning::SteeredStopped { at, rest_pct } => write!(
+                f,
+                "the steered adaptive plan stopped (barren starts, its pass or step cap, or stock no start reaches) with {rest_pct:.2}% of the stock still standing \
+                 (the first cut is move {at}) - clear the rest with a rest pass or another method (this finding does not hold the post)"
+            ),
+            Warning::SteeredLaneClosed { at, share_pct } => write!(
+                f,
+                "the minimum cutting radius closes the steered adaptive lane to {share_pct:.2}% of the stock in the area, \
+                 so the plan does not reach it (the first cut is move {at}) - a smaller radius or a rest pass reaches it (this finding does not hold the post)"
+            ),
+            Warning::SteeredLeadStraight { at, count } => write!(
+                f,
+                "{count} lead(s) of the steered adaptive plan did not fit and were posted without their arc (a straight descent, or no XY arc) \
+                 (the first cut is move {at}) - a smaller vertical or XY lead radius may fit (this finding does not hold the post)"
+            ),
+            Warning::AreaLeftUncut { at, x_mm, y_mm, z_mm, width_mm, tool_mm, leave_mm } => {
+                let needs = tool_mm + 2.0 * leave_mm.max(0.0);
+                let width = width_mm.map_or_else(|| "of a width not measured".to_owned(), |w| format!("{w:.3} mm wide"));
+                let why = match width_mm {
+                    Some(w) if *w >= needs => "wide enough for the tool".to_owned(),
+                    _ if *leave_mm > 0.0 => format!("narrower than the {needs:.3} mm the {tool_mm:.3} mm tool needs with {leave_mm:.3} mm left on each wall"),
+                    _ => format!("narrower than the {tool_mm:.3} mm tool"),
+                };
+                write!(
+                    f,
+                    "left uncut: the piece at ({x_mm:.3}, {y_mm:.3}) at Z{z_mm:.3} is {width}, {why}; no legal cutter position of the zone plan reaches it, so the operation is incomplete there \
+                     (the first cut is move {at}; this finding does not hold the post)"
+                )
+            }
             Warning::RestMaterialLeft { at, area_mm2 } => write!(
                 f,
                 "rest Adaptive leaves {area_mm2:.2} mm2 of rest material near move {at} where no pass holds the optimal \
                  load: a finishing pass takes it (the post is not held)"
             ),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Warning;
+
+    /// #6102: a piece left uncut names its place, Z, width and the tool,
+    /// says no legal cutter position of the zone plan reaches it, so the operation is incomplete there, and does not hold the post.
+    #[test]
+    fn a_piece_left_uncut_names_its_width_and_the_tool_and_is_advisory() {
+        let w = Warning::AreaLeftUncut { at: 4, x_mm: 20.0, y_mm: 25.4, z_mm: 0.0, width_mm: Some(5.105), tool_mm: 10.0, leave_mm: 0.0 };
+        let t = w.to_string();
+        assert!(t.contains("the piece at (20.000, 25.400) at Z0.000 is 5.105 mm wide, narrower than the 10.000 mm tool; no legal cutter position of the zone plan reaches it, so the operation is incomplete there"), "{t}");
+        assert!(!w.blocks_post());
+        let leave = Warning::AreaLeftUncut { at: 4, x_mm: 0.0, y_mm: 0.0, z_mm: -2.0, width_mm: Some(4.76), tool_mm: 10.0, leave_mm: 0.5 }.to_string();
+        assert!(leave.contains("is 4.760 mm wide, narrower than the 11.000 mm the 10.000 mm tool needs with 0.500 mm left on each wall"), "{leave}");
+        let wide = Warning::AreaLeftUncut { at: 0, x_mm: 0.0, y_mm: 0.0, z_mm: 0.0, width_mm: Some(30.0), tool_mm: 10.0, leave_mm: 0.0 }.to_string();
+        assert!(wide.contains("30.000 mm wide, wide enough for the tool; no legal cutter position of the zone plan reaches it, so the operation is incomplete there"), "{wide}");
     }
 }

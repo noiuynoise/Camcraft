@@ -21,6 +21,8 @@ pub use edge_follow::{EDGE_FOLLOW_MAX_MM, EdgeFollow, EdgeFollowSide};
 mod fine_bore;
 mod height;
 mod links;
+mod loop_side;
+pub use loop_side::{AdaptiveLoops, LoopSide, LoopSideRow, StockContour, StockSide};
 mod params;
 mod plasma;
 mod sinker;

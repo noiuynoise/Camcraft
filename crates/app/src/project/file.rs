@@ -415,7 +415,9 @@ pub const NEWEST_PROJECT_VERSION: u32 = {
     let coarse = if COARSE_CAUSE_PROJECT_VERSION > predrilled { COARSE_CAUSE_PROJECT_VERSION } else { predrilled };
     let shared = super::shared_geometry_dto::SHARED_GEOMETRY_PROJECT_VERSION;
     let geometry = if shared > coarse { shared } else { coarse };
-    super::op_spindle_version::newest_with(super::edge_follow_dto::newest_above(geometry))
+    let spindle_step = super::op_spindle_version::newest_with(super::edge_follow_dto::newest_above(geometry));
+    let sided = super::loop_side_dto::LOOP_SIDE_PROJECT_VERSION;
+    if sided > spindle_step { sided } else { spindle_step }
 };
 const _: () = assert!(
     PROJECT_VERSION != TIP_FORM_PROJECT_VERSION,

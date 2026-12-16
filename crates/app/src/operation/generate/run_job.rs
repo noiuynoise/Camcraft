@@ -99,7 +99,7 @@ impl StockBandRefusal {
         }
         let leave = match &job.params {
             OpParams::Pocket { stock_to_leave, .. }
-            | OpParams::Adaptive2D { stock_to_leave, .. }
+            | OpParams::Adaptive2D { stock_to_leave, .. } | OpParams::SteeredAdaptive2D { stock_to_leave, .. }
             | OpParams::Offset2D { stock_to_leave, .. } => *stock_to_leave,
             _ => return None,
         };
@@ -115,7 +115,8 @@ impl StockBandRefusal {
 
     fn name(self, e: GenError) -> GenError {
         e.map_msg(|m| {
-            if m != "pocket is narrower than the tool" {
+            // #6102: the planner's refusal names the widest piece after these words.
+            if !m.starts_with(machining2d::NARROWER_THAN_TOOL) {
                 return m;
             }
             // A closed pocket in a part keeps the generator's own words.

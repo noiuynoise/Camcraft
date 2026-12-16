@@ -6,6 +6,7 @@
 
 use super::super::trochoid_slot::{DEFAULT_MICROLIFT, TrochoidParams, TrochoidReturn};
 use super::*;
+use crate::cl::MoveKind;
 use crate::entry::Entry3D;
 use crate::geo2d::Loop;
 use crate::links::Links;

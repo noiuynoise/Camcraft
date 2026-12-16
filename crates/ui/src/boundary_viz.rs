@@ -79,6 +79,11 @@ fn mark_z(state: &State) -> Option<f64> {
     if let Some(p) = &state.boundary_view.preview {
         return Some(p.z);
     }
+    draft_z(state)
+}
+
+/// The region plane of the open operation's draft.
+pub(crate) fn draft_z(state: &State) -> Option<f64> {
     let src = camcraft_app::model::find_by_name(&state.world, &state.op_ui.name)
         .and_then(|e| camcraft_app::model::operation_of(&state.world, &e))
         .map(|o| (o.setup, o.src))?;
@@ -86,6 +91,29 @@ fn mark_z(state: &State) -> Option<f64> {
     operation::display_heights(|| {
         operation::region_z(&state.world, src.0.as_deref(), Some(&src.1), &state.op_ui.params)
     })
+}
+
+/// The stroke from `a` to `b` in the style of `like`, where both ends are
+/// in front of the camera.
+pub(crate) fn push_mark(out: &mut Vec<Mark>, mvp: &[[f32; 4]; 4], a: [f64; 3], b: [f64; 3], like: Mark) {
+    if let (Some(a), Some(b)) = (project_uv(mvp, a), project_uv(mvp, b))
+        && a != b
+    {
+        out.push(Mark { a, b, ..like });
+    }
+}
+
+/// A side arrow `l` mm long from `at` along the unit direction `dir`.
+pub(crate) fn push_arrow(out: &mut Vec<Mark>, mvp: &[[f32; 4]; 4], at: Point2, dir: Point2, z: f64, l: f64, rgb: [f32; 3]) {
+    let like = Mark { a: [0.0; 2], b: [0.0; 2], rgb, width: 2.0, kind: MarkKind::Side };
+    let tip = [at.x + dir.x * l, at.y + dir.y * l];
+    push_mark(out, mvp, [at.x, at.y, z], [tip[0], tip[1], z], like);
+    for turn in [2.6_f64, -2.6] {
+        let (c, si) = (turn.cos(), turn.sin());
+        let h = [dir.x * c - dir.y * si, dir.x * si + dir.y * c];
+        let back = [tip[0] + h[0] * l * 0.35, tip[1] + h[1] * l * 0.35];
+        push_mark(out, mvp, [tip[0], tip[1], z], [back[0], back[1], z], like);
+    }
 }
 
 /// Every mark of the group this frame (empty when not [`active`]).
@@ -97,13 +125,7 @@ pub fn boundary_marks(state: &State, aspect: f64) -> Vec<Mark> {
     }
     let mvp = state.cam.mvp(aspect);
     let z = mark_z(state);
-    let push = |out: &mut Vec<Mark>, a: [f64; 3], b: [f64; 3], rgb, width, kind| {
-        if let (Some(a), Some(b)) = (project_uv(&mvp, a), project_uv(&mvp, b))
-            && a != b
-        {
-            out.push(Mark { a, b, rgb, width, kind });
-        }
-    };
+    let push = |out: &mut Vec<Mark>, a, b, rgb, width, kind| push_mark(out, &mvp, a, b, Mark { a: [0.0; 2], b: [0.0; 2], rgb, width, kind });
     for e in boundary_draft::entries(state) {
         let rgb = role_rgb(state, e.role);
         let target = state.boundary_pick == Some(boundary_draft::target_of(e.at));
@@ -185,11 +207,15 @@ pub fn open_arrows(state: &State, chain: &[Point2]) -> Vec<(Point2, Point2)> {
     side_arrows_by(chain, |q| region.contains(p.plane.map_or(q, |pl| pl.shadow(q))))
 }
 
-/// Paints the viewport marks of this frame: the Boundary group's, then the
-/// resolved side of a 2D Chamfer on Auto (#6382). `to_px` maps viewport uv
+/// Paints the viewport marks of this frame: the Boundary group's, the
+/// cleared side of a 2D Adaptive's picked loops, then the resolved side of a 2D Chamfer on Auto (#6382). `to_px` maps viewport uv
 /// to screen points. Kept here so `shell.rs` stays one call.
 pub(crate) fn paint(painter: &egui::Painter, state: &State, aspect: f64, to_px: &dyn Fn([f32; 2]) -> egui::Pos2) {
     for m in crate::frame_cost::time("ui/viewport.boundary_marks", || boundary_marks(state, aspect)) {
+        painter.line_segment([to_px(m.a), to_px(m.b)], egui::Stroke::new(m.width, crate::egui_app::colorvision::ink(m.rgb)));
+    }
+    // After them, the cleared side of a 2D Adaptive's picked loops.
+    for m in crate::frame_cost::time("ui/viewport.loop_side_marks", || crate::loop_side_viz::loop_side_marks(state, aspect)) {
         painter.line_segment([to_px(m.a), to_px(m.b)], egui::Stroke::new(m.width, crate::egui_app::colorvision::ink(m.rgb)));
     }
     crate::frame_cost::time("ui/viewport.chamfer_side", || {

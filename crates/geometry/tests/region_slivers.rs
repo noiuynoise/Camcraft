@@ -52,3 +52,48 @@ fn without_slivers_changes_nothing_for_a_clean_region_or_a_bad_measure() {
         assert_eq!(r.without_slivers(bad), r, "measure {bad} removes nothing");
     }
 }
+
+/// The zone map's `rest` (#6102): the reach of a 10 mm tool round a bar
+/// whose end is a 72-gon of R 7.5, less the part of it a 15 mm cut
+/// reaches. The two follow the curved wall with differently rounded arc
+/// polygons, so `rest` holds sliver loops and lobes pinched into loops.
+fn d_bar_rest() -> Region {
+    let (r, min_cut) = (5.0, 15.0);
+    let stock = rect(0.0, 0.0, 100.0, 60.0);
+    let ngon: Vec<(f64, f64)> = (0..72)
+        .map(|k| {
+            let a = f64::from(k) * std::f64::consts::TAU / 72.0;
+            (35.0 + 7.5 * a.cos(), 30.0 + 7.5 * a.sin())
+        })
+        .collect();
+    let rest = || -> Result<Region, camcraft_geometry::geo2d::GeoError> {
+        let keep = poly(&ngon).union(&rect(35.0, 22.5, 80.0, 37.5))?;
+        let area = stock.difference(&keep)?;
+        let keep = stock.difference(&area)?;
+        let remove = stock.intersect(&area)?;
+        let window = rect(-5.0 * r, -5.0 * r, 100.0 + 5.0 * r, 60.0 + 5.0 * r);
+        let legal = window.difference(&keep.offset(r + 0.006)?)?;
+        let reach = remove.intersect(&legal.offset(r)?)?;
+        let k = 0.5 * min_cut - r;
+        let wide = legal.offset(-k)?.offset(k)?;
+        reach.difference(&reach.intersect(&wide.offset(r)?)?)
+    };
+    rest().expect("the rest")
+}
+
+#[test]
+fn the_rest_of_a_tessellated_round_end_is_clean_after_the_sliver_passes() {
+    let rest = d_bar_rest();
+    let refused = |r: &Region| r.loops().iter().filter(|l| Region::new(vec![(*l).clone()]).is_err()).count();
+    assert!(refused(&rest) > 0, "the fixture holds a loop that crosses itself");
+    // Here each refused loop is all sliver (every lobe under 1e-4 mm2):
+    // the whole-loop pass drops it, where the lobe pass alone must refuse.
+    let lobes = rest.without_pinched_slivers(1e-4).expect("the lobe pass");
+    assert_eq!(lobes, rest, "no lobe pass keeps a loop with no real lobe");
+    let clean = rest.without_outer_slivers(1e-4).and_then(|r| r.without_pinched_slivers(1e-4)).expect("the passes");
+    assert_eq!(refused(&clean), 0, "every loop reads alone");
+    let grown: f64 = clean.difference(&rest).expect("difference").loops().iter().map(|l| l.area().abs()).sum();
+    assert!(grown <= 1e-12, "the region only shrinks: {grown:e}");
+    let lost: f64 = rest.difference(&clean).expect("difference").loops().iter().map(|l| l.area().abs()).sum();
+    assert!(lost < 1e-4 * rest.loops().len() as f64, "lost {lost:e} of {} loops", rest.loops().len());
+}

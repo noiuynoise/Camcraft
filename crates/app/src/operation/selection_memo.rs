@@ -133,23 +133,35 @@ pub(super) struct Answer {
     /// Auto's side for a Contour or 2D Chamfer: `Some(true)` inside, `None` when
     /// there is no verdict to quote (see [`contour_auto_side`]).
     pub(super) inside: Option<bool>,
+    /// The arrows into the cleared side of a 2D Adaptive's picked loops.
+    pub(super) arrows: Vec<super::LoopArrow>,
 }
 
 impl Answer {
     /// One real walk - what every miss runs, and what the pins compare a
     /// hit against.
     pub(super) fn fresh(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> Self {
+        let mut answer = Self::walk(world, setup, src, params);
+        if let (OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. }, SrcRef::Selection(items)) = (params, src)
+            && answer.refusal.is_none()
+        {
+            (answer.arrows, answer.refusal) = super::loop_arrows::account(world, setup, src, items, params);
+        }
+        answer
+    }
+
+    fn walk(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> Self {
         if super::wire_sketch::selected(src, params) {
             return match super::wire_sketch::pick(world, src) {
-                Ok((name, chain)) => Self { notes: vec![format!("Selected DXF chain {} on layer '{}' of '{name}'", chain.id, chain.layer)], refusal: None, inside: None },
-                Err(why) => Self { notes: Vec::new(), refusal: Some(why), inside: None },
+                Ok((name, chain)) => Self { notes: vec![format!("Selected DXF chain {} on layer '{}' of '{name}'", chain.id, chain.layer)], refusal: None, inside: None, arrows: Vec::new() },
+                Err(why) => Self { notes: Vec::new(), refusal: Some(why), inside: None, arrows: Vec::new() },
             };
         }
         let sketch_chamfer = super::chamfer_sketch::is_sketch_chamfer(world, src, params);
         let sketch_plasma = super::plasma_sketch::is_sketch_plasma(world, src, params);
         if sketch_chamfer || sketch_plasma || super::contour_sketch::is_sketch_contour(world, src, params) {
             if let Some(why) = crate::sketch_model::source_problem(world, setup, src, params) {
-                return Self { notes: Vec::new(), refusal: Some(why), inside: None };
+                return Self { notes: Vec::new(), refusal: Some(why), inside: None, arrows: Vec::new() };
             }
             let (notes, refusal, inside) = if sketch_chamfer {
                 super::chamfer_sketch::account(world, src, params)
@@ -158,19 +170,22 @@ impl Answer {
             } else {
                 super::contour_sketch::account(world, src, params)
             };
-            return Self { notes, refusal, inside };
+            return Self { notes, refusal, inside, arrows: Vec::new() };
         }
         // #1867: only picked chains are judged here. Generate refuses a whole profile.
         if matches!(src, SrcRef::Selection(_)) && super::area_sketch::is_sketch_area(world, src, params) {
             if let Some(why) = crate::sketch_model::source_problem(world, setup, src, params) {
-                return Self { notes: Vec::new(), refusal: Some(why), inside: None };
+                return Self { notes: Vec::new(), refusal: Some(why), inside: None, arrows: Vec::new() };
+            }
+            if super::loop_region::has_outside(params) {
+                return Self { notes: Vec::new(), refusal: None, inside: None, arrows: Vec::new() };
             }
             let (notes, refusal, inside) = super::area_sketch::account(world, src, params);
-            return Self { notes, refusal, inside };
+            return Self { notes, refusal, inside, arrows: Vec::new() };
         }
         let items = match src {
             SrcRef::Stock | SrcRef::Entity(_) => {
-                return Self { notes: Vec::new(), refusal: None, inside: Some(false) };
+                return Self { notes: Vec::new(), refusal: None, inside: Some(false), arrows: Vec::new() };
             }
             SrcRef::Selection(items) => items.as_slice(),
         };
@@ -184,9 +199,9 @@ impl Answer {
                     // No verdict to quote: generation refuses it by name.
                     machining2d::AutoSide::Undecided(_) => None,
                 };
-                Self { notes, refusal: None, inside }
+                Self { notes, refusal: None, inside, arrows: Vec::new() }
             }
-            Err(err) => Self { notes, refusal: super::picks::door_refusal(params, err), inside: None },
+            Err(err) => Self { notes, refusal: super::picks::door_refusal(params, err), inside: None, arrows: Vec::new() },
         }
     }
 }
