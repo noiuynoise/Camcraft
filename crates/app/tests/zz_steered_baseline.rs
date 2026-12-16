@@ -5,7 +5,36 @@ mod viewer_case;
 
 use acceptance::fixture::{Asks, acc2};
 use acceptance::geom::rect;
-use viewer_case::{Poly, Shape, base, generate, world_for};
+use viewer_case::{Poly, Shape, base, world_for};
+
+#[allow(dead_code, unused_imports)]
+use acceptance::check::Check::{self, *};
+#[allow(dead_code)]
+const CLEARS: &[Check] = &[PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+#[allow(dead_code)]
+const LOAD: &[Check] = CLEARS;
+#[allow(dead_code)]
+const AIR: &[Check] = CLEARS;
+#[allow(dead_code)]
+const POSTS: &[Check] = CLEARS;
+#[allow(dead_code)]
+const LINKS: &[Check] = &[LinkClear, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+#[allow(dead_code)]
+const LEADS: &[Check] = &[LeadIn, LeadOut, LinkClear, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+#[allow(dead_code)]
+const RADIUS: &[Check] = &[MinRadius, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+#[allow(dead_code)]
+const FEEDS: &[Check] = &[Feeds, LinkClear, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+#[allow(dead_code)]
+const NONE: Asks = Asks { lead_in: None, lead_out: None, rise_in: None, rise_out: None, min_radius: None, link_feed: None };
+#[allow(dead_code)]
+const ARCS: Asks = Asks { lead_in: Some(3.0), lead_out: Some(3.0), rise_in: Some(1.0), rise_out: Some(1.0), ..NONE };
+#[allow(dead_code)]
+const BOTH: Asks = Asks { min_radius: Some(2.0), lead_in: Some(1.8), lead_out: Some(1.8), ..ARCS };
+#[allow(dead_code)]
+const FAST: Asks = Asks { link_feed: Some(3000.0), ..NONE };
+#[allow(dead_code)]
+const ALL: Asks = Asks { link_feed: FAST.link_feed, ..BOTH };
 
 fn shapes(r: Option<f64>, asks: Asks) -> Vec<Shape> {
     let b = |f, r| { let mut f = base(f, r); f.asks = Asks { min_radius: r, ..asks }; f };
@@ -42,26 +71,30 @@ fn zz_baseline_dump() {
     for (tag, r, asks) in [("r0", None, none), ("r2", Some(2.0), none), ("r2-leads-feed", Some(2.0), all)] {
         for s in shapes(r, asks) {
             let mut txt = String::new();
-            match generate(&s) {
-                Ok((p, w)) => {
-                    txt += &format!("notes {:?}\nwarnings {:?}\n", p.notes, w);
-                    for (i, m) in p.moves.iter().enumerate() {
-                        txt += &format!("{i} {:?} {:?}\n", p.role_of(i), m);
-                    }
-                }
-                Err(e) => txt += &format!("REFUSED {e}\n"),
-            }
-            // posted NC: regenerate in a fresh world and post the setup.
+            use camcraft_app::commands::*;
+            use acceptance::lower::{OP, lower, tool_name};
             let (world, mut h) = world_for(&s);
-            if let Ok(l) = acceptance::lower::lower(&world, &s.fixture) {
-                use camcraft_app::commands::*;
-                if let Ok(c) = CreateOperation::new(&world, acceptance::lower::OP, acceptance::lower::tool_name(&s.fixture), l.src, l.params.clone()) { h.execute(&world, c); }
-                if let Ok(c) = EditOperationParams::with_area(&world, acceptance::lower::OP, l.params, l.area) { h.execute(&world, c); }
-                if let Ok(c) = GenerateOperation::new(&world, acceptance::lower::OP) { h.execute(&world, c); }
+            let res: Result<(), String> = (|| {
+                let l = lower(&world, &s.fixture).map_err(str::to_string)?;
+                h.execute(&world, CreateOperation::new(&world, OP, tool_name(&s.fixture), l.src, l.params.clone()).map_err(|e| format!("create: {e}"))?);
+                h.execute(&world, EditOperationParams::with_area(&world, OP, l.params, l.area).map_err(|e| format!("area: {e}"))?);
+                h.execute(&world, GenerateOperation::new(&world, OP).map_err(|e| format!("generate: {e}"))?);
+                let op = camcraft_app::model::find_by_name(&world, OP).ok_or("no operation")?;
+                let cached = camcraft_app::model::toolpath_of(&world, &op).ok_or("no cached path")?;
+                let p = cached.path;
+                let w: Vec<String> = cached.warnings.iter().map(|w| format!("warning {w:?}: {w}")).collect();
+                txt += &format!("notes {:?}\nwarnings {:?}\n", p.notes, w);
+                for (i, m) in p.moves.iter().enumerate() {
+                    txt += &format!("{i} {:?} {:?}\n", p.role_of(i), m);
+                }
                 match camcraft_app::posting::post_setup_unwritten(&world) {
                     Ok(p) => txt += &format!("=== NC\n{}\n", p.program),
                     Err(e) => txt += &format!("=== NC REFUSED {e}\n"),
                 }
+                Ok(())
+            })();
+            if let Err(e) = res {
+                txt += &format!("REFUSED {e}\n");
             }
             std::fs::write(format!("{out}/{tag}-{}.txt", s.id.to_lowercase()), txt).expect("write");
         }
