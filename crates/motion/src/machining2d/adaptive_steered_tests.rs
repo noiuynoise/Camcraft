@@ -7,6 +7,7 @@ use crate::machining2d::adaptive::steer::link::{Leg, Link, LinkKind};
 use crate::machining2d::adaptive::steer::path::End;
 use crate::machining2d::adaptive::steer::plan::{Plan, Stop, Walk};
 use super::{Rule, SteerStop, SteeredOut, Via, adaptive_op_steered, fallback_note, mapped, mapped_on, post, prepared, ramp_in};
+use crate::machining2d::adaptive_steered_params::{SteeredEntry, SteeredParams};
 use crate::machining2d::adaptive::steer::grid::Grid;
 use crate::machining2d::pass_start::{PassStart, StartSide};
 use crate::machining2d::pocket::{PocketParams, PocketStrategy};
@@ -56,7 +57,27 @@ fn slot() -> (Region, Region) {
 }
 
 fn run(area: &Region, stock: &Region, p: &PocketParams, centre_cut: bool) -> Result<SteeredOut, String> {
-    adaptive_op_steered(area, p, &side(stock), stock, centre_cut).map_err(|e| e.to_string())
+    let entry = match p.entry {
+        Entry3D::Plunge => SteeredEntry::Plunge,
+        _ => SteeredEntry::Helix,
+    };
+    let sp = SteeredParams {
+        tool_diameter: p.tool_diameter,
+        stock_to_leave: p.stock_to_leave,
+        clearance_z: p.clearance_z,
+        retract_z: p.retract_z,
+        top_z: p.top_z,
+        bottom_z: p.bottom_z,
+        stepdown: p.stepdown,
+        feed: p.feed,
+        plunge_feed: p.plunge_feed,
+        climb: p.climb,
+        entry,
+        helix_radius: p.helix_radius,
+        optimal_load: p.optimal_load,
+        links: p.links,
+    };
+    adaptive_op_steered(area, &sp, stock, centre_cut).map_err(|e| e.to_string())
 }
 
 fn judged(path: &Toolpath, area: &Region, stock: &Region, centre_cut: bool) -> Vec<Warning> {
@@ -125,7 +146,7 @@ fn post_hand(entry: Entry3D, cc: bool, plan: &Plan) -> (Region, Region, Result<S
     let (area, stock, _) = hand();
     let p = params(entry, None, cc);
     let (pz, ask) = prepared(&p).expect("the hand params prepare");
-    let out = post(&area, &pz, &side(&stock), &stock, &ask, plan).map_err(|e| e.to_string());
+    let out = post(&area, &pz, &stock, &ask, plan).map_err(|e| e.to_string());
     (area, stock, out)
 }
 
@@ -359,13 +380,13 @@ fn piece_helix_radius_mismatch_is_refused_by_name() {
     let pl = crate::machining2d::adaptive::steer::plan::plan(&f.area, &f.stock, &ask, pz.optimal_load, false, Default::default()).expect("E5 plans");
     assert!(pl.links.iter().any(|(i, l)| *i > 0 && l.kind == LinkKind::Helix), "E5 at 2 mm plans a piece helix");
     pz.helix_radius = 2.5;
-    let e = post(&f.area, &pz, &side(&f.stock), &f.stock, &ask, &pl).err().map(|e| e.to_string()).unwrap_or_else(|| panic!("a 2.5 mm op helix is refused"));
+    let e = post(&f.area, &pz, &f.stock, &ask, &pl).err().map(|e| e.to_string()).unwrap_or_else(|| panic!("a 2.5 mm op helix is refused"));
     assert!(e.contains("needs a radius of 3.00 mm") && e.contains("set the helix radius to 3.00 mm"), "{e}");
 }
 
 /// The entry is the op's, as set, and a missing or unfit parameter is
 /// refused by name, never replaced: a helix with no radius, a helix under
-/// the minimum cutting radius, a ramp or arc entry into a closed pocket, a
+/// the minimum cutting radius, a
 /// plunge by a tool that is not centre-cutting. A plunge by a centre-cutting
 /// tool is judged by the planner's load law (the pass after it cannot leave
 /// the tool-wide hole under the limit) and that refusal is named.
@@ -383,11 +404,6 @@ fn entry_is_the_ops_and_refused_by_name() {
     p.helix_radius = 1.0;
     let e = run(&area, &stock, &p, false).expect_err("a helix under the minimum radius is refused");
     assert!(e.contains("under the minimum cutting radius"), "{e}");
-    for entry in [Entry3D::Ramp, Entry3D::Arc] {
-        let p = params(entry, None, true);
-        let e = run(&area, &stock, &p, true).expect_err("a ramp or arc entry into a closed pocket is refused");
-        assert!(e.contains("is not implemented in Steered 2D Adaptive") && e.contains("set the entry to Helix or Plunge"), "{entry:?}: {e}");
-    }
     let p = params(Entry3D::Plunge, None, false);
     let e = run(&area, &stock, &p, false).expect_err("a plunge by a tool that is not centre-cutting is refused");
     assert!(e.contains(crate::approach::CENTER_CUT_REFUSAL), "{e}");

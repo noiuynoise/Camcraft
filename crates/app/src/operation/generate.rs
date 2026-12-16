@@ -1569,10 +1569,36 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     // Steered: the footprint is read under every pass start
                     // (above), and its plan needs it; no outline is refused.
                     (None, machining2d::AdaptiveMethod::Steered, None) => match side.stock.as_ref() {
-                        Some(stock) => machining2d::adaptive_op_steered(&region, pp, &side, stock, pp.links.approach.center_cutting).map(|out| {
-                            *steered_stops_out.borrow_mut() = out.stops;
-                            out.path
-                        }),
+                        Some(stock) => {
+                            // Temporary: the Steered planner takes its own params.
+                            let entry = match pp.entry {
+                                crate::machining3d::Entry3D::Helix => machining2d::SteeredEntry::Helix,
+                                crate::machining3d::Entry3D::Plunge => machining2d::SteeredEntry::Plunge,
+                                crate::machining3d::Entry3D::Ramp | Entry3D::Arc => {
+                                    return Err(GenError::Invalid("the Steered method enters by Helix or Plunge only".into()));
+                                }
+                            };
+                            let sp = machining2d::SteeredParams {
+                                tool_diameter: pp.tool_diameter,
+                                stock_to_leave: pp.stock_to_leave,
+                                clearance_z: pp.clearance_z,
+                                retract_z: pp.retract_z,
+                                top_z: pp.top_z,
+                                bottom_z: pp.bottom_z,
+                                stepdown: pp.stepdown,
+                                feed: pp.feed,
+                                plunge_feed: pp.plunge_feed,
+                                climb: pp.climb,
+                                entry,
+                                helix_radius: pp.helix_radius,
+                                optimal_load: pp.optimal_load,
+                                links: pp.links,
+                            };
+                            machining2d::adaptive_op_steered(&region, &sp, stock, pp.links.approach.center_cutting).map(|out| {
+                                *steered_stops_out.borrow_mut() = out.stops;
+                                out.path
+                            })
+                        }
                         None => Err(GenError::Invalid("adaptive (steered): the stock has no outline to plan the passes from".into())),
                     },
                     (Some(r), _, _) => plain(machining2d::rest_adaptive_previous(&region, pp, r, ahead_cols.as_ref())),

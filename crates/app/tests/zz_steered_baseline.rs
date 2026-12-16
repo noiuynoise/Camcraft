@@ -67,3 +67,33 @@ fn zz_baseline_dump() {
         }
     }
 }
+#[allow(dead_code, unused_imports)]
+use acceptance::check::Check::{self, *};
+
+#[allow(dead_code)]
+const CLEARS: &[Check] = &[PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+#[allow(dead_code)]
+const LOAD: &[Check] = CLEARS;
+#[allow(dead_code)]
+const AIR: &[Check] = CLEARS;
+#[allow(dead_code)]
+const POSTS: &[Check] = CLEARS;
+#[allow(dead_code)]
+const LINKS: &[Check] = &[LinkClear, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+#[allow(dead_code)]
+const LEADS: &[Check] = &[LeadIn, LeadOut, LinkClear, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+#[allow(dead_code)]
+const RADIUS: &[Check] = &[MinRadius, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+#[allow(dead_code)]
+const FEEDS: &[Check] = &[Feeds, LinkClear, PartClear, AreaLeft, Load, DescentInAir, Post, Strategy];
+#[allow(dead_code)]
+const NONE: Asks = Asks { lead_in: None, lead_out: None, rise_in: None, rise_out: None, min_radius: None, link_feed: None };
+#[allow(dead_code)]
+const ARCS: Asks = Asks { lead_in: Some(3.0), lead_out: Some(3.0), rise_in: Some(1.0), rise_out: Some(1.0), ..NONE };
+#[allow(dead_code)]
+const BOTH: Asks = Asks { min_radius: Some(2.0), lead_in: Some(1.8), lead_out: Some(1.8), ..ARCS };
+#[allow(dead_code)]
+const FAST: Asks = Asks { link_feed: Some(3000.0), ..NONE };
+#[allow(dead_code)]
+const ALL: Asks = Asks { link_feed: FAST.link_feed, ..BOTH };
+

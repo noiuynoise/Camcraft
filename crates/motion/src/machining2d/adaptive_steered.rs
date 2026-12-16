@@ -25,6 +25,7 @@ use super::pocket::{PocketParams, PocketStrategy};
 use super::pocket_air_seat::zone_ask;
 use super::vlead::{VLead, VLeads};
 use super::vlead_map::{Around, Decider, cut_lead, overlaps, unit};
+use super::adaptive_steered_params::SteeredParams;
 use super::pocket_hsm::{EntryRoom, PLAN_TOL, Planned, in_air, over_budget, triangle_about};
 
 /// The share of the plan's walks the steer planner stopped short of, or lanes
@@ -83,9 +84,7 @@ fn gates(p: &PocketParams, walks: &[Vec<Point2>], plan: &Plan, limit: f64) -> Re
 /// Stock no start reaches from air is entered by the op's entry: a helix of
 /// the op's radius (the op's own `helix_min_radius` stands: a helix the
 /// ladder would shrink or move is refused in [`post`], never posted), or a straight plunge (the plan's plunge link; the V2 law
-/// and the planner refuse it for a tool that is not centre-cutting). A ramp
-/// or arc entry plans as a plunge and is refused by name in [`post`] when
-/// the plan needs to enter material. The descent's feed is the plunge feed
+/// and the planner refuse it for a tool that is not centre-cutting). The descent's feed is the plunge feed
 /// (a descent in material); a helix turns the plan's way (counter-clockwise
 /// for climb).
 fn prepared(p: &PocketParams) -> Result<(PocketParams, ZoneAsk), GenError> {
@@ -100,6 +99,7 @@ fn prepared(p: &PocketParams) -> Result<(PocketParams, ZoneAsk), GenError> {
             }
             pz.helix_radius
         }
+        // `SteeredParams::pocket_params` maps only Helix and Plunge.
         Entry3D::Plunge | Entry3D::Ramp | Entry3D::Arc => 0.0,
     };
     let ap = &mut pz.links.approach;
@@ -117,39 +117,29 @@ fn prepared(p: &PocketParams) -> Result<(PocketParams, ZoneAsk), GenError> {
 /// after it) is entered by the op's entry as set: a helix at the op's
 /// radius and angle, or a straight plunge, flown by the ladder as a
 /// `Descent` in material at the plunge feed. Refused by name: a bad setup,
-/// no stock outline, a helix entry with no radius, a ramp or arc entry
-/// into material, a walk 0 in material with no entry into it, a plunge by
+/// no stock outline, a helix entry with no radius, a walk 0 in material with no entry into it, a plunge by
 /// a tool that is not centre-cutting, a helix radius the op does not fly,
 /// a plan a gate refuses, a mapped link the emitter refuses, an entry the
 /// ladder swaps for another.
 pub fn adaptive_op_steered(
     region: &Region,
-    p: &PocketParams,
-    side: &StartSide,
+    sp: &SteeredParams,
     stock: &Region,
     centre_cut: bool,
 ) -> Result<SteeredOut, GenError> {
+    let p = &sp.pocket_params();
     p.validate()?;
     if stock.is_empty() {
         return Err(refuse("no stock outline: the plan needs the stock to find its air"));
     }
     let (pz, ask) = prepared(p)?;
-    let steered = plan(region, stock, &ask, pz.optimal_load, centre_cut, Caps::default()).map_err(|e| {
-        // A ramp or arc entry is planned as a straight descent (radius 0);
-        // where that descent into material is refused, the refusal names
-        // the entry the op set, never the plunge it was planned as.
-        if matches!(pz.entry, Entry3D::Ramp | Entry3D::Arc) && e.contains("entry refused") {
-            refuse(ramp_not_built(pz.entry))
-        } else {
-            refuse(e)
-        }
-    })?;
-    post(region, &pz, side, stock, &ask, &steered)
+    let steered = plan(region, stock, &ask, pz.optimal_load, centre_cut, Caps::default()).map_err(refuse)?;
+    post(region, &pz, stock, &ask, &steered)
 }
 
 /// Map, gate and post a plan: everything after the planner. `pz` has the
 /// helix entry already read in (see `adaptive_op_steered`).
-fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, ask: &ZoneAsk, steered: &Plan) -> Result<SteeredOut, GenError> {
+fn post(region: &Region, pz: &PocketParams, stock: &Region, ask: &ZoneAsk, steered: &Plan) -> Result<SteeredOut, GenError> {
     let r = 0.5 * pz.tool_diameter;
     let rho = pz.links.tune.min_radius;
     let Some(&seed) = steered.walks.first().and_then(|w| w.pts.first()) else { return Err(refuse("the plan has no walk")) };
@@ -160,11 +150,6 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
             "the first cut starts in the material at ({:.2}, {:.2}) and the plan has no entry into it",
             seed.x, seed.y
         )));
-    }
-    // A ramp or arc entry into the material is not built here: refused by
-    // name, never swapped for a plunge or a helix.
-    if matches!(pz.entry, Entry3D::Ramp | Entry3D::Arc) && steered.links.iter().any(|(_, l)| into_material(l.kind)) {
-        return Err(refuse(ramp_not_built(pz.entry)));
     }
     // The helix radius against the tool (`PocketParams::validate`'s cap) on
     // the radius the op flies.
@@ -207,7 +192,7 @@ fn post(region: &Region, pz: &PocketParams, side: &StartSide, stock: &Region, as
     planned.1.extend(left.into_iter().map(|n| format!("adaptive (steered): {n}")));
     let straight = planned.3.as_ref().and_then(|e| e.vleads.as_ref()).map_or(0, |v| v.misfit + v.xy_misfit);
     let open = map.legal.clone();
-    let side = StartSide { start: PassStart::Outside, stock: side.stock.clone().or_else(|| Some(stock.clone())), around_part: side.around_part };
+    let side = StartSide { start: PassStart::Outside, stock: Some(stock.clone()), around_part: false };
     let emit = |planned: Planned| -> Result<Toolpath, GenError> {
         let path = super::pocket_over::pocket_over_planned(
             region,
@@ -831,12 +816,6 @@ fn fallback_note(entry: Entry3D, notes: &[String]) -> Option<&String> {
         .iter()
         .filter(|n| !(entry == Entry3D::Helix && n.ends_with(RESTART_HELIX)))
         .find(|n| super::entry_warn::is_entry_stand_in(n) || ENTRY_FALLBACKS.iter().any(|f| n.contains(f)))
-}
-
-/// The refusal of a ramp or arc entry into stock that no start reaches from
-/// the air: not built in Steered 2D Adaptive.
-fn ramp_not_built(entry: Entry3D) -> String {
-    format!("a {entry:?} entry into stock no start reaches from the air is not implemented in Steered 2D Adaptive: set the entry to Helix or Plunge")
 }
 
 /// The tail of the note of a pass start that a tool which is not
