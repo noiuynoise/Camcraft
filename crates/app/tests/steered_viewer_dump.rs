@@ -27,6 +27,8 @@
 //! - a refused case is `{"refused": text}` with the same stock/keep.
 //!
 //! One Z level: top 5, bottom 0, step 5. Tool d 10 (EM-1000-4FL).
+//! Gate map: covers app::operation (generate, Steered arm),
+//! motion::machining2d (adaptive_steered), sim::verify (warning).
 //! Provenance: our own synthetic fixtures; no user part, no vendor material.
 
 mod acceptance;
