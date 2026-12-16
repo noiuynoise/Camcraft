@@ -187,7 +187,11 @@ pub fn adaptive3d_with(
             continue;
         }
 
-        let pp = PocketParams { top_z: pass.slab_top, bottom_z: z, ..*lv };
+        let mut pp = PocketParams { top_z: pass.slab_top, bottom_z: z, ..*lv };
+        // The slab top is the material top of a one-level pass: a stock top
+        // above it would make the slab top a level of its own (#2004) and
+        // recut the level above under every lower pass.
+        pp.links.approach.stock_top = None;
         let out = match plan(&area, &pp, &given) {
             Ok(out) => out,
             Err(GenError::Cancelled) => return Err(GenError::Cancelled),
