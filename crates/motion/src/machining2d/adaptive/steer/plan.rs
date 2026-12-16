@@ -207,6 +207,10 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     // Study (phase 3, `CAMCRAFT_STEER_DIAG_DIR`): the starts as taken.
     let diag_on = super::diag::dir().is_some();
     let mut diag_starts: Vec<serde_json::Value> = Vec::new();
+    let diag_first = diag_on.then(|| {
+        let want = Want { grid: &grid, fence: &fence, hard: &hard, r, climb: law.climb, tool, banned: &[], ban: BAN };
+        link::start_reasons(&want)
+    });
     loop {
         crate::cancel::check().map_err(|e| e.to_string())?;
         // Plain passes cannot clear here: loops down the lane, where one is.
@@ -816,6 +820,7 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
             "front": grid.front.as_ref().map(super::diag::front),
             "front_area": grid.front.as_ref().map(|f| f.area()),
             "grid_area": grid.standing() as f64 * cell * cell,
+            "finder_first": diag_first,
             "finder": link::start_reasons(&want),
             "finder_against": link::start_reasons(&Want { climb: !law.climb, ..want }),
             "notes": notes,
