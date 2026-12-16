@@ -25,7 +25,7 @@ use super::fillet::Legal;
 use super::lead_ext::{extend_leads, retrace};
 use super::levels::{Cert, Motion};
 use super::ring::Ring;
-use super::tab_bridge::{cached, fit_tabs};
+use super::tab_bridge::{at_seat, cached, fit_tabs};
 use super::tab_clear::fit_loops;
 
 /// Emit all levels & rings of one band while keeping every move clear of `avoid`.
@@ -62,8 +62,10 @@ pub(super) fn emit_band_avoid(
     let legal_base_only = Legal { region: base_legal, inside, air_left: Some(p.climb) };
     let mut fits = fit_loops(&band.loops, &tab_levels, pick, p, &legal_base_only);
     let (sched, stay) = plan_links(p, lad, &band.plan, &mut sink.lead_notes);
+    crate::progress::expect(sched.len()); // #6956: one progress step per ring of each level
 
     for (si, &(z, li)) in sched.iter().enumerate() {
+        crate::cancel::check()?; // #6956: a cancelled job stops at the next ring
         let l = &band.loops[li];
         let tabbed = is_tabbed(z);
         let hop_z = if tabbed { hop.max(p.bottom_z + p.tab_height) } else { hop };
@@ -174,7 +176,7 @@ pub(super) fn emit_band_avoid(
             let Some(mut window) = plan_window_avoid(&ring, ke, p, &legal_cut, &legal_entry, &ko_cut, &ko_entry, &prior_at_z.1, sink) else {
                 continue;
             };
-            if picked.is_some() && k == 0 {
+            if picked.is_some() && k == 0 && at_seat(&ring, ke) {
                 contour_start::lead_held(p, window.0[0], &window.3)?;
             }
             if let Some(q) = exit_q {
