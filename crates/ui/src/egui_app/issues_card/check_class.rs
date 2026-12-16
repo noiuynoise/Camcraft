@@ -131,6 +131,7 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::SteeredLaneClosed { at: 0, share_pct: 1.0 },
         Warning::SteeredLeadStraight { at: 0, count: 2 },
         Warning::LeadOverLoad { at: 0, pct: 30.0, limit_pct: 20.0 },
+        Warning::Adaptive3DCarriedDown { at: 0, left_z_mm: 10.0, x_mm: 0.0, y_mm: 0.0, hit_z_mm: 5.0 },
         Warning::RestUnformed { at: 0, mm: 0.4 },
         Warning::RestMaterialLeft { at: 0, area_mm2: 1.5 },
         Warning::EnvelopeUnjudged { at: 0, why: camcraft_app::verify::EnvelopeUnjudgedWhy::ScanRefused },
