@@ -362,6 +362,7 @@ impl ParamsDto {
                 vertical_lead_out: tune.vlead_out,
                 xy_lead_radius: tune.xy_lead,
                 path_smoothing_tolerance: tune.smoothing,
+                path_smoothing: tune.smoothing_off.then_some(false),
                 optimal_load_width: tune.load_width,
                 tilt: (*tilt).map(Into::into),
                 pass_start: (*pass_start).into(),
@@ -1919,6 +1920,7 @@ impl ParamsDto {
                 vertical_lead_out,
                 xy_lead_radius,
                 path_smoothing_tolerance,
+                path_smoothing,
                 optimal_load_width,
                 tilt,
                 pass_start,
@@ -1954,6 +1956,7 @@ impl ParamsDto {
                     xy_lead: *xy_lead_radius,
                     load_width: *optimal_load_width,
                     smoothing: *path_smoothing_tolerance,
+                    smoothing_off: *path_smoothing == Some(false),
                 },
                 tilt: (*tilt).map(Into::into),
                 pass_start: (*pass_start).into(),
@@ -3265,6 +3268,16 @@ mod vlead_file_law {
         assert!(s.contains("\"path_smoothing_tolerance\":0.01"), "{s}");
         let back: ParamsDto = serde_json::from_str(&s).expect("read");
         assert!(matches!(back.to_params(), OpParams::SteeredAdaptive2D { tune, .. } if tune.smoothing == Some(0.01)));
+        // Off is written as `false` and read back; on writes no key.
+        assert!(!s.contains("\"path_smoothing\""), "{s}");
+        let mut off = with(None);
+        if let OpParams::SteeredAdaptive2D { tune, .. } = &mut off {
+            tune.smoothing_off = true;
+        }
+        let s = serde_json::to_string(&ParamsDto::from_params(&off)).expect("json");
+        assert!(s.contains("\"path_smoothing\":false"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::SteeredAdaptive2D { tune, .. } if tune.smoothing_off));
     }
 
     /// The optimal load width, on both 2D Adaptive kinds: absent in an

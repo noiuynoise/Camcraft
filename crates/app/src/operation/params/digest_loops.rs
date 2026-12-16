@@ -55,6 +55,9 @@ pub(super) fn write_tune(t: &crate::links::AdaptiveTune, h: &mut std::hash::Defa
             super::digest::w(h, v);
         }
     }
+    if t.smoothing_off {
+        h.write_u8(0xAF);
+    }
 }
 
 /// The digest of a Steered 2D Adaptive (after its kind tag, which sets it

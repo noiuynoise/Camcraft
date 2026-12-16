@@ -128,22 +128,6 @@ impl AdaptiveTune {
         None
     }
 
-    /// Why the asked smoothing tolerance cannot be cut with `stock_to_leave`
-    /// (mm) on the walls: a walk smoothed wider than the fit's own budget
-    /// may stand that much nearer the part, so it needs four times that in
-    /// stock to leave (the quarter rule of the fit budget). `None` where
-    /// unset or within the fit's own budget.
-    #[must_use]
-    pub fn smoothing_refusal(&self, stock_to_leave: f64) -> Option<String> {
-        let tol = self.smoothing.filter(|t| *t > crate::machining2d::SMOOTH_TOL + 1e-12)?;
-        (4.0 * tol > stock_to_leave + 1e-9).then(|| {
-            format!(
-                "a {tol:.4} mm smoothing tolerance needs at least {:.4} mm of stock to leave (it has {stock_to_leave:.4} mm): the smoothed walk may stand that tolerance nearer the wall - at most {:.4} mm fits here",
-                4.0 * tol,
-                (0.25 * stock_to_leave).max(crate::machining2d::SMOOTH_TOL)
-            )
-        })
-    }
 
     /// Why the asked lift cannot be flown with `room` mm between the cut
     /// top and the clearance plane: links that cross step up to
@@ -225,23 +209,18 @@ mod tests {
         assert_eq!((t.lift(), LIFT_RUNGS * t.lift()), (0.3, 1.5));
     }
 
-    /// The smoothing tolerance: its own range, then the stock to leave it
-    /// needs once it is wider than the fit's own budget.
+    /// The smoothing tolerance is held to its range (2 to 5 thou is
+    /// typical); off needs no tolerance.
     #[test]
-    fn a_smoothing_tolerance_is_held_to_its_range_and_to_the_stock_to_leave() {
+    fn a_smoothing_tolerance_is_held_to_its_range() {
         let t = |v: f64| AdaptiveTune { smoothing: Some(v), ..AdaptiveTune::NONE };
-        for v in [f64::NAN, 0.0, -0.01, 0.0005, 0.06] {
+        for v in [f64::NAN, 0.0, -0.01, 0.0005, 0.26] {
             assert!(t(v).refusal().is_some_and(|w| w.starts_with("smoothing tolerance")), "{v}");
         }
-        assert_eq!(t(0.001).refusal(), None);
-        assert_eq!(t(0.05).refusal(), None);
-        // The fit's own budget needs no stock to leave; unset asks nothing.
-        assert_eq!(t(0.0025).smoothing_refusal(0.0), None);
-        assert_eq!(AdaptiveTune::NONE.smoothing_refusal(0.0), None);
-        // Wider needs four times it.
-        assert!(t(0.01).smoothing_refusal(0.0).is_some_and(|w| w.contains("at least 0.0400 mm of stock to leave") && w.contains("at most 0.0025 mm")));
-        assert!(t(0.01).smoothing_refusal(0.03).is_some_and(|w| w.contains("at most 0.0075 mm")));
-        assert_eq!(t(0.01).smoothing_refusal(0.04), None);
+        for v in [0.001, 0.0508, 0.127, 0.25] {
+            assert_eq!(t(v).refusal(), None, "{v}");
+        }
+        assert_eq!(AdaptiveTune { smoothing_off: true, ..AdaptiveTune::NONE }.refusal(), None);
     }
 
     #[test]
