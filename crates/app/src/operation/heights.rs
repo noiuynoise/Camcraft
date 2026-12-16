@@ -146,6 +146,7 @@ pub fn region_z(
         | OpParams::Trace { top_z, .. }
         | OpParams::Drill { top_z, .. }
         | OpParams::Pocket3D { top_z, .. }
+        | OpParams::Adaptive3D { top_z, .. }
         | OpParams::Finish3D { top_z, .. }
         | OpParams::Contour5D { top_z, .. }
         | OpParams::Parallel5D { top_z, .. }
@@ -284,6 +285,7 @@ pub fn resolve_params_with(
         | OpParams::TrochoidalSlot { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::Trace { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::Pocket3D { clearance_z, retract_z, top_z, bottom_z, .. }
+        | OpParams::Adaptive3D { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::Finish3D { clearance_z, retract_z, top_z, bottom_z, .. }
         // The 5-axis kinds are the finish's height shape exactly: the
         // same four named heights, the same optional hop.

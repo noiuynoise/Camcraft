@@ -52,6 +52,7 @@ pub fn classify(params: &OpParams, path: &Toolpath) -> Option<SectionMode> {
         // Fixed-vertical 3-axis milling/hole/probe kinds.
         OpParams::TrochoidalSlot { .. }
         | OpParams::Pocket3D { .. }
+        | OpParams::Adaptive3D { .. }
         | OpParams::Finish3D { .. }
         | OpParams::Bore { .. }
         | OpParams::Thread { .. }

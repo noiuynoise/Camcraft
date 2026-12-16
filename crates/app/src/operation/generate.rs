@@ -1718,6 +1718,56 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             let verified = machining2d::zone_verify_region(relieved_region, outline.as_ref(), air, d * 0.5, *stock_to_leave)?;
             (verified, path)
         }
+        // 3D Adaptive: coarse Z levels cleared by the steered planner,
+        // then fine levels bottom-up against the slope
+        // (`machining3d::adaptive3d`). The body is `adaptive3d_op::run`.
+        OpParams::Adaptive3D {
+            stepover,
+            stock_to_leave,
+            axial_stock_to_leave,
+            stepdown,
+            fine_stepdown,
+            feed,
+            plunge_feed,
+            climb,
+            entry,
+            helix_radius,
+            optimal_load,
+            tune,
+            pass_start,
+            ..
+        } => {
+            if avoid_spec.is_some() {
+                return Err(GenError::Invalid("3D Adaptive does not read \"Do not touch\" items in this version".into()));
+            }
+            let stock = super::pass_start_stock::footprint(stock_region.as_ref(), frame.as_ref(), stock_facets.as_deref(), &src, &params, &material);
+            super::adaptive3d_op::run(super::adaptive3d_op::Arm {
+                d,
+                links: lk,
+                clearance_z: hl.clearance,
+                retract_z: hl.retract,
+                top_z: req_z(hl.top, "Top of Part Z")?,
+                bottom_z: req_z(hl.bottom, "Bottom of Part Z")?,
+                stepover: *stepover,
+                stock_to_leave: *stock_to_leave,
+                axial_stock_to_leave: *axial_stock_to_leave,
+                stepdown: *stepdown,
+                fine_stepdown: *fine_stepdown,
+                feed: *feed,
+                plunge_feed: *plunge_feed,
+                climb: *climb,
+                entry: *entry,
+                helix_radius: *helix_radius,
+                optimal_load: *optimal_load,
+                tune: *tune,
+                pass_start: *pass_start,
+                stock,
+                own: part_solid.then_some(&m_gen.facets[..]),
+                keep_parts: &keep_parts,
+                neighbour_parts: &neighbour_parts,
+                frame: frame.as_ref(),
+            })?
+        }
         OpParams::Offset2D {
             stepover,
             stock_to_leave,
@@ -4894,7 +4944,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
     // and the 2D area kinds' sliced stock footprint misses, read by the
     // post gate's law (d4).
     let thin_missed = match (&params, stock_region.as_ref()) {
-        (OpParams::Pocket3D { .. } | OpParams::Pocket { .. } | OpParams::Offset2D { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. }, Some(fp)) => {
+        (OpParams::Pocket3D { .. } | OpParams::Adaptive3D { .. } | OpParams::Pocket { .. } | OpParams::Offset2D { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. }, Some(fp)) => {
             super::air_stock::missed(super::air_stock::silhouette(judged_stock, Some(fp)).as_ref(), Some(fp))
         }
         _ => None,
@@ -4910,6 +4960,9 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 model: matches!(
                     &params,
                     OpParams::Pocket3D { .. }
+                        // 3D Adaptive's levels read the mesh by depth, as
+                        // 3D Pocket's do.
+                        | OpParams::Adaptive3D { .. }
                         | OpParams::Finish3D { .. }
                         // The deburr loci ARE the model's welded
                         // edges: its boundary law reads the mesh
@@ -5313,6 +5366,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             warns.extend(corners_left(&path));
             // Steered 2D Adaptive: where the plan stopped short - advisory.
             warns.extend(steered_stops(&path));
+            // 3D Adaptive: a lower level held off stock an upper one left.
+            warns.extend(super::adaptive3d_op::carried_down(&path));
             // #3849: trochoidal clean-up passes that still exceed the
             // engagement limit - advisory (verified path, load risk).
             warns.extend(cleanup_engagement_warning(&path));
@@ -5508,6 +5563,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             warns.extend(strategy_fallback(&path_world));
             warns.extend(area_left_uncut(&path_world));
             warns.extend(steered_stops(&path_world));
+            warns.extend(super::adaptive3d_op::carried_down(&path_world));
             Ok((path_world, warns))
         }
     }
@@ -5710,6 +5766,10 @@ pub(super) fn contain_into(
 /// number generation did).
 pub(crate) fn stock_to_leave_of(params: &OpParams) -> f64 {
     match params {
+        // 3D Adaptive leaves the radial allowance on walls and the axial
+        // one on floors; along any normal the skin is never thinner than
+        // the smaller of the two, which is what the gouge laws may trust.
+        OpParams::Adaptive3D { stock_to_leave, axial_stock_to_leave, .. } => stock_to_leave.min(*axial_stock_to_leave),
         OpParams::Face { .. }
         | OpParams::Probe { .. }
         // #1444: the undercut cuts to its wall and floor.

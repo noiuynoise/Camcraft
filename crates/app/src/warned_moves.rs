@@ -67,6 +67,7 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         | Warning::AreaLeftUncut { .. }
         | Warning::CornerLeft { .. }
         | Warning::SteeredStopped { .. }
+        | Warning::Adaptive3DCarriedDown { .. }
         | Warning::SteeredLaneClosed { .. }
         | Warning::SteeredLeadStraight { .. }
         | Warning::StrategyFallback { .. }

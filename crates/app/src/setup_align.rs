@@ -435,7 +435,7 @@ fn verified_mill(params: &crate::operation::OpParams) -> bool {
             | OpParams::Offset2D { .. } | OpParams::Trace { .. } | OpParams::Engrave { .. }
             | OpParams::Chamfer2D { .. } | OpParams::Circular { .. } | OpParams::TrochoidalSlot { .. } | OpParams::Slot { .. }
             | OpParams::Drill { .. } | OpParams::Bore { .. } | OpParams::Thread { .. } | OpParams::Deburr { .. }
-            | OpParams::Pocket3D { .. } | OpParams::Finish3D { .. } | OpParams::Probe { .. }
+            | OpParams::Pocket3D { .. } | OpParams::Adaptive3D { .. } | OpParams::Finish3D { .. } | OpParams::Probe { .. }
     )
 }
 

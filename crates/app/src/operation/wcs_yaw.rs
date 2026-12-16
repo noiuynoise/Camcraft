@@ -217,6 +217,7 @@ pub(crate) fn op_applies(kind: crate::machine::Kind, params: &OpParams) -> bool 
         | OpParams::TrochoidalSlot { .. }
         | OpParams::Trace { .. }
         | OpParams::Pocket3D { .. }
+        | OpParams::Adaptive3D { .. }
         | OpParams::Finish3D { .. }
         | OpParams::Deburr { .. }
         | OpParams::Bore { .. }

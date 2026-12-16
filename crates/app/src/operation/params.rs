@@ -334,6 +334,7 @@ impl OpParams {
                 digest_loops::write_loops(loops, h);
             }
             OpParams::SteeredAdaptive2D { .. } => digest_loops::write_steered(self, world, setup, src, h),
+            OpParams::Adaptive3D { .. } => digest_adaptive3d::write_adaptive3d(self, world, setup, src, h),
             OpParams::Offset2D { .. }
             | OpParams::Slot { .. }
             | OpParams::TrochoidalSlot { .. }
@@ -385,6 +386,7 @@ impl OpParams {
 
 mod digest;
 mod digest_loops;
+mod digest_adaptive3d;
 mod mill2d;
 mod mill3d;
 mod multiaxis;

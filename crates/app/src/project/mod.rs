@@ -170,6 +170,9 @@ pub use laser_dto::*;
 // #4587: the center punch's file mirror.
 mod punch_dto;
 pub use punch_dto::*;
+// 3D Adaptive's file mirror (file word `adaptive3d`).
+mod adaptive3d_dto;
+pub use adaptive3d_dto::*;
 mod wire_edm_dto;
 pub use wire_edm_dto::*;
 // #541: the sinker burn's file mirror.

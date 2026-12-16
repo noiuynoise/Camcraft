@@ -66,6 +66,8 @@ use crate::model;
 use crate::schema::Operation;
 use crate::verify::{self, VerifyContext, Warning};
 
+// 3D Adaptive's generation arm and its findings.
+mod adaptive3d_op;
 mod heights;
 pub use heights::*;
 mod radial_heights;

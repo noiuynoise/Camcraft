@@ -313,4 +313,10 @@
 <rect width="600" height="240" fill="white"/>
 <text x="20" y="28">Steered 2D Adaptive - top view</text><rect class="stock" x="80" y="65" width="330" height="115" rx="8"/><path class="link" d="M40 150 A25 25 0 0 1 65 125"/><path class="cut" d="M65 125 C120 80 160 80 200 120 S290 170 330 120 S380 80 395 110"/><path class="cut" d="M100 150 C150 120 190 120 230 150 S320 175 370 145"/>
 <text x="20" y="225">Steered passes with a lead arc in from the air</text></g>
+<view id="Adaptive3D" viewBox="0 12480 600 240"/>
+<g id="Adaptive3D-diagram" transform="translate(0 12480)" role="img" aria-labelledby="Adaptive3D-title Adaptive3D-desc">
+<title id="Adaptive3D-title">3D Adaptive - side view</title><desc id="Adaptive3D-desc">Each coarse level is cut at full depth beside a sloped part, then short fine levels climb the slope from it.</desc>
+<rect width="600" height="240" fill="white"/>
+<text x="20" y="28">3D Adaptive - side view</text><path class="stock" d="M170 195 L260 60 L340 60 L430 195 Z"/><path class="cut" d="M80 105 H229 M371 105 H520 M80 150 H199 M401 150 H520 M80 195 H170 M430 195 H520"/><path class="link" d="M210 128 H222 M210 118 H229 M378 118 H390 M378 128 H392 M180 173 H192 M180 163 H199 M408 163 H420 M408 173 H422"/>
+<text x="20" y="225">Coarse levels (solid) step down; fine levels (dashed) climb the slope</text></g>
 </svg>

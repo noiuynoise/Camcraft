@@ -1664,6 +1664,11 @@ pub enum ParamsDto {
     LaserProfile(LaserDto),
     /// The center punch (#4587): additive - no older file names it.
     CenterPunch(CenterPunchDto),
+    /// 3D Adaptive: additive - no older file names it, so an older build
+    /// refuses the file. The rename states the clean file word, as for
+    /// `pocket3d`.
+    #[serde(rename = "adaptive3d")]
+    Adaptive3D(Adaptive3DDto),
 }
 
 /// The angle an absent `ramp_angle` means: 45°, the ground the

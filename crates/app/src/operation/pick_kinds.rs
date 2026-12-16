@@ -145,6 +145,8 @@ impl KindInfo {
             // #2826: the flow band's own start and exit ride its
             // picked chains' own ends, the planner's choice.
             | OpType::RotaryFlow
+            // 3D Adaptive's first version takes no start or exit pick.
+            | OpType::Adaptive3D
             | OpType::VCarve => PickCapability::NotTaken(PICK_OWED),
         }
     }
@@ -204,7 +206,7 @@ impl OpParams {
             // #2826: the flow band's picks ride the op's own chain
             // selection, the planner reads them there.
             OpParams::RotaryFlow { .. } => None,
-            OpParams::Probe { .. } | OpParams::CenterPunch(_) => None,
+            OpParams::Probe { .. } | OpParams::CenterPunch(_) | OpParams::Adaptive3D { .. } => None,
         }
     }
 
@@ -263,7 +265,7 @@ impl OpParams {
             // #2826: the flow band's picks ride the op's own chain
             // selection, the planner reads them there.
             OpParams::RotaryFlow { .. } => None,
-            OpParams::Probe { .. } | OpParams::CenterPunch(_) => None,
+            OpParams::Probe { .. } | OpParams::CenterPunch(_) | OpParams::Adaptive3D { .. } => None,
         }
     }
 

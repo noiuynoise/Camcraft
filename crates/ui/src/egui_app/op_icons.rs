@@ -50,6 +50,7 @@ pub(crate) fn op_icon(kind: OpType) -> Icon {
         OpType::Thread => Icon::Thread,
         OpType::Probe => Icon::Probe,
         OpType::Pocket3D => Icon::Pocket3D,
+        OpType::Adaptive3D => Icon::Adaptive3D,
         OpType::Finish3D => Icon::Finish3D,
         OpType::Contour5D => Icon::Contour5D,
         OpType::Parallel5D => Icon::Parallel5D,

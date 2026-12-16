@@ -254,6 +254,12 @@ pub enum Warning {
     /// tool diameter in radial engagement, past the operation's load of
     /// `limit_pct` % (the lead law, [`super::LeadLaw`]). Blocks the post.
     LeadOverLoad { at: usize, pct: f64, limit_pct: f64 },
+    /// 3D Adaptive: a level at `left_z_mm` stopped short and left a column
+    /// of stock at (`x_mm`, `y_mm`), and the level at `hit_z_mm` below it
+    /// would have cut into that column, so it was held off it; `at` is the
+    /// first cut. Advisory: the path still posts, every move checked, and
+    /// the uncut column shows in the stock simulation.
+    Adaptive3DCarriedDown { at: usize, left_z_mm: f64, x_mm: f64, y_mm: f64, hit_z_mm: f64 },
 }
 
 impl Warning {
@@ -284,7 +290,8 @@ impl Warning {
                 | Warning::CornerLeft { .. }
                 | Warning::SteeredStopped { .. }
                 | Warning::SteeredLaneClosed { .. }
-                | Warning::SteeredLeadStraight { .. })
+                | Warning::SteeredLeadStraight { .. }
+                | Warning::Adaptive3DCarriedDown { .. })
     }
 
     /// The envelope report's unjudged hidden half, as the warning that

@@ -225,6 +225,7 @@ pub fn area_unsupported(kind: OpType) -> Option<String> {
         | OpType::SteeredAdaptive2D
         | OpType::Offset2D
         | OpType::Pocket3D
+        | OpType::Adaptive3D
         | OpType::Finish3D
         // The outline rides (M13.10): the tool centre ON the chain is
         // their native, so containment, offset and the extra boundaries

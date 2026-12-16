@@ -125,6 +125,8 @@ mod feeds_page;
 mod spindle_row;
 mod adaptive_tune_rows;
 mod steered_pane;
+// 3D Adaptive's page.
+mod adaptive3d_pane;
 pub(crate) mod approach_page;
 mod lead_page;
 mod offset_pick_rows;

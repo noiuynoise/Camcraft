@@ -48,7 +48,7 @@ pub fn tabulated(kind: ToolKind) -> bool {
 #[must_use]
 pub fn adaptive_load(p: &OpParams) -> Option<f64> {
     match p {
-        OpParams::Adaptive2D { optimal_load, .. } | OpParams::SteeredAdaptive2D { optimal_load, .. } => Some(*optimal_load),
+        OpParams::Adaptive2D { optimal_load, .. } | OpParams::SteeredAdaptive2D { optimal_load, .. } | OpParams::Adaptive3D { optimal_load, .. } => Some(*optimal_load),
         OpParams::Pocket { strategy: PocketStrategy::Adaptive, optimal_load, .. }
         | OpParams::Pocket3D { strategy: PocketStrategy::Adaptive, optimal_load, .. }
         | OpParams::MultiAxisRough { strategy: PocketStrategy::Adaptive, optimal_load, .. } => {
@@ -73,6 +73,7 @@ pub fn engagement(p: &OpParams, d: f64) -> Option<(f64, f64)> {
             OpParams::Adaptive2D { stepdown, .. } | OpParams::SteeredAdaptive2D { stepdown, .. }
             | OpParams::Pocket { stepdown, .. }
             | OpParams::Pocket3D { stepdown, .. }
+            | OpParams::Adaptive3D { stepdown, .. }
             | OpParams::MultiAxisRough { stepdown, .. } => *stepdown,
             _ => return None,
         };
@@ -318,6 +319,7 @@ pub fn feed_mut(p: &mut OpParams) -> Option<&mut f64> {
         | OpParams::TrochoidalSlot { feed, .. }
         | OpParams::Trace { feed, .. }
         | OpParams::Pocket3D { feed, .. }
+        | OpParams::Adaptive3D { feed, .. }
         | OpParams::Finish3D { feed, .. }
         | OpParams::Deburr { feed, .. } | OpParams::MultiAxisDeburr { feed, .. }
         | OpParams::Contour5D { feed, .. }

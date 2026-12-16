@@ -138,6 +138,53 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
                 check_row(ui, "Climb milling", climb);
             }
         }
+        // 3D Adaptive: its own page, with only the rows its plan reads.
+        OpParams::Adaptive3D {
+            links,
+            stepover: _, // inert under the engagement law, as on Steered
+            stock_to_leave,
+            axial_stock_to_leave,
+            clearance_z,
+            retract_z,
+            top_z,
+            bottom_z,
+            stepdown,
+            fine_stepdown,
+            feed,
+            plunge_feed,
+            climb,
+            entry,
+            helix_radius,
+            optimal_load,
+            tune,
+            pass_start,
+            loops: _, // the Geometry page has the stock contour
+        } => super::adaptive3d_pane::adaptive3d_pane(
+            ui,
+            world,
+            op_ctx.as_deref(),
+            u,
+            tab,
+            super::adaptive3d_pane::Adaptive3DDraft {
+                links,
+                stock_to_leave,
+                axial_stock_to_leave,
+                clearance_z,
+                retract_z,
+                top_z,
+                bottom_z,
+                stepdown,
+                fine_stepdown,
+                feed,
+                plunge_feed,
+                climb,
+                entry,
+                helix_radius,
+                optimal_load,
+                tune,
+                pass_start,
+            },
+        ),
         OpParams::Finish3D {
             pattern,
             direction_angle,

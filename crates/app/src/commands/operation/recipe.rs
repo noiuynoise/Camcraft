@@ -97,7 +97,7 @@ fn has_saved_geometry(params: &OpParams) -> bool {
         // The global relief kind and T-bone rule carry no coordinate.
         // A 2D Adaptive's loop sides name picks of its source too.
         OpParams::Adaptive2D { corner_relief, loops, .. } => !corner_relief.overrides.is_empty() || !loops.sides.is_empty(),
-        OpParams::SteeredAdaptive2D { loops, .. } => !loops.sides.is_empty(),
+        OpParams::SteeredAdaptive2D { loops, .. } | OpParams::Adaptive3D { loops, .. } => !loops.sides.is_empty(),
         OpParams::Pocket { corner_relief, .. }
         | OpParams::Offset2D { corner_relief, .. } => !corner_relief.overrides.is_empty(),
         // A tab position, a tab override or a suppressed tab is a world

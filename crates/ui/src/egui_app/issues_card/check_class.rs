@@ -69,6 +69,7 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::SteeredStopped { .. }
         | Warning::SteeredLaneClosed { .. }
         | Warning::SteeredLeadStraight { .. }
+        | Warning::Adaptive3DCarriedDown { .. }
         | Warning::AreaLeftUncut { .. } => CheckClass::Advisory,
     }
 }
@@ -174,6 +175,7 @@ mod tests {
             Warning::SteeredLaneClosed { .. } => 38,
             Warning::SteeredLeadStraight { .. } => 39,
             Warning::LeadOverLoad { .. } => 40,
+            Warning::Adaptive3DCarriedDown { .. } => 41,
         }
     }
 

@@ -47,6 +47,7 @@ pub(in crate::mcp) fn finding(op: &str, w: &Warning) -> Value {
         Warning::SteeredStopped { at, .. } => ("steered_stopped", *at),
         Warning::SteeredLaneClosed { at, .. } => ("steered_lane_closed", *at),
         Warning::SteeredLeadStraight { at, .. } => ("steered_lead_straight", *at),
+        Warning::Adaptive3DCarriedDown { at, .. } => ("adaptive3d_carried_down", *at),
     };
     json!({
         "op": op,
