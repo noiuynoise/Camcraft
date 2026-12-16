@@ -180,6 +180,30 @@ impl<S: Stock> Steer<'_, S> {
         l
     }
 
+    /// With the arc front on (phase 3, change C): does the step from `a` to
+    /// `q` hold the limit at the stations the re-walk reads it at ([`Self::walk`]:
+    /// every half step along the chord, heading along it), short of its end,
+    /// which [`Self::load`] reads already? The steering pins the ends at the
+    /// target on an exact model, so a peak between them would fail the walk.
+    /// Always true with the switch off (no read).
+    fn mid_ok(&self, a: Point2, q: Point2) -> bool {
+        if !super::dual::arcfront_on() {
+            return true;
+        }
+        let (dx, dy) = (q.x - a.x, q.y - a.y);
+        let len = dx.hypot(dy);
+        if len <= 1e-12 {
+            return true;
+        }
+        let u = Point2::new(dx / len, dy / len);
+        let n = (len / (0.5 * self.law.step)).ceil().max(1.0) as usize;
+        (1..n).all(|k| {
+            let t = len * k as f64 / n as f64;
+            let p = Point2::new(a.x + t * u.x, a.y + t * u.y);
+            self.cutter.upto(self.grid, p, u, self.law.limit) <= self.law.limit
+        })
+    }
+
     /// Would chord `i` of the pass, `a` to `q`, cross a kept walk or an
     /// earlier chord of the pass? Read only once the pass cuts ([`ON_RUN`]):
     /// a start stands behind the last track and crosses it on its way in, a
@@ -201,7 +225,7 @@ impl<S: Stock> Steer<'_, S> {
             let q = self.next(a, t, step);
             let most = if t < 0.0 { cap } else { self.law.target };
             let l = self.load(a, q, most);
-            (l <= most && self.fence.depth(mid(a.p, q.p)).is_some() && self.open(q) && !self.blocked(own, i, a.p, q.p)).then_some((q, l, t))
+            (l <= most && self.mid_ok(a.p, q.p) && self.fence.depth(mid(a.p, q.p)).is_some() && self.open(q) && !self.blocked(own, i, a.p, q.p)).then_some((q, l, t))
         };
         let (mut best, mut bad) = (good(t0), None);
         let toward = if best.is_some() { 1.0 } else { -1.0 };
@@ -264,7 +288,7 @@ impl<S: Stock> Steer<'_, S> {
         let l = self.load(a, q, cap);
         if self.hard.depth(q.p).is_none() || self.hard.depth(mid(a.p, q.p)).is_none() || self.blocked(own, i, a.p, q.p) {
             Err(End::Wall)
-        } else if l > cap {
+        } else if l > cap || !self.mid_ok(a.p, q.p) {
             Err(End::Full)
         } else {
             Ok((q, l, -1.0))
@@ -327,7 +351,7 @@ impl<S: Stock> Steer<'_, S> {
                 let Some(a) = w.last() else { break };
                 let q = self.next(a.pose, -1.0, self.law.step);
                 let l = self.load(a.pose, q, f64::INFINITY);
-                if l > self.law.limit - SPARE || self.hard.depth(q.p).is_none() || self.hard.depth(mid(a.pose.p, q.p)).is_none() || self.blocked(own, w.len().saturating_sub(1), a.pose.p, q.p) {
+                if l > self.law.limit - SPARE || !self.mid_ok(a.pose.p, q.p) || self.hard.depth(q.p).is_none() || self.hard.depth(mid(a.pose.p, q.p)).is_none() || self.blocked(own, w.len().saturating_sub(1), a.pose.p, q.p) {
                     good = 0;
                     break;
                 }
@@ -366,7 +390,7 @@ impl<S: Stock> Steer<'_, S> {
             let Some(a) = w.last() else { break };
             let q = self.next(a.pose, 0.0, s.straight / n as f64);
             let l = self.load(a.pose, q, law.target);
-            if l > law.target || !self.open(q) || self.blocked(&own, w.len().saturating_sub(1), a.pose.p, q.p) {
+            if l > law.target || !self.mid_ok(a.pose.p, q.p) || !self.open(q) || self.blocked(&own, w.len().saturating_sub(1), a.pose.p, q.p) {
                 break;
             }
             self.push(&mut w, &mut own, (q, l, 0.0));
