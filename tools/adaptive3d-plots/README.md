@@ -1,0 +1,18 @@
+# adaptive3d-plots
+
+Dev tools (not part of the build): the picture sheets of 3D Adaptive
+(`crates/motion/src/machining3d/adaptive3d`) on four hand-built parts: a 45
+degree wedge, a pyramid, a mushroom with an overhanging cap, and a block.
+Needs `python3` with `matplotlib` and `numpy`.
+
+Phase 1 (geometry only, a ring stand-in for the planner, seconds):
+
+```sh
+mkdir -p /tmp/a3d
+ADAPTIVE3D_PLOT_JSON=/tmp/a3d/phase1.json cargo test -p camcraft-motion --lib adaptive3d::plots -- --ignored
+python3 tools/adaptive3d-plots/render_phase1.py /tmp/a3d/phase1.json /tmp/a3d/phase1
+```
+
+Sheets per part: `<part>_1_ladder.png` (levels in cut order on the part's
+section), `<part>_2_regions.png` (stock outline, keep-out, machinable area
+per level) and `<part>_3_fine_stock.png` (the stock each fine level receives).

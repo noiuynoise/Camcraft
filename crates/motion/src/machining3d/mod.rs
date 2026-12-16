@@ -95,6 +95,7 @@
 //! every earlier Adaptive 3-D rough posted, byte for byte.
 
 
+pub mod adaptive3d;
 mod descent;
 mod descent_place;
 mod empty_reason;
