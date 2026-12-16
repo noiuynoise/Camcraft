@@ -35,26 +35,37 @@ fn hugs(pass: &[Point2], segs: &[Seg], tol: f64) -> bool {
     pass.iter().all(|v| chords.iter().any(|(a, c)| super::super::arcs::chord_dev(*v, *a, *c) <= tol + 2e-5))
 }
 
-/// The junction turn of the tests' tool: 10 mm, 1 mm load.
+/// The junction turn of the tests' tool: 10 mm, 1 mm load, the default
+/// tolerance, a wall cut to size.
 fn jt() -> f64 {
-    junction_turn(5.0, 1.0)
+    budget(SMOOTH_WIDTH_ERR, 0.0, 5.0, 1.0).1
 }
 
-/// The law's turn changes the cut width by no more than its share of the
-/// load, for a light cut, a heavy cut and a slot; no tool, no turn.
+/// The budget holds the cut width to the tolerance: twice the position
+/// and the junction's swing together, for a light cut, a heavy cut and a
+/// slot. The position stays at the wall's budget unless stock is left.
 #[test]
-fn the_junction_turn_holds_the_cut_width_error() {
-    for (r, load) in [(5.0, 0.2), (5.0, 1.0), (5.0, 4.0), (5.0, 5.0), (5.0, 8.0), (1.5, 0.3), (10.0, 2.0)] {
-        let t = junction_turn(r, load);
-        let w = f64::min(load, r);
-        let ahead = (w * (2.0 * r - w)).sqrt();
-        // The width cut right after a turn of t into the stock.
-        let after = w * t.cos() + ahead * t.sin();
-        assert!(t > 0.0 && after - w <= JUNCTION_WIDTH_ERR * load + 1e-12, "r {r} load {load}: {t} rad adds {}", after - w);
+fn the_budget_holds_the_cut_width_to_the_tolerance() {
+    for err in [0.001, 0.05, 0.127, SMOOTH_WIDTH_ERR_MAX] {
+        for stock in [0.0, 0.05, 0.5] {
+            for (r, load) in [(5.0, 0.2), (5.0, 1.0), (5.0, 5.0), (5.0, 8.0), (1.5, 0.3), (10.0, 2.0)] {
+                let (tol, t) = budget(err, stock, r, load);
+                let w = f64::min(load, r);
+                let ahead = (w * (2.0 * r - w)).sqrt();
+                // The width cut right after a turn of t into the stock.
+                let swing = w * t.cos() + ahead * t.sin() - w;
+                assert!(tol > 0.0 && t >= 0.0 && 2.0 * tol + swing <= err + 1e-12, "err {err} stock {stock} r {r} load {load}: {tol} mm, {t} rad");
+                assert!(tol <= f64::max(SMOOTH_TOL, stock * 0.25) + 1e-15 && tol <= SMOOTH_TOL_MAX);
+            }
+        }
     }
-    assert!((junction_turn(5.0, 1.0) - JUNCTION_WIDTH_ERR / 3.0).abs() < 1e-12);
-    assert_eq!(junction_turn(0.0, 1.0), 0.0);
-    assert_eq!(junction_turn(5.0, f64::NAN), 0.0);
+    let (tol, t) = budget(0.05, 0.0, 5.0, 1.0);
+    assert!((tol - SMOOTH_TOL).abs() < 1e-15 && (t - 0.045 / 3.0).abs() < 1e-12, "{tol} {t}");
+    assert_eq!(budget(0.1, 1.0, 5.0, 1.0).0, 0.025);
+    // A cut as light as a hair still turns no more than the in-cut law.
+    assert!(budget(0.25, 0.0, 5.0, 1e-6).1 <= 5.0f64.to_radians() + 1e-12);
+    assert_eq!(budget(0.05, 0.0, 0.0, 1.0).1, 0.0);
+    assert_eq!(budget(f64::NAN, 0.0, 5.0, 1.0), budget(SMOOTH_WIDTH_ERR, 0.0, 5.0, 1.0));
 }
 
 fn straight(n: usize) -> Vec<Point2> {

@@ -108,7 +108,7 @@ fn prepared(p: &PocketParams) -> Result<(PocketParams, ZoneAsk), GenError> {
     ap.helix_cw = !p.climb;
     // The steered walk is 0.2 mm steps: it posts through the smoothing fit,
     // at the op's budget or the fit's own.
-    pz.links.tune.smoothing = Some(p.links.tune.smoothing.unwrap_or(super::SMOOTH_TOL));
+    pz.links.tune.smoothing = (!p.links.tune.smoothing_off).then(|| p.links.tune.smoothing.unwrap_or(super::SMOOTH_WIDTH_ERR));
     let ask = zone_ask(&pz, pz.optimal_load * (1.0 + PLAN_TOL), helix_r, None);
     Ok((pz, ask))
 }
