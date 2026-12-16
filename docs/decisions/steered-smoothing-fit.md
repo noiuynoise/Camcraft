@@ -22,11 +22,11 @@ budget on one 2D level (121 234 moves).
 
 | fixture | moves before | moves after | verifier |
 |---|---|---|---|
-| G | 7977 | 1626 | no warning |
-| M | 6122 | 1233 | no warning |
-| N | 10444 | 1463 | no warning |
-| K | 11164 | 4667 | no warning |
-| H | 9040 | 6556 | no warning |
+| G | 7977 | 1874 | no warning |
+| M | 6122 | 1240 | no warning |
+| N | 10444 | 1858 | no warning |
+| K | 11164 | 4966 | no warning |
+| H | 9040 | 6707 | no warning |
 
 **The proofs.** Each piece is held to the laws the arc fit had: inside the
 cutter-centre area (`chord_clears` for a line, the arc's bracket for an
@@ -38,13 +38,37 @@ another feed). A line also never merges over a backstep.
 law allows a fitted arc no more turn against its neighbour than the plan's
 own chords made at that vertex. On a gentle curve the plan turns a
 hundredth of a degree per vertex, and no line or single arc meets that.
-The junction law allows the plan's own turn at the vertex or
-`JUNCTION_TURN` (0.5 degree), whichever is larger. Measured on G: 4714
-moves with no floor, 1670 at 0.5 degree, 1639 at 1 degree, 1619 at 2
-degrees. Half a degree is a tenth of the 5 degree in-cut law, and far under
-the 2.3 degree turn the plan's own chords make at every vertex of a 5 mm
-radius. The posted position still stands within the budget of every plan
-vertex, so the load the planner read is unchanged.
+The junction law allows the plan's own turn at the vertex, or, where the
+plan turned less, the turn that changes the cut width by at most
+`JUNCTION_WIDTH_ERR` (1 %) of the optimal load.
+
+**The limit is a cut width error, not an angle** (maintainer, 2026-12-16).
+A tool of radius `r` cutting `w` wide leaves the stock at a point
+`l = sqrt(w (2r - w))` ahead of its centre line. A turn of `t` at one point
+swings that point sideways, and the width the tool cuts right after the
+turn is `w cos t + l sin t`, at most `w + l t`. So the law holds
+`l t <= JUNCTION_WIDTH_ERR * load` (`smooth::junction_turn`). The same
+angle is a different error on each job: the first cut of this law, a flat
+0.5 degree, was 2.6 % of the load for a 10 mm tool at 1 mm load and 7.2 %
+at the sheet fixtures' 0.146 mm load, over the 5 % band the planner holds
+the load in (`PLAN_TOL`). At 1 % the turn is 0.19 degree for 10 mm at 1 mm
+load and 0.07 degree at 0.146 mm.
+
+Total moves on the sheet fixtures (10 mm tool, 0.146 mm load) by the limit:
+
+| limit (of load) | G | M | N | K | H |
+|---|---|---|---|---|---|
+| 0.5 % | 2296 | 1422 | 2517 | 5280 | 6779 |
+| **1 %** | 1874 | 1240 | 1858 | 4966 | 6707 |
+| 2 % | 1695 | 1176 | 1651 | 4817 | 6639 |
+| 5 % | 1538 | 1242 | not run | 4646 | 6545 |
+| flat 0.5 degree (7.2 %) | 1626 | 1233 | 1463 | 4667 | 6556 |
+
+1 % is a fifth of the planner's band and costs G 15 % more moves than the
+flat angle did; G still posts 4.3 times fewer moves than before the fit.
+The position error is a separate, smaller term: the posted path stands
+within the smoothing tolerance of every plan vertex, so the width moves by
+at most twice that tolerance (5 um at the default) from position alone.
 
 **Dropped.**
 - Loosening the budget of the old fit: it raised the count (G: 7977 at
@@ -57,7 +81,7 @@ vertex, so the load the planner read is unchanged.
 - Changing `fit_arcs` itself: the rings, finishing and sheet work share it
   and its goldens.
 
-**Cost to change.** `JUNCTION_TURN`, `SMOOTH_TOL` and the back-off counts
+**Cost to change.** `JUNCTION_WIDTH_ERR`, `SMOOTH_TOL` and the back-off counts
 are constants in `smooth.rs`. Setting `tune.smoothing` to `None` in
 `adaptive_steered::prepared` restores the old output byte for byte.
 
