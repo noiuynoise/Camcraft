@@ -9,6 +9,7 @@ use crate::geo2d::{Point2, Region};
 use super::super::zones::{Ask, Map};
 use super::barrier::{Barrier, first_crossing};
 use super::fence::Fence;
+use super::dual::{Dual, arcfront_on};
 use super::grid::{Grid, cell_for};
 use super::link::{self, Entry, Feature, Link, LinkKind, Want};
 use super::loops;
@@ -160,7 +161,7 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     let hard = Fence::new(&map.legal)?;
     let inset = map.legal.offset_round(-INSET, 2.5e-4).map_err(|e| format!("inset: {e}"))?;
     let fence = Fence::new(&inset)?;
-    let mut grid = Grid::new(&map.reach, cell_for(TOL, 2.0 * r))?;
+    let mut grid = Dual::new(Grid::new(&map.reach, cell_for(TOL, 2.0 * r))?, &map.reach, r, arcfront_on());
     let cutter = Cutter::new(r, grid.cell());
     let cell = grid.cell();
     let initial = grid.standing().max(1);
@@ -694,6 +695,9 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                 }
             }
         }
+    }
+    if grid.fault_count > 0 {
+        notes.push(format!("ARC FRONT: {} failed invariant checks; first: {}", grid.fault_count, grid.faults.join(" | ")));
     }
     Ok(Plan { keep: map.keep, reach: map.reach, walks, links, notes, stop, limit: law.limit, bite: law.bite, rest_pct, cell, left, closed_pct })
 }

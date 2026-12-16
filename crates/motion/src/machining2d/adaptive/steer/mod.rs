@@ -8,7 +8,12 @@
 //! (`crate::cancel`) and refuses by name past the grid's cell cap. The
 //! planner reads and cuts the stock only through `stock::Stock`.
 
+// The arc front names its point as `super::Point2` (it is shared with tools/stockbench).
+use crate::geo2d::Point2;
+
+mod arcfront;
 mod barrier;
+pub(in crate::machining2d) mod dual;
 mod fence;
 mod front;
 pub(in crate::machining2d) mod grid;
