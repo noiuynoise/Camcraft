@@ -54,6 +54,7 @@ mod lift_coarse;
 mod lift_link;
 mod lift_split;
 mod lift_swept;
+mod lift_why;
 mod link;
 mod loops;
 // Issue #5: the trochoidal fallback (`pocket_hsm`: spiral -> trochoid ->
@@ -87,6 +88,7 @@ pub(crate) use troch_plan::{plan as plan_trochoid, seed as trochoid_seed};
 pub(crate) use lift::Travel;
 pub(crate) use air_rings::plan_from_air;
 pub(crate) use lift_link::Return;
+pub(crate) use lift_why::HOP_WHY;
 pub(crate) use loops::boundary_dist;
 pub(crate) use medial::{Spine, spine as medial_spine};
 /// The plan's chord sagitta (`morph`): the finest tessellation the
@@ -294,6 +296,7 @@ fn plan_within(reach: &Region, center: &Region, s: &AdaptiveSpec, work: budget::
     match lifted {
         Some(l) => {
             out.notes.push(lift::note(&l));
+            out.notes.extend(lift_why::note(&l.whys));
             out.rest = l.ras.standing() as f64 * l.ras.h * l.ras.h;
             p.worst = l.worst;
             (out.passes, out.joins) = (l.passes, l.joins);

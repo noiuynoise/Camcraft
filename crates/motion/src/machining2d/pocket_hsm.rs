@@ -75,6 +75,9 @@ pub(super) fn adaptive_ordered(region: Option<&Region>, center: &Region, p: &Poc
         (None, Some(why)) => why,
         (None, None) => format!("left {:.0}% of the area it could not cut within twice the load", rest * 100.0),
     };
+    // The causes of the plan's retract hops stay in the fallback's note.
+    let hops: Vec<&str> = notes.iter().filter_map(|n| n.strip_prefix(super::adaptive::HOP_WHY)).collect();
+    let why = if hops.is_empty() { why } else { format!("{why} [hops: {}]", hops.join("; ")) };
     let troch = if trochoid { super::pocket_troch::trochoid_passes(center, p)? } else { Err("is not tried here".to_owned()) };
     let note = match troch {
         Ok((passes, tnotes, room, joins)) => {

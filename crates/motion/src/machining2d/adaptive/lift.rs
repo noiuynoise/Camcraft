@@ -102,6 +102,8 @@ pub(super) struct Lifted {
     pub rides: usize,
     /// Returns taken over the retract plane.
     pub highs: usize,
+    /// Why each retract hop was taken (`lift_why`), in order.
+    pub whys: Vec<&'static str>,
     /// Every return so far, leg by leg.
     links: Vec<Vec<Leg>>,
     /// What the pieces cut so far swept, exactly: a rapid's landing is
@@ -122,7 +124,7 @@ pub(super) fn lift(walk: &[Point2], ras0: &Raster, center: &Region, s: &LiftSpec
         return Ok(None);
     }
     coarsen(&mut pieces, &walk[ease..]);
-    let mut out = Lifted { passes: Vec::new(), joins: Vec::new(), worst: (0.0, w0), ras: ras0.clone(), dropped: 0.0, lift: 0.0, hops: 0, rides: 0, highs: 0, links: Vec::new(), swept: Swept::new(s.r) };
+    let mut out = Lifted { passes: Vec::new(), joins: Vec::new(), worst: (0.0, w0), ras: ras0.clone(), dropped: 0.0, lift: 0.0, hops: 0, rides: 0, highs: 0, whys: Vec::new(), links: Vec::new(), swept: Swept::new(s.r) };
     schedule(&mut out, pieces, center, s, true);
     if out.hops > HOP_CAP {
         return Ok(Some(out));
@@ -217,6 +219,9 @@ fn schedule(out: &mut Lifted, mut pieces: Vec<Piece>, center: &Region, s: &LiftS
                 if pick.is_none() && rode.is_none() {
                     let map = free_map(&out.ras);
                     pick = law.find(at, &tail, &pieces[low], Some(&map)).map(|r| (low, r));
+                    if pick.is_none() {
+                        out.whys.push(law.why_hop(at, &pieces[low], &map));
+                    }
                 }
                 let first = low;
                 match (pick, rode) {

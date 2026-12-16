@@ -20,23 +20,23 @@ use camcraft_motion::verify::{Mode, ToolGeom, VerifyContext, Warning, crossed_pa
 const D: f64 = 10.0;
 const BOTTOM: f64 = -5.0;
 
-fn poly(pts: &[(f64, f64)]) -> Loop {
+pub(super) fn poly(pts: &[(f64, f64)]) -> Loop {
     let Ok(l) = Loop::new(pts.iter().map(|&(x, y)| Point2::new(x, y)).collect()) else {
         panic!("fixture loop")
     };
     l
 }
 
-fn region(loops: Vec<Loop>) -> Region {
+pub(super) fn region(loops: Vec<Loop>) -> Region {
     let Ok(r) = Region::new(loops) else { panic!("fixture region") };
     r
 }
 
-fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Loop {
+pub(super) fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Loop {
     poly(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
 }
 
-fn disc(cx: f64, cy: f64, r: f64) -> Loop {
+pub(super) fn disc(cx: f64, cy: f64, r: f64) -> Loop {
     let n = 256;
     let pts: Vec<(f64, f64)> = (0..n)
         .map(|k| {
@@ -64,7 +64,7 @@ fn fixtures() -> Vec<(&'static str, Region)> {
     ]
 }
 
-fn params(strategy: PocketStrategy) -> PocketParams {
+pub(super) fn params(strategy: PocketStrategy) -> PocketParams {
     PocketParams {
         blend_radius: None,
         tool_diameter: D,
@@ -141,7 +141,7 @@ fn part(reg: &Region) -> Vec<Triangle> {
 /// The depth-aware verifier on a planar pocket path (the area law the
 /// operation layer runs), with the solid law (b2) judging the tool
 /// stack against the part's solid ([`part`]): every warning it raises.
-fn verified(path: &Toolpath, reg: &Region, tool_d: f64) -> Vec<Warning> {
+pub(super) fn verified(path: &Toolpath, reg: &Region, tool_d: f64) -> Vec<Warning> {
     let solid = part(reg);
     let tool = ToolGeom {
         radius: tool_d * 0.5,
@@ -173,7 +173,7 @@ fn verified(path: &Toolpath, reg: &Region, tool_d: f64) -> Vec<Warning> {
 }
 
 /// Warnings by kind, for the report line.
-fn warn_kinds(w: &[Warning]) -> String {
+pub(super) fn warn_kinds(w: &[Warning]) -> String {
     let mut kinds: Vec<(String, usize)> = Vec::new();
     for x in w {
         let k = format!("{x:?}").split([' ', '{']).next().unwrap_or("?").to_owned();

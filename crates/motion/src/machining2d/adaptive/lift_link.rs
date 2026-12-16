@@ -36,7 +36,7 @@ pub(super) const LIFTS: [f64; 5] = [MICROLIFT, 2.0 * MICROLIFT, 3.0 * MICROLIFT,
 pub(super) const GRAZE: f64 = 0.05;
 
 /// A return keeps this far off the entry helix's circle (mm).
-const ORBIT_GAP: f64 = 0.05;
+pub(super) const ORBIT_GAP: f64 = 0.05;
 
 /// A microlift return: the XY polyline it climbs along from where the
 /// last piece ended (that piece's own air tail; empty: straight up), the
@@ -61,6 +61,7 @@ pub(crate) struct Return {
 pub(super) type Leg = (Point2, Point2, f64, f64);
 
 /// What a return is proved against.
+#[derive(Clone, Copy)]
 pub(super) struct LinkLaw<'a> {
     pub ras: &'a Raster,
     pub center: &'a Region,
@@ -120,8 +121,14 @@ impl LinkLaw<'_> {
     /// May a traverse leg run from `a` to `b`? Inside the center area,
     /// off the orbit, its disc on no wall and on no stock but a graze of
     /// [`GRAZE`] (lifted over the floor: it never cuts).
-    fn leg_ok(&self, a: Point2, b: Point2) -> bool {
+    pub(super) fn leg_ok(&self, a: Point2, b: Point2) -> bool {
         dist(a, b) < ZERO_LEG || (chord_clears(self.center, a, b) && self.off_orbit(a, b) && self.ras.capsule_clear(a, b, self.r - GRAZE))
+    }
+
+    /// May a traverse end at `q`: does its disc there hold no stock and
+    /// no wall but the graze ([`GRAZE`])? (The end of [`Self::leg_ok`].)
+    pub(super) fn open(&self, q: Point2) -> bool {
+        self.ras.capsule_clear(q, q, self.r - GRAZE)
     }
 
     fn off_orbit(&self, a: Point2, b: Point2) -> bool {
@@ -138,7 +145,7 @@ impl LinkLaw<'_> {
 
     /// [`Self::legal`] but for the crossing law: everything the lift
     /// height does not change.
-    fn legal_xy(&self, a: Point2, ret: &Return) -> bool {
+    pub(super) fn legal_xy(&self, a: Point2, ret: &Return) -> bool {
         let Some(&t) = ret.down.first() else { return false };
         let lg = legs(a, ret);
         let (climb, lead) = (ret.up.len(), ret.down.len().saturating_sub(1));
