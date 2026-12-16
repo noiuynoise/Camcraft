@@ -132,10 +132,6 @@ pub enum OpType {
     /// rows it (the table's order IS the declaration order -
     /// `OpType as usize` is the table index everywhere).
     Adaptive2D,
-    /// Steered 2D Adaptive: the engagement-steered planner as its own
-    /// catalog name, beside 2D Adaptive (see
-    /// [`crate::machining2d::adaptive_op_steered`]).
-    SteeredAdaptive2D,
     /// 2D Offset roughing, style A (M2.4 A): concentric rings from the
     /// boundary inward at the roughing stepover — the pocket's
     /// waterline tiling, named (see [`crate::machining2d::pocket`]).
@@ -375,6 +371,11 @@ pub enum OpType {
     /// family (see [`crate::center_punch`]). Appended: stored kind ids
     /// never move.
     CenterPunch,
+    /// Steered 2D Adaptive: the engagement-steered planner as its own
+    /// catalog name, beside 2D Adaptive (see
+    /// [`crate::machining2d::adaptive_op_steered`]). Appended: stored kind
+    /// ids never move; the menu lists it in the 2D section by its row.
+    SteeredAdaptive2D,
 }
 
 impl core::fmt::Display for OpType {
