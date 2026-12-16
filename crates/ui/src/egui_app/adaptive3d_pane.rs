@@ -29,6 +29,8 @@ pub(super) struct Adaptive3DDraft<'a> {
     pub(super) optimal_load: &'a mut f64,
     pub(super) tune: &'a mut camcraft_app::links::AdaptiveTune,
     pub(super) pass_start: &'a mut camcraft_app::machining2d::PassStart,
+    /// The op's tool diameter (mm), over which the load reads as a length.
+    pub(super) tool_d: Option<f64>,
 }
 
 const TAG: &str = "adaptive3d";
@@ -49,7 +51,7 @@ pub(super) fn adaptive3d_pane(ui: &mut Ui, world: &flecs_ecs::prelude::World, op
         super::pass_start_row::pass_start_row(ui, TAG, d.pass_start);
         prop_row(ui, "Radial stock to leave", |ui| num(ui, u, d.stock_to_leave));
         prop_row(ui, "Axial stock to leave", |ui| num(ui, u, d.axial_stock_to_leave));
-        super::load_field::optimal_load_field(ui, d.optimal_load);
+        super::load_field::optimal_load_length_field(ui, u, d.optimal_load, d.tune, d.tool_d);
         hint(ui, "each coarse level is cleared at full depth, then fine levels climb the slope bottom-up; every pass is steered to hold the optimal load and never cuts under an overhang");
         super::adaptive_tune_rows::steered_passes_rows(ui, u, d.tune);
     } else if tab == SEC_LEADS {

@@ -183,6 +183,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
                 optimal_load,
                 tune,
                 pass_start,
+                tool_d: cx.tool_diameter,
             },
         ),
         OpParams::Finish3D {
