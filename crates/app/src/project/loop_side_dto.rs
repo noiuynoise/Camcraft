@@ -118,7 +118,7 @@ pub(super) fn loops_of(sides: &[LoopSideRowDto], stock_contour: &[StockContourDt
 /// Some 2D Adaptive of the document states a loop side or a stock contour.
 pub(super) fn holds_loop_sides(entities: &[EntityDto]) -> bool {
     entities.iter().filter_map(|entity| entity.operation.as_ref()).any(|op| {
-        matches!(&op.params, ParamsDto::Adaptive2D { loop_sides, stock_contour, .. }
+        matches!(&op.params, ParamsDto::Adaptive2D { loop_sides, stock_contour, .. } | ParamsDto::Adaptive2DSteered { loop_sides, stock_contour, .. }
             if !loop_sides.is_empty() || !stock_contour.is_empty())
     })
 }

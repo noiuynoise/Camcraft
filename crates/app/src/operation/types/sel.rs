@@ -371,6 +371,10 @@ pub enum OpType {
     /// family (see [`crate::center_punch`]). Appended: stored kind ids
     /// never move.
     CenterPunch,
+    /// 2D Adaptive Steered: the steered adaptive planner as its own
+    /// kind (load, stepdown and feed read from the tool unless set).
+    /// Appended: stored kind ids never move.
+    Adaptive2DSteered,
 }
 
 impl core::fmt::Display for OpType {

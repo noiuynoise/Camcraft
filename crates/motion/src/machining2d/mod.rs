@@ -157,6 +157,7 @@ mod adaptive_predrilled;
 mod adaptive_troch;
 mod adaptive_auto_air;
 mod adaptive_steered;
+mod adaptive_steered_params;
 mod adaptive_troch_lane;
 mod adaptive_avoid;
 mod adaptive_troch_check;
@@ -321,6 +322,7 @@ pub use adaptive::{rest_adaptive, rest_levels, RestStock, StockFloor, REST_STOCK
 pub use adaptive_method::AdaptiveMethod;
 pub use pocket_hsm_start::trochoidal_pass_start_refusal;
 pub use adaptive_steered::{SteerStop, SteeredOut, adaptive_op_steered};
+pub use adaptive_steered_params::SteeredEntry;
 pub use adaptive_auto_air::{AUTO_AIR_NOT_USED, AUTO_AIR_SEEDED, AUTO_FROM_AIR, TROCH_AUTO_AIR_SEEDED, WithAir, adaptive_op_spiral, adaptive_op_trochoidal};
 pub use adaptive_troch::{AdaptiveTrochParams, TROCHOIDAL_AVOID_OUTSIDE_NOTE, adaptive_trochoidal, adaptive_trochoidal_on, adaptive_trochoidal_with};
 pub use adaptive_troch_check::{

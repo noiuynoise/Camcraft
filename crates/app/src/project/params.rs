@@ -124,6 +124,15 @@ impl CornerReliefDto {
     }
 }
 
+/// How the steered kind enters: the file mirror of `machining2d::SteeredEntry`.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SteeredEntryDto {
+    #[default]
+    Helix,
+    Plunge,
+}
+
 /// The file mirror of `operation::OpParams`, tool-free by the same rule as
 /// the domain type: the diameter lives in the tool, never a parameter.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -404,6 +413,53 @@ pub enum ParamsDto {
         loop_sides: Vec<LoopSideRowDto>,
         /// The declared stock outlines (`["stock_outline"]`) that a loop set
         /// to `outside` is cleared out to; absent is not chosen.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        stock_contour: Vec<StockContourDto>,
+    },
+    /// 2D Adaptive Steered: the steered planner as its own kind. Load,
+    /// stepdown and feed are overrides; absent follows the tool's cutting
+    /// row. No rest, relief, blend, pass start, tilt or trochoid keys.
+    #[serde(rename = "2d-adaptive-steered")]
+    Adaptive2DSteered {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        links: Option<LinksDto>,
+        stock_to_leave: f64,
+        clearance_z: HeightDto,
+        top_z: HeightDto,
+        bottom_z: HeightDto,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retract_z: Option<HeightDto>,
+        /// Optimal load, radial engagement in mm; absent is the tool's row stepover.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        load: Option<f64>,
+        /// Depth per level, mm; absent is the tool's row stepdown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stepdown: Option<f64>,
+        /// Cutting feed, mm/min; absent is the feed of the tool's row.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        feed: Option<f64>,
+        plunge_feed: f64,
+        climb: bool,
+        #[serde(default)]
+        entry: SteeredEntryDto,
+        #[serde(default = "default_helix_radius")]
+        helix_radius: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_cutting_radius: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        microlift_height: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link_feed: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertical_lead_in: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertical_lead_out: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        xy_lead_radius: Option<f64>,
+        #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
+        picks: PathPicksDto,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        loop_sides: Vec<LoopSideRowDto>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         stock_contour: Vec<StockContourDto>,
     },

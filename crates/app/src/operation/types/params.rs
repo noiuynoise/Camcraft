@@ -1705,6 +1705,35 @@ pub enum OpParams {
     /// a straight or circular slot at one depth, entered and left
     /// sideways (see [`crate::machining2d::undercut`]).
     SlotUndercut(super::undercut::SlotUndercutOp),
+    /// 2D Adaptive Steered: the steered adaptive planner as its own
+    /// operation kind (clean-room design note: our own, public
+    /// adaptive-clearing literature). Load (radial engagement, mm),
+    /// stepdown and feed are overrides: `None` reads the tool's cutting
+    /// row in force (`operation::steered_resolve`). No rest, relief,
+    /// blend, pass start, tilt or trochoidal fields: the kind does not
+    /// carry what the planner does not read.
+    Adaptive2DSteered {
+        stock_to_leave: f64,
+        clearance_z: Height,
+        retract_z: Option<Height>,
+        top_z: Height,
+        bottom_z: Height,
+        /// Optimal load as radial engagement, mm; `None` = the tool's row stepover.
+        load: Option<f64>,
+        /// Depth per level, mm; `None` = the tool's row stepdown.
+        stepdown: Option<f64>,
+        /// Cutting feed, mm/min; `None` = the feed of the tool's row in force.
+        feed: Option<f64>,
+        plunge_feed: f64,
+        climb: bool,
+        entry: crate::machining2d::SteeredEntry,
+        /// Helix centerline radius, mm; read only when `entry` is Helix.
+        helix_radius: f64,
+        links: Links,
+        tune: crate::links::AdaptiveTune,
+        picks: crate::path_picks::PathPicks,
+        loops: super::loop_side::AdaptiveLoops,
+    },
 }
 
 impl OpParams {
@@ -1715,6 +1744,7 @@ impl OpParams {
             OpParams::Contour { .. } => OpType::Contour,
             OpParams::Pocket { .. } => OpType::Pocket,
             OpParams::Adaptive2D { .. } => OpType::Adaptive2D,
+            OpParams::Adaptive2DSteered { .. } => OpType::Adaptive2DSteered,
             OpParams::Offset2D { .. } => OpType::Offset2D,
             OpParams::Engrave { .. } => OpType::Engrave,
             OpParams::VCarve { .. } => OpType::VCarve,

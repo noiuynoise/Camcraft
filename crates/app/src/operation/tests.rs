@@ -240,7 +240,7 @@ fn stamp_follows_every_input() {
     // as the Multi-axis section's flow-line kind, to 49 - #4081's laser
     // profile, appended as the laser cutter's own section, to 50 -
     // #4587's center punch, appended in the plasma section, to 51.)
-    assert_eq!(KindInfo::ALL.len(), 51);
+    assert_eq!(KindInfo::ALL.len(), 52);
     for (i, row) in KindInfo::ALL.iter().enumerate() {
         assert_eq!(row.ty.ordinal(), i, "row {i} out of step with ordinal");
         assert_eq!(row.tag as usize, i, "digest tag must equal table order");
