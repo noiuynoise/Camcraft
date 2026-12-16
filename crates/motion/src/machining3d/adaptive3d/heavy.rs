@@ -294,3 +294,21 @@ fn dump_phase2() {
         panic!("{out}: {e}");
     }
 }
+
+/// Phase 3 of the stock model design: the wedge's passes, their stops and
+/// the plan time, printed to set the grid beside the arc front
+/// (`CAMCRAFT_STEER_ARCFRONT`). Writes nothing; asserts nothing.
+#[test]
+#[ignore = "heavy: a report for the stock model comparison, run in release"]
+fn wedge_report() {
+    let t0 = std::time::Instant::now();
+    let (out, kept) = run(&wedge(), 20.0, FINE, None);
+    let secs = t0.elapsed().as_secs_f64();
+    let out = ok(out);
+    let on = std::env::var_os("CAMCRAFT_STEER_ARCFRONT").is_some();
+    println!("wedge: arcfront {on}, {} passes, {secs:.1} s", out.passes.len());
+    for p in &out.passes {
+        let feeds = kept.iter().filter(|k| (k.z - p.z).abs() < 1e-9).flat_map(|k| k.path.moves.iter()).filter(|m| m.kind != MoveKind::Rapid).count();
+        println!("  z {:6.2} fine {:5} feed moves {feeds:6} stops {:?}", p.z, p.fine, p.stops);
+    }
+}
