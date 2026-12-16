@@ -9,8 +9,15 @@ use crate::geo2d::{Point2, Region};
 use super::arcfront::ArcFront;
 use super::fence::Fence;
 
-/// A load at or under this reads as no stock (of D).
-const NONE: f64 = 1e-9;
+/// A load at or under this reads as no stock (of D): 0.0006 mm of a 6 mm
+/// tool. Lower, the film the inset leaves along every wall (about 0.003 mm)
+/// reads as stock and each contour becomes one loaded ring, split at every
+/// kept walk it meets. The study's knob `CAMCRAFT_STEER_WALL_NONE` sets it.
+const NONE: f64 = 1e-4;
+
+fn none() -> f64 {
+    std::env::var("CAMCRAFT_STEER_WALL_NONE").ok().and_then(|v| v.parse().ok()).unwrap_or(NONE)
+}
 /// Stretches closer than this many radii along the contour are one.
 const MERGE_PER_R: f64 = 2.0;
 /// The air run before and after a stretch, in radii.
@@ -79,7 +86,8 @@ pub(super) fn find(front: &ArcFront, limit_region: &Region, hard: &Fence, r: f64
             let u = Point2::new((b.x - a.x) / l, (b.y - a.y) / l);
             load[i] = front.load_upto_r(b, u, r, f64::INFINITY);
         }
-        let on: Vec<bool> = (0..k).map(|i| legal[i] && load[i] > NONE).collect();
+        let none = none();
+        let on: Vec<bool> = (0..k).map(|i| legal[i] && load[i] > none).collect();
         if !on.iter().any(|&b| b) {
             continue;
         }

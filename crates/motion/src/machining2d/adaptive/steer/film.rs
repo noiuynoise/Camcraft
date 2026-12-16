@@ -14,6 +14,10 @@ pub(super) const FILM_TOL: f64 = 0.05;
 
 /// Arcs are sampled with chords whose sagitta is at most this (mm).
 const SAG: f64 = 2e-5;
+/// Arcs get at least this many chords (a sliver can be one chord and one arc).
+const MIN_ARC_CHORDS: f64 = 8.0;
+/// Starts this much further than the nearest (mm) tie with it.
+const TIE: f64 = 1e-7;
 /// Two piece ends this near (mm) are one point.
 const JOIN: f64 = 1e-5;
 /// Boundary samples for the thickness, at most this far apart (mm).
@@ -40,7 +44,7 @@ fn sample(g: &Geom, left: bool) -> Vec<Point2> {
         Geom::Seg { a, b } => vec![a, b],
         Geom::Arc { c, r, t0, t1 } => {
             let dt = if r > SAG { 2.0 * (1.0 - SAG / r).clamp(-1.0, 1.0).acos() } else { t1 - t0 };
-            let n = ((t1 - t0) / dt.max(1e-6)).ceil().clamp(1.0, 100_000.0) as usize;
+            let n = ((t1 - t0) / dt.max(1e-6)).ceil().clamp(MIN_ARC_CHORDS, 100_000.0) as usize;
             (0..=n).map(|i| {
                 let t = t0 + (t1 - t0) * i as f64 / n as f64;
                 Point2::new(c.x + r * t.cos(), c.y + r * t.sin())
@@ -90,10 +94,34 @@ fn rings(f: &ArcFront) -> (Vec<Vec<Point2>>, usize) {
         }
         used[i] = true;
         let mut ring = polys[i].clone();
-        loop {
-            let Some(&end) = ring.last() else { break };
+        let first = ring[0];
+        while let Some(&end) = ring.last() {
+            // Back at its start: closed (a region pinched at a point is two).
+            if ring.len() > 2 && (end.x - first.x).hypot(end.y - first.y) < 3.0 * JOIN {
+                break;
+            }
             let (kx, ky) = key(end);
-            let next = (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (kx + dx, ky + dy))).filter_map(|k| starts.get(&k)).flatten().copied().find(|&j| !used[j] && (polys[j][0].x - end.x).hypot(polys[j][0].y - end.y) < 3.0 * JOIN);
+            // Where pieces meet at a point (regions touching there), the one
+            // turning furthest left keeps to the region on the left.
+            let din = ring.iter().rev().skip(1).find(|q| (q.x - end.x).hypot(q.y - end.y) > 1e-12).map_or(Point2::new(1.0, 0.0), |q| Point2::new(end.x - q.x, end.y - q.y));
+            let turn = |j: usize| {
+                let v = &polys[j];
+                let q = v.iter().skip(1).find(|q| (q.x - v[0].x).hypot(q.y - v[0].y) > 1e-12).copied().unwrap_or(v[0]);
+                let d = Point2::new(q.x - v[0].x, q.y - v[0].y);
+                (din.x * d.y - din.y * d.x).atan2(din.x * d.x + din.y * d.y)
+            };
+            let gap = |j: usize| (polys[j][0].x - end.x).hypot(polys[j][0].y - end.y);
+            let near: Vec<usize> = (-3..=3)
+                .flat_map(|dx| (-3..=3).map(move |dy| (kx + dx, ky + dy)))
+                .filter_map(|k| starts.get(&k))
+                .flatten()
+                .copied()
+                .filter(|&j| !used[j] && gap(j) < 3.0 * JOIN)
+                .collect();
+            // The nearest start first (a piece shorter than the join is not
+            // jumped over), then the furthest left turn among those as near.
+            let least = near.iter().map(|&j| gap(j)).fold(f64::INFINITY, f64::min);
+            let next = near.into_iter().filter(|&j| gap(j) <= least + TIE).max_by(|&a, &b| turn(a).total_cmp(&turn(b)));
             let Some(j) = next else { break };
             used[j] = true;
             ring.extend_from_slice(&polys[j][1..]);
@@ -179,11 +207,17 @@ pub(super) struct Verdict {
     pub thickest: f64,
     pub thickest_at: Option<Point2>,
     pub open_chains: usize,
+    /// The front's area the regions do not hold, counted as thick.
+    pub unmeasured: f64,
 }
 
 pub(super) fn verdict(f: &ArcFront) -> Verdict {
     let (ps, open) = patches(f);
     let mut v = Verdict { open_chains: open, ..Verdict::default() };
+    // Stock the rings did not account for (chains that did not close)
+    // counts as thick: never named film unmeasured.
+    v.unmeasured = (f.area() - ps.iter().map(|p| p.area).sum::<f64>()).max(0.0);
+    v.thick_area += v.unmeasured;
     for p in ps.iter().filter(|p| p.area > 0.0) {
         if p.thick <= FILM_TOL {
             v.film_area += p.area;
