@@ -197,12 +197,13 @@ fn a_stepped_body_over_the_stylus_is_judged_by_its_bands() {
 }
 
 #[test]
-fn a_flange_over_the_stylus_that_meets_the_part_is_still_refused() {
+fn a_flange_over_the_stylus_that_meets_the_part_is_still_named() {
     let (tool, stack) = probe();
-    // A tower to z120: the flange (from 107 at the touch) meets it.
+    // A tower to z120: the flange (from 107 at the touch) meets it. A
+    // simulated collision is advisory: named, never holding the post.
     let w = reach(&tool, Some(&stack), &probe_part(120.0));
     assert!(w.iter().any(|w| matches!(w, Warning::ShankHit { part: true, .. })), "{w:?}");
-    assert!(w.iter().all(Warning::blocks_post), "{w:?}");
+    assert!(w.iter().all(|w| w.is_collision() && !w.blocks_post()), "{w:?}");
 }
 
 #[test]

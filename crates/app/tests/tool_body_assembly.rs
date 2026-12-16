@@ -154,7 +154,9 @@ fn lathe_head_and_clamping_unit_mate_by_iso13399_csys_and_judge_together() {
     let _ = std::fs::remove_file(&out);
     let posted = posting::post_setup(&world, &out);
     let _ = std::fs::remove_file(&out);
-    assert!(posted.is_err(), "holder hit from attached clamping unit must block post");
+    // A simulated collision is advisory: the hit is named and the program posts.
+    assert!(assembled.warnings.iter().filter(|w| w.is_collision()).all(|w| !w.blocks_post()), "{:?}", assembled.warnings);
+    assert!(posted.is_ok(), "a holder hit from the attached clamping unit does not hold the post: {:?}", posted.err());
 
     // Removing the clamping unit is one undoable step and restores clearance.
     history.execute(&world, SetToolBody::remove_piece(&world, INSERT, 1).expect("remove clamp"));

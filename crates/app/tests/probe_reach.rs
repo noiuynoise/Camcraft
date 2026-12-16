@@ -84,7 +84,7 @@ fn a_stem_that_meets_an_overhang_is_a_shank_hit() {
         reach.contains(&Warning::ShankHit { at: seek(&t), part: true }),
         "the stem meets the lip on the seek - refused by name: {reach:?}"
     );
-    assert!(reach.iter().all(|w| w.blocks_post()), "a shank hit holds the post");
+    assert!(!reach.iter().any(|w| w.blocks_post()), "a shank hit is an advisory simulated collision");
     // The stem alone convicts: the same touch with no probe body.
     let (_, stem_only) = judge(&t, &bodyless(&tool), &facets);
     assert!(stem_only.contains(&Warning::ShankHit { at: seek(&t), part: true }), "{stem_only:?}");

@@ -60,7 +60,7 @@ fn a_bored_op_runs_clean_in_the_document() {
 }
 
 #[test]
-fn a_boring_approach_into_a_solid_bar_with_no_pilot_is_convicted_and_blocks_the_post() {
+fn a_boring_approach_into_a_solid_bar_with_no_pilot_is_convicted_and_advisory() {
     // #103: the bar's approach runs down the axis (r 0, Z 60 -> -10);
     // with no drill ahead the solid bar stands there - the part's own
     // hole is not in the stock until something cuts it.
@@ -68,13 +68,14 @@ fn a_boring_approach_into_a_solid_bar_with_no_pilot_is_convicted_and_blocks_the_
     create(&world, &mut history, "BR1", bore_params());
     let c = cache(&world, "BR1").expect("cached");
     assert!(c.warnings.contains(&camcraft_app::verify::Warning::RapidInStock { at: 0 }), "the approach went unnamed: {:?}", c.warnings);
+    // A rapid in stock is a simulated collision: named, advisory, the program posts.
+    assert!(!camcraft_app::verify::Warning::RapidInStock { at: 0 }.blocks_post());
     let out = std::env::temp_dir().join(format!("camcraft-bore-nopilot-{}.nc", std::process::id()));
     let _ = std::fs::remove_file(&out);
-    match camcraft_app::posting::post_setup(&world, &out) {
-        Ok(_) => panic!("a boring bar rapiding into a solid bar posted"),
-        Err(e) => assert!(e.contains("post blocked") && e.contains("rapid move 0 "), "refused, but not by the rapid law: {e}"),
-    }
-    assert!(!out.exists(), "a refused post writes nothing");
+    let posted = camcraft_app::posting::post_setup(&world, &out).map(|_| ());
+    assert_eq!(posted, Ok(()), "the named approach does not hold the post");
+    assert!(out.exists(), "the program is written");
+    let _ = std::fs::remove_file(&out);
 }
 
 #[test]

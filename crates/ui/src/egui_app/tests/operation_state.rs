@@ -7,7 +7,7 @@
 //! (status_text), workspace::fold_state and browser_tree.
 //! Provenance: our own tests; no HSMWorks material involved.
 
-use super::pane_fold::{chip_texts, seeded};
+use super::pane_fold::{chip_texts, refuse_seed, seeded};
 use super::*;
 use crate::egui_app::layout::Tone;
 use crate::egui_app::op_page;
@@ -44,8 +44,22 @@ fn fold_both(h: &mut pane_fold::H) {
 #[test]
 fn all_surfaces_show_the_same_count_and_state_for_the_seed() {
     let mut h = seeded();
+    // The status line after a generation: the seed's collisions are one
+    // advisory warning, so nothing stops the post.
+    h.state_mut().state.pending.push_back(CommandKind::GenerateOperation("Contour1".into()));
+    h.run_steps(3);
     let os = contour_state(&h);
-    assert_eq!(os.word, Word::PostRefused, "the seed's shank hits stop the post: {os:?}");
+    assert_eq!((os.word, os.refusing), (Word::Review, 0), "the seed's collisions do not stop the post: {os:?}");
+    let status = h.state().state.status.clone();
+    assert!(status.contains(&format!("{} warning(s)", os.warnings)), "the status line's count: {status}");
+    assert!(!status.contains("stop the post"), "the status line names no refusal: {status}");
+    // Built from the state's own fields, not patched into the summary text.
+    assert!(status.contains(&os.status_warnings_text()), "the status line carries the state's own text: {status}");
+
+    // A gouge on the path: the post refuses it.
+    refuse_seed(&mut h);
+    let os = contour_state(&h);
+    assert_eq!(os.word, Word::PostRefused, "the gouge stops the post: {os:?}");
     assert!(os.warnings > 1 && os.refusing > 0 && os.refusing <= os.warnings, "{os:?}");
     let n = os.warnings;
 
@@ -69,23 +83,15 @@ fn all_surfaces_show_the_same_count_and_state_for_the_seed() {
     let want = format!("\u{26A0} Post refused {BULLET} {n} warnings");
     assert!(props.contains(&want), "the Properties pill: {props:?}");
     assert!(!props.iter().any(|t| t.contains("Up to date")), "{props:?}");
-
-    // The status line after a generation.
-    h.state_mut().state.pending.push_back(CommandKind::GenerateOperation("Contour1".into()));
-    h.run_steps(3);
-    let status = h.state().state.status.clone();
-    assert!(status.contains(&format!("{n} warning(s)")), "the status line's count: {status}");
-    assert!(status.contains("stop the post"), "the status line names the refusal: {status}");
-    // Built from the state's own fields, not patched into the summary text.
-    assert!(status.contains(&os.status_warnings_text()), "the status line carries the state's own text: {status}");
     assert_eq!(os.status_warnings_text(), format!("{n} warning(s), {} stop the post", os.refusing));
 }
 
 #[test]
 fn an_operation_the_post_refuses_shows_the_refused_state_in_band_pill_and_row() {
     let mut h = seeded();
+    refuse_seed(&mut h);
     let os = contour_state(&h);
-    assert!(os.refusing > 0, "the seed is refused: {os:?}");
+    assert!(os.refusing > 0, "the gouge is refused: {os:?}");
     let (_, _, details) = op_page::status_text(&h.state().state, "Contour1");
     // #6006: the refusal count is the Issues card's, not the page's.
     let count = format!("{} of {} warnings stop the post", os.refusing, os.warnings);
@@ -208,7 +214,7 @@ fn undo_of_a_refused_generate_gives_the_old_state_and_redo_the_failed_one() {
     assert_eq!(contour_state(&h).word, Word::Failed);
     h.state_mut().state.pending.push_back(CommandKind::Undo);
     h.run_steps(2);
-    assert_eq!(contour_state(&h).word, Word::PostRefused, "one undo step");
+    assert_eq!(contour_state(&h).word, Word::Review, "one undo step: the seed's own state");
     h.state_mut().state.pending.push_back(CommandKind::Redo);
     h.run_steps(2);
     assert_eq!(contour_state(&h).word, Word::Failed);
@@ -221,7 +227,7 @@ fn a_successful_generate_clears_the_failed_state() {
     h.state_mut().state.pending.push_back(CommandKind::GenerateOperation("Contour1".into()));
     h.run_steps(4);
     let os = contour_state(&h);
-    assert_eq!((os.word, os.failure), (Word::PostRefused, None), "the seed's own state again");
+    assert_eq!((os.word, os.failure), (Word::Review, None), "the seed's own state again");
 }
 
 /// #4480 review B1: the Browser selects an operation, so Del runs the
@@ -253,7 +259,7 @@ fn a_success_that_lands_after_a_redo_of_the_refusal_is_discarded() {
     refuse_contour(&mut h);
     h.state_mut().state.pending.push_back(CommandKind::Undo);
     h.run_steps(2);
-    assert_eq!(contour_state(&h).word, Word::PostRefused);
+    assert_eq!(contour_state(&h).word, Word::Review);
     let staged = camcraft_app::commands::StagedGeneration::new(&h.state().state.world, "Contour1").expect("stages");
     let (tx, rx) = std::sync::mpsc::channel();
     h.state_mut().state.gen_jobs.run_with("Contour1", rx);
@@ -268,7 +274,7 @@ fn a_success_that_lands_after_a_redo_of_the_refusal_is_discarded() {
     assert_eq!(os.failure.as_deref(), Some("Contour1: the test refuses it"));
     h.state_mut().state.pending.push_back(CommandKind::Undo);
     h.run_steps(2);
-    assert_eq!(contour_state(&h).word, Word::PostRefused, "the undo of the redone refusal");
+    assert_eq!(contour_state(&h).word, Word::Review, "the undo of the redone refusal");
 }
 
 /// Edit the seed's Contour1 to a shallow cut that raises no collision

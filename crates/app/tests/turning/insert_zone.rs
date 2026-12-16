@@ -1,5 +1,6 @@
 //! Issue #396 at the app level: a lathe holder mesh that models its
-//! insert plate reads the plate's edge, cutting its own chip, as a rub;
+//! insert plate reads the plate's edge, cutting its own chip, as a rub
+//! (a simulated collision: named, advisory);
 //! an insert zone about the tip leaves the plate out of the judge. The
 //! zone never hides the holder: a shank that rubs the shoulder is still
 //! convicted with it set, and a zone larger than one of the tool's
@@ -111,6 +112,15 @@ fn regen(world: &World, history: &mut History, names: &[&str]) {
     }
 }
 
+/// The op's HolderHit texts; each is advisory (a simulated collision
+/// never holds the post).
+fn rub_texts(world: &World, op: &str) -> Vec<String> {
+    let c = cache(world, op).expect("cached");
+    let rubs: Vec<&Warning> = c.warnings.iter().filter(|w| matches!(w, Warning::HolderHit { .. })).collect();
+    assert!(rubs.iter().all(|w| !w.blocks_post()), "{rubs:?}");
+    rubs.iter().map(|w| w.to_string()).collect()
+}
+
 fn holder_hits(world: &World, op: &str) -> Vec<(usize, bool, f64)> {
     cache(world, op).expect("cached").warnings.iter().filter_map(|w| match *w {
         Warning::HolderHit { at, part, short_mm } => Some((at, part, short_mm)),
@@ -141,7 +151,7 @@ fn zone_of(world: &World) -> Option<InsertZone> {
 }
 
 #[test]
-fn a_mesh_with_its_insert_plate_is_refused_on_a_plain_od_pass_and_posts_clean_with_the_zone() {
+fn a_mesh_with_its_insert_plate_is_named_on_a_plain_od_pass_and_clean_with_the_zone() {
     // The plain OD finish down the neck, no bar: the shank alone clears
     // (turning_holder's own fixture), so only the plate can rub - its
     // box reaches the nose circle's bottom, on the finished skin.
@@ -149,8 +159,9 @@ fn a_mesh_with_its_insert_plate_is_refused_on_a_plain_od_pass_and_posts_clean_wi
     history.execute(&world, SetToolBody::lathe(&world, INSERT, Some(assembly(0.5, None))).expect("the assembly"));
     op(&world, &mut history, "F1", finish());
     assert!(!holder_hits(&world, "F1").is_empty(), "the plate reads as a rub without a zone");
-    let e = post(&world, "plate").expect_err("a plate read as a rub blocks the post");
-    assert!(e.contains("holder body at move"), "{e}");
+    let rubs = rub_texts(&world, "F1");
+    assert!(rubs.iter().any(|t| t.contains("holder body at move")), "{rubs:?}");
+    post(&world, "plate").expect("a plate read as a rub is advisory: the program posts");
 
     // The zone over the plate, as one undoable command.
     history.execute(&world, SetToolBody::insert_zone(&world, INSERT, Some(ZONE)).expect("a zone one insert fills"));
@@ -182,8 +193,9 @@ fn a_real_shoulder_rub_is_still_convicted_with_the_zone_set() {
     assert!(!hits.is_empty() && hits.iter().all(|h| h.1), "the shoulder rub went unnamed: {hits:?}");
     let worst = hits.iter().map(|h| h.2).fold(0.0, f64::max);
     assert!((worst - (12.0 - 8.8)).abs() < 0.02, "shortfall {worst}");
-    let e = post(&world, "shoulder").expect_err("the rub blocks the post");
-    assert!(e.contains("rubs the part"), "{e}");
+    let rubs = rub_texts(&world, "F1");
+    assert!(rubs.iter().any(|t| t.contains("rubs the part")), "{rubs:?}");
+    post(&world, "shoulder").expect("the rub is advisory: the program posts");
 }
 
 #[test]

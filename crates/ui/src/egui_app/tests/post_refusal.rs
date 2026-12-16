@@ -9,6 +9,7 @@
 //! involved.
 
 use super::*;
+use camcraft_app::verify::Warning;
 use egui_kittest::kittest::NodeT;
 use crate::egui_app::post_refusal::{CHANGED_NOTE, TITLE};
 use crate::egui_app::view_notices::{DETAILS, STATUS_SECONDS};
@@ -33,11 +34,17 @@ fn program_path(tag: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("camcraft-refusal-{tag}-{}.nc", std::process::id()))
 }
 
-/// Post the seed as shipped. Its contour takes the full block height,
-/// and plunging that rim beside 30 mm of uncut wall is a shank hit, so
-/// the gate refuses it (the M1.7b test at the head of `tests.rs`).
-/// Returns the reason the status line gave.
+/// Post the seed with a gouge cached on its path, so the gate refuses it
+/// (the seed's own shank hits are advisory and do not hold the post; the
+/// M1.7b test at the head of `tests.rs`). Returns the reason the status
+/// line gave.
 fn post_the_seed(h: &mut Harness<'static, ShellUi>, path: &std::path::Path) -> String {
+    super::pane_fold::refuse_seed(h);
+    post_as_cached(h, path)
+}
+
+/// Post the seed with the findings its path caches now.
+fn post_as_cached(h: &mut Harness<'static, ShellUi>, path: &std::path::Path) -> String {
     h.state_mut()
         .state
         .pending
@@ -73,11 +80,27 @@ fn make_the_seed_postable(h: &mut Harness<'static, ShellUi>) {
     h.run();
 }
 
+/// 92 blocking findings of two kinds on the seed's path: 88 gouges on 44
+/// moves (each move twice) and four undercut lifts between them.
+fn ninety_two_findings() -> Vec<Warning> {
+    let lifts = [59, 74, 89, 104];
+    let mut out = Vec::new();
+    for at in 48..=104 {
+        if lifts.contains(&at) {
+            out.push(Warning::UndercutLift { at });
+        } else if !matches!(at, 60..=62 | 75..=77 | 90..=92) {
+            out.extend([Warning::Gouge { at }, Warning::Gouge { at }]);
+        }
+    }
+    out
+}
+
 #[test]
-fn a_refused_post_groups_92_findings_below_the_cause_and_fix() {
+fn a_refused_post_groups_92_findings_in_its_details() {
     let mut harness = shell_harness();
     let path = program_path("grouped");
-    let reason = post_the_seed(&mut harness, &path);
+    super::pane_fold::refuse_seed_with(&mut harness, &ninety_two_findings());
+    let reason = post_as_cached(&mut harness, &path);
     harness.run();
     assert!(
         reason.starts_with("post blocked - 92 warning(s): "),
@@ -86,8 +109,9 @@ fn a_refused_post_groups_92_findings_below_the_cause_and_fix() {
 
     let (words, _) = toast(&harness).expect("a refused post shows its toast");
     assert!(
-        words.starts_with("Post refused: Contour1: the 15 mm flute is too short for a cut 32 mm below the stock top. Nothing was written to "),
-        "the toast names the cause and that nothing was written: {words}"
+        words.starts_with("Post refused: post blocked - 92 warning(s): Contour1: move 48 cuts past the finish surface")
+            && words.contains("Nothing was written to "),
+        "the toast names the report's start and that nothing was written: {words}"
     );
     open_details(&mut harness);
     let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -104,39 +128,29 @@ fn a_refused_post_groups_92_findings_below_the_cause_and_fix() {
             }
         })
         .collect();
-    let cause = labels
-        .iter()
-        .position(|label| {
-            label == "Contour1: the 15 mm flute is too short for a cut 32 mm below the stock top."
-        })
-        .expect("the reported flute reach explains the attributed collision");
-    let fix = labels
-        .iter()
-        .position(|label| label == "Use a tool with a longer flute.")
-        .expect("one fix");
-    let shank = labels
-        .iter()
-        .position(|label| {
-            label == "Contour1: shank/holder collides with the part or an island on moves 48-58, 63-73, 78-88, 93-103 (44 moves, 88 findings)"
-        })
-        .expect("the repeated shank hits show the four exact ranges and both counts");
-    let rapid = labels
-        .iter()
-        .position(|label| {
-            label == "Contour1: tool meets the part on rapid move 59 — moves 59, 74, 89, 104 (4 moves)"
-        })
-        .expect("the four rapid moves are grouped separately");
     assert!(
-        cause < fix && fix < shank && fix < rapid,
-        "the cause and fix come before both groups"
+        !labels.iter().any(|label| label == "Use a tool with a longer flute."),
+        "no body hit is reported, so no flute fix: {labels:?}"
     );
+    let gouge = labels
+        .iter()
+        .position(|label| {
+            label == "Contour1: move 48 cuts past the finish surface — moves 48-58, 63-73, 78-88, 93-103 (44 moves, 88 findings)"
+        })
+        .expect("the repeated gouges show the four exact ranges and both counts");
+    let lifts = format!("Contour1: {} — moves 59, 74, 89, 104 (4 moves)", Warning::UndercutLift { at: 59 });
+    let lift = labels
+        .iter()
+        .position(|label| *label == lifts)
+        .expect("the four undercut lifts are grouped separately");
+    assert!(gouge < lift, "the groups keep the order the post named them");
     assert_eq!(
         labels
             .iter()
             .filter(|label| label.starts_with("Contour1:"))
             .count(),
-        3,
-        "the notice shows one cause and two groups: {labels:?}"
+        2,
+        "the notice shows two groups: {labels:?}"
     );
     assert!(
         harness.query_by_label(&reason).is_none(),
@@ -315,12 +329,13 @@ fn the_refusal_toast_cuts_a_long_cause_at_its_limit_and_not_before() {
 fn a_refused_per_operation_post_has_its_toast_and_issues_row() {
     let mut harness = shell_harness();
     harness.run();
+    super::pane_fold::refuse_seed(&mut harness);
     let dir = std::env::temp_dir().join(format!("camcraft-refusal-perop-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&dir);
     harness.state_mut().state.pending.push_back(CommandKind::PostProgramFolder(dir.clone()));
     harness.run();
     let st = &harness.state().state;
-    assert_eq!(*st.status, "Post refused (nothing was written)", "the seed's per-operation post is refused: {}", st.status);
+    assert_eq!(*st.status, "Post refused (nothing was written)", "the gouge's per-operation post is refused: {}", st.status);
     let refusal = st.post_refusal.as_ref().expect("a per-operation refusal stands as the whole post's does");
     assert_eq!(refusal.path, dir);
     let (words, _) = toast(&harness).expect("its toast shows");

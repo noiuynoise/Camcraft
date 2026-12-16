@@ -281,7 +281,12 @@ mod tests {
             Warning::RestUnjudged { at: 2, cells: 1, claims: 1 },
         ];
         let f = warning_focus(&Toolpath::new(path(), w));
-        assert_eq!(f, vec![Some([30.0, 15.0, -1.0]), Some([0.0, 0.0, 6.0]), None, None]);
+        // The three collisions are one line, framed at their first move
+        // (the rapid, move 0); the gouge past the end and the rest locate nothing.
+        assert_eq!(f, vec![Some([0.0, 0.0, 6.0]), None, None]);
+        let w = vec![Warning::ShankHit { at: 3, part: false }, Warning::ShankHit { at: 4, part: false }];
+        let f = warning_focus(&Toolpath::new(path(), w));
+        assert_eq!(f, vec![Some([30.0, 15.0, -1.0])], "two shank hits frame move 3");
     }
 
     #[test]

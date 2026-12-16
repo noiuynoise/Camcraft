@@ -167,7 +167,7 @@ fn rotary_contour_x_verifies_and_posts_finite_a_moves() {
 }
 
 #[test]
-fn rotary_contour_x_in_oversized_stock_still_blocks_posting() {
+fn rotary_contour_x_in_oversized_stock_names_the_shank_hit_and_posts() {
     let world = world(50.0);
     let cache = cache(&world);
     assert!(
@@ -178,7 +178,6 @@ fn rotary_contour_x_in_oversized_stock_still_blocks_posting() {
         "the shank must hit the uncut stock: {:?}",
         cache.warnings
     );
-    let error =
-        posting::post_setup_unwritten(&world).expect_err("unsafe rotary rings must not post");
-    assert!(!error.is_empty(), "the refusal must name the unsafe input");
+    // A simulated collision is advisory: named on the op, and it posts.
+    posting::post_setup_unwritten(&world).expect("a shank hit on the uncut stock does not hold the post");
 }

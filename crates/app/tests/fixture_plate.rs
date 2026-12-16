@@ -312,8 +312,10 @@ fn face_world(cut: f64) -> (World, History) {
     (world, history)
 }
 
+/// The gate names Face1's fixture strike as its one advisory finding.
 fn struck(world: &World) -> bool {
-    posting::verification_gate(world).iter().any(|p| p.starts_with("Face1:") && p.contains("strikes a fixture"))
+    let report = posting::verification_report(world);
+    report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "Face1" && w.message.contains("strikes a fixture"))
 }
 
 #[test]
@@ -322,11 +324,11 @@ fn a_plate_is_judged_by_the_posting_gate() {
     let (world, mut history) = face_world(19.5);
     assert!(!struck(&world));
     insert_plate(&world, &mut history, &preset("300 x 300 mm"), Point3::new(-150.0, -150.0, 20.0));
-    assert!(struck(&world), "the pass runs into the plate: {:?}", posting::verification_gate(&world));
+    assert!(struck(&world), "the pass runs into the plate: {:?}", posting::verification_report(&world));
     // Plate top at z 19: the same pass runs over it.
     let (world, mut history) = face_world(19.5);
     insert_plate(&world, &mut history, &preset("300 x 300 mm"), Point3::new(-150.0, -150.0, 19.0));
-    assert!(!struck(&world), "{:?}", posting::verification_gate(&world));
+    assert!(!struck(&world), "{:?}", posting::verification_report(&world));
 }
 
 #[derive(Clone, Default)]

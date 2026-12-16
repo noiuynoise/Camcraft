@@ -303,7 +303,8 @@ fn refusals_by_name_non_pocket_exclusion_and_mcp_edit() {
 #[test]
 fn stock_and_part_checks_still_apply_to_fed_retract_rapid_tails() {
     // 1. Tall stock standing to Z = 8.0 above retract_z = 5.0: normal stock checks
-    // still catch RapidInStock and block posting when retract_feed is set.
+    // still catch RapidInStock when retract_feed is set (an advisory simulated
+    // collision: the program posts).
     let world = new_world();
     let mut history = History::default();
     let stock_cmd = SetStock::new(
@@ -340,11 +341,13 @@ fn stock_and_part_checks_still_apply_to_fed_retract_rapid_tails() {
     );
     let nc_stock = std::env::temp_dir().join(format!("camcraft-4719-stock-{}.nc", std::process::id()));
     let _ = std::fs::remove_file(&nc_stock);
-    assert!(posting::post_setup(&world, &nc_stock).is_err(), "RapidInStock must block posting");
-    assert!(!nc_stock.exists(), "refused post writes no NC file");
+    let posted = posting::post_setup(&world, &nc_stock);
+    let _ = std::fs::remove_file(&nc_stock);
+    assert!(posted.is_ok(), "RapidInStock does not hold the post: {:?}", posted.err());
 
     // 2. #4062: an overhanging part canopy above the switch height (Z 3..4.5)
-    // is still caught as RapidInPart on the vertical rapid tail and blocks posting.
+    // is still caught as RapidInPart on the vertical rapid tail, and that
+    // advisory finding never holds the post by its own name.
     let (w2, mut h2) = pocket_world();
     h2.execute(
         &w2,
@@ -373,6 +376,8 @@ fn stock_and_part_checks_still_apply_to_fed_retract_rapid_tails() {
     );
     let nc = std::env::temp_dir().join(format!("camcraft-4719-canopy-{}.nc", std::process::id()));
     let _ = std::fs::remove_file(&nc);
-    assert!(posting::post_setup(&w2, &nc).is_err(), "canopy RapidInPart must block posting");
-    assert!(!nc.exists(), "refused post writes no NC file");
+    if let Err(e) = posting::post_setup(&w2, &nc) {
+        assert!(!e.contains("on rapid move"), "canopy RapidInPart held the post: {e}");
+    }
+    let _ = std::fs::remove_file(&nc);
 }

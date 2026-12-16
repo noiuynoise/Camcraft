@@ -39,7 +39,7 @@ pub(crate) fn op_view(env: &Env, name: &str, entity: &Entity, warnings: bool) ->
     }
     let tp = model::toolpath_of(&env.world, entity);
     if warnings {
-        let warns: Vec<String> = crate::operation::first_traverse_entity_warnings(&env.world, entity)
+        let warns: Vec<String> = crate::verify::fold_collisions(crate::operation::first_traverse_entity_warnings(&env.world, entity))
             .into_iter()
             .map(|w| w.to_string())
             .collect();

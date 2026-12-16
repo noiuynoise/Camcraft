@@ -208,6 +208,8 @@ mod entry_advice;
 mod excess;
 mod fine_bore;
 mod air_descent;
+// One advisory finding for every simulated collision of an operation.
+mod collisions;
 mod feed_link;
 mod lead_load;
 mod finish;
@@ -320,6 +322,7 @@ pub use crossing::{crossed_pairs, crossed_pairs_all, crossed_pairs_all_lead, cro
 pub use laws::CROSSING_TOUCH;
 pub use engine::{verify, verify_bodies, verify_bodies_with_prior};
 pub use flute_reach::{flute_note, flute_reach};
+pub use collisions::fold_collisions;
 pub use thread_bore::{CHORD_CREDIT, ThreadBore};
 pub use air::cuts_no_material;
 pub use prior::{acquit_by_prior, acquit_centre_cut_by_prior, acquit_plunge_by_prior, prior_ball_surface, prior_material_top, prior_surface};

@@ -166,28 +166,31 @@ fn path_bounds(world: &World) -> (f64, f64, f64, f64) {
     )
 }
 
+/// The gate names a fixture strike (one advisory finding per operation).
 fn strikes(world: &World) -> bool {
-    posting::verification_gate(world).iter().any(|r| r.contains("strikes a fixture"))
+    let report = posting::verification_report(world);
+    report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.message.contains("strikes a fixture"))
 }
 
 /// SAFETY: a bar standing clear of the pass is turned into it. The pass
 /// was generated before the turn and is not generated again: the post
-/// gate reads the steel as it stands now and refuses; undo clears it.
+/// gate reads the steel as it stands now and names the strike (advisory:
+/// a simulated collision does not hold the post); undo clears it.
 #[test]
-fn a_fixture_turned_into_the_tools_path_blocks_the_post_without_a_regenerate() {
+fn a_fixture_turned_into_the_tools_path_is_named_by_the_post_without_a_regenerate() {
     let (world, mut history) = face_world();
     let (x0, y0, x1, y1) = path_bounds(&world);
     let long = (x1 - x0) + 20.0;
     // The bar runs +X from 10 mm past the pass's far edge, through the cut level.
     let at = Location { pos: p(x1, (y0 + y1) / 2.0, 0.0), ..Location::default() };
     plant(&world, &mut history, "Bar", cube(p(10.0, -3.0, -5.0), p(10.0 + long, 3.0, 21.0)), at);
-    assert!(!strikes(&world), "the bar stands clear: {:?}", posting::verification_gate(&world));
+    assert!(!strikes(&world), "the bar stands clear: {:?}", posting::verification_report(&world));
     let turn = TurnFixture::new(&world, "Bar", 2, 90.0).expect("first quarter");
     history.execute(&world, turn);
     history.execute(&world, TurnFixture::new(&world, "Bar", 2, 90.0).expect("second quarter"));
     let b = box_of(&world, "Bar");
     assert!(b.max.x <= x1 - 10.0 + 1e-9 && b.min.x < x0, "the bar now lies across the pass: {b:?}");
-    assert!(strikes(&world), "the gate reads the turned bar: {:?}", posting::verification_gate(&world));
+    assert!(strikes(&world), "the gate reads the turned bar: {:?}", posting::verification_report(&world));
     assert!(history.undo(&world) && history.undo(&world));
     assert!(!strikes(&world), "undo puts the bar back clear");
 }

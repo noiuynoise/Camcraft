@@ -188,8 +188,10 @@ fn six_fitted(world: &flecs_ecs::prelude::World, history: &mut History) -> Strin
     name
 }
 
+/// The gate names Face1's fixture strike as its one advisory finding.
 fn struck(world: &flecs_ecs::prelude::World) -> bool {
-    posting::verification_gate(world).iter().any(|p| p.starts_with("Face1:") && p.contains("strikes a fixture"))
+    let report = posting::verification_report(world);
+    report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "Face1" && w.message.contains("strikes a fixture"))
 }
 
 #[test]
@@ -204,8 +206,8 @@ fn a_placed_six_inch_vise_convicts_a_pass_across_its_jaws_and_clears_one_over_th
 
     let (world, mut history) = face_world(60.0, 59.5);
     six_fitted(&world, &mut history);
-    let problems = posting::verification_gate(&world);
-    assert!(problems.is_empty(), "the pass runs 15 mm over the jaws: {problems:?}");
+    let report = posting::verification_report(&world);
+    assert!(report.problems.is_empty() && !struck(&world), "the pass runs 15 mm over the jaws: {report:?}");
 }
 
 #[test]

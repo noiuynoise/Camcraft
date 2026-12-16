@@ -1,7 +1,8 @@
 //! #104: explain a Top below remaining stock without changing the rapid/post laws.
 //! #1559: a 2D ladder now carries that stock - its entry starts over the
 //! material and feeds down, said by the `Carried stock:` note; a kind
-//! that does not carry it keeps the #104 note and the rapid gate.
+//! that does not carry it keeps the #104 note and the rapid finding (an
+//! advisory simulated collision).
 //! Gate map (#104, #1559): covers camcraft_app::operation::top_stock, camcraft_app::operation::generate.
 //! Provenance: original synthetic fixtures and the shop rule never to rapid into uncut stock.
 
@@ -136,7 +137,7 @@ fn generation_carries_the_stock_over_top_and_names_it() {
 }
 
 #[test]
-fn a_slot_does_not_carry_the_stock_and_keeps_the_note_and_the_rapid_gate() {
+fn a_slot_does_not_carry_the_stock_and_keeps_the_note_and_the_rapid_finding() {
     // The slot is not one of #1559's carrying ladders yet: its entry
     // still rapids to Top + the plunge height, the #104 note explains
     // it and the rapid law refuses the post.
@@ -179,10 +180,12 @@ fn a_slot_does_not_carry_the_stock_and_keeps_the_note_and_the_rapid_gate() {
             .iter()
             .any(|w| matches!(w, Warning::RapidInStock { .. }))
     );
+    // The rapid in stock is a simulated collision: advisory, so it posts.
     let out = std::env::temp_dir().join(format!("camcraft-top-stock-{}.nc", std::process::id()));
     let _ = std::fs::remove_file(&out);
-    assert!(camcraft_app::posting::post_setup(&world, &out).is_err());
-    assert!(!out.exists(), "the unsafe program must write nothing");
+    let posted = camcraft_app::posting::post_setup(&world, &out);
+    let _ = std::fs::remove_file(&out);
+    assert!(posted.is_ok(), "{:?}", posted.err());
 }
 
 #[test]

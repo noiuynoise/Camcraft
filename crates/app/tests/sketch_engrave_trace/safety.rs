@@ -44,7 +44,7 @@ fn sketch_marks_deeper_than_the_cutter_radius_or_through_stock_do_not_post() {
 }
 
 #[test]
-fn a_fixture_in_a_sketch_mark_is_a_blocking_collision() {
+fn a_fixture_in_a_sketch_mark_is_a_named_advisory_collision() {
     for kind in KINDS {
         let (world, mut history) = job(TOP);
         let clamp = cube(Point3::new(5.0, 14.0, 5.8), Point3::new(8.0, 16.0, 12.0));
@@ -57,12 +57,17 @@ fn a_fixture_in_a_sketch_mark_is_a_blocking_collision() {
         assert!(
             mark.warnings
                 .iter()
-                .any(|w| matches!(w, Warning::FixtureHit { .. }) && w.blocks_post()),
+                .any(|w| matches!(w, Warning::FixtureHit { .. }) && !w.blocks_post()),
             "{:?}",
             mark.warnings
         );
-        let err = posting::post_setup_unwritten(&world).expect_err("fixture blocks posting");
-        assert!(err.contains(OP) && err.contains("fixture"), "{err}");
+        // A simulated collision is advisory: the post names it and goes out.
+        let posted = posting::post_setup_unwritten(&world).expect("a fixture collision does not hold the post");
+        assert!(
+            posted.warnings.iter().any(|w| w.starts_with(&format!("{OP}: ")) && w.contains("fixture")),
+            "{kind:?}: {:?}",
+            posted.warnings
+        );
     }
 }
 

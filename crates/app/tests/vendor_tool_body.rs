@@ -121,9 +121,13 @@ fn a_step_lathe_holder_placed_off_its_model_frame_is_judged_and_its_mirror_stand
     assert!((worst - (12.0 - 8.8)).abs() < 0.02, "shortfall {worst}");
     let out = std::env::temp_dir().join(format!("camcraft-361-step-holder-{}.nc", std::process::id()));
     let _ = std::fs::remove_file(&out);
-    let refused = posting::post_setup(&world, &out).expect_err("a holder rub never posts");
-    assert!(!out.exists(), "a refused post writes nothing");
-    assert!(refused.contains("post blocked") && refused.contains("rubs the part"), "{refused}");
+    // A simulated collision is advisory: the rub is named and the program posts.
+    let rubs: Vec<&Warning> = held.warnings.iter().filter(|w| matches!(w, Warning::HolderHit { .. })).collect();
+    assert!(rubs.iter().all(|w| !w.blocks_post()), "advisory: {rubs:?}");
+    assert!(rubs.iter().any(|w| w.to_string().contains("rubs the part")), "{rubs:?}");
+    posting::post_setup(&world, &out).expect("a holder rub does not hold the post");
+    assert!(out.exists(), "the program is written");
+    let _ = std::fs::remove_file(&out);
 
     // Not a body of revolution: the same file with the spindle reversed
     // trails the head toward the free end, clear of the shoulder.

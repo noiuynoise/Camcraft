@@ -137,6 +137,16 @@ fn holder_hits(world: &World) -> usize {
         .count()
 }
 
+/// The gate's advisory fixture-collision lines, "op: message".
+fn fixture_collisions(world: &World) -> Vec<String> {
+    posting::verification_report(world)
+        .warnings
+        .into_iter()
+        .filter(|w| w.kind == posting::FIXTURE_COLLISIONS)
+        .map(|w| format!("{}: {}", w.op, w.message))
+        .collect()
+}
+
 fn status(world: &World) -> OpStatus {
     operation::status_of(world, &model::find_by_name(world, "Face1").expect("Face1"))
 }
@@ -157,7 +167,7 @@ fn a_collar_wider_than_the_holder_cylinder_turns_a_clear_move_into_a_named_colli
     history.execute(&world, GenerateOperation::new(&world, "Face1").expect("regenerate"));
     assert_eq!(holder_hits(&world), 0, "the 22 mm holder cylinder passes 30 mm off the post");
     assert!(
-        !posting::verification_gate(&world).iter().any(|s| s.contains("strikes a fixture")),
+        !fixture_collisions(&world).iter().any(|s| s.contains("strikes a fixture")),
         "the gate passes the cylinder"
     );
 
@@ -165,11 +175,14 @@ fn a_collar_wider_than_the_holder_cylinder_turns_a_clear_move_into_a_named_colli
     assert_eq!(status(&world), OpStatus::Stale, "a body re-marks its operations");
     history.execute(&world, GenerateOperation::new(&world, "Face1").expect("regenerate"));
     assert!(holder_hits(&world) > 0, "the 40 mm collar strikes the post");
-    let gate = posting::verification_gate(&world);
+    // A simulated collision is advisory: one gate warning, no problem.
+    let gate = fixture_collisions(&world);
     assert!(
         gate.iter().any(|s| s.starts_with("Face1:") && s.contains("holder") && s.contains("strikes a fixture")),
         "the gate names op and holder: {gate:?}"
     );
+    let problems = posting::verification_gate(&world);
+    assert!(!problems.iter().any(|s| s.contains("strikes a fixture")), "{problems:?}");
 
     // Undo the generation and the body: the cylinder's verdict returns.
     assert!(history.undo(&world) && history.undo(&world));

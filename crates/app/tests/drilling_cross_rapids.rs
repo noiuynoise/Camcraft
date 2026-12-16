@@ -1,8 +1,8 @@
 //! #79 at the app level: a cross drill's rapids are judged as a solid
 //! against the setup's raw stock (`Mode::Radial`'s law (d),
 //! `camcraft_sim::verify::rapids_radial`), and a rapid in uncut stock
-//! never posts - the gate turns the cached `RapidInStock` into a
-//! refusal that names the move. Two fixtures: a deterministic one (the
+//! is named by the cached `RapidInStock` (an advisory simulated
+//! collision: it does not hold the post). Two fixtures: a deterministic one (the
 //! clean bar-stock document's own path with one hand-spliced station
 //! hop through the bar, judged by the real verifier against the
 //! document's stock), which never depends on the planner's standoff
@@ -15,8 +15,8 @@
 //! uncut stock"; no vendor material.
 //!
 //! Gate map (#79): covers camcraft_app::operation (the cross arm's
-//! Mode::Radial verify), camcraft_app::posting (cached warnings hold
-//! the post), camcraft_sim::verify (rapids_radial).
+//! Mode::Radial verify), camcraft_app::posting (the gate),
+//! camcraft_sim::verify (rapids_radial).
 //! Lane shape: all tests here run in seconds.
 
 mod cross_support;
@@ -83,14 +83,15 @@ fn judge_on_bar_stock(t: &Toolpath) -> Vec<Warning> {
 }
 
 #[test]
-fn a_station_hop_spliced_through_the_bar_is_named_and_the_post_refuses() {
+fn a_station_hop_spliced_through_the_bar_is_named_and_posts() {
     // Deterministic (#79 review): the clean bar-stock cross drill,
     // then one rapid appended from where the program ends across the
     // bar to the mirror station - a hop no planner made,
     // so the verdict never rides #77's standoff. The real verifier on
     // the document's stock names exactly that rapid; the cache wears
     // the verdict (a test fixture, not a UI poke - the stamp is the
-    // inputs', so the op stays fresh), and the gate refuses by name.
+    // inputs', so the op stays fresh). A simulated collision is
+    // advisory, so the gate posts.
     let (world, mut history) = bar_stock_world("mill-turn");
     let cmd = LoadMachine::new(&world, "tilt.mch".into(), Some(tilting_mill_turn()));
     history.execute(&world, cmd.expect("machine"));
@@ -119,13 +120,9 @@ fn a_station_hop_spliced_through_the_bar_is_named_and_the_post_refuses() {
     // taken at construction (#109 review B1).
     e.entity_view(&world).set(camcraft_app::schema::Toolpath::new(c.path, w));
     assert_eq!(status(&world, "CD1"), OpStatus::Ok, "the splice must not stale the op");
-    match post(&world, "bar_spliced") {
-        Ok(()) => panic!("a rapid through the bar posted"),
-        Err(err) => assert!(
-            err.contains("post blocked") && err.contains(&format!("rapid move {at}")),
-            "refused, but not by name: {err}"
-        ),
-    }
+    // A simulated collision is advisory: named in the cache, and it posts.
+    assert!(!Warning::RapidInStock { at }.blocks_post());
+    post(&world, "bar_spliced").expect("a rapid through the bar is advisory and posts");
 }
 
 /// Whether `p` stands inside the 44 mm raw box (X/Y [-22, 22],

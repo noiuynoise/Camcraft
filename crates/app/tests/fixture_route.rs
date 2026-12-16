@@ -1,7 +1,8 @@
 //! #339 slice 5: links routed over the setup's fixtures. A clamp
 //! standing between two pockets, taller than the clearance plane: the
-//! link that crossed it at the plane struck it (the gate refused the
-//! post); regenerated, the link rises over the clamp and posts clean.
+//! link that crossed it at the plane struck it (the gate names it, one
+//! advisory finding); regenerated, the link rises over the clamp and
+//! posts with no finding.
 //! A clamp taller than the machine's Z stroke refuses generation by
 //! name; a rapid run left at depth becomes retract / traverse / plunge;
 //! a path whose links clear is left byte for byte.
@@ -105,8 +106,10 @@ fn plant_clamp(world: &World, h: &mut History, top: f64) {
     h.execute(world, TagFixture::new(world, "Clamp1", None).expect("tagged"));
 }
 
-fn struck(problems: &[String]) -> bool {
-    problems.iter().any(|pr| pr.starts_with("Contour1:") && pr.contains("strikes a fixture"))
+/// The gate names Contour1's fixture strike as its one advisory finding.
+fn struck(world: &World) -> bool {
+    let report = posting::verification_report(world);
+    report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "Contour1" && w.message.contains("strikes a fixture"))
 }
 
 /// Every move crossing the clamp's mid-plane x = 0 within its length.
@@ -134,14 +137,13 @@ fn a_link_over_a_clamp_between_two_parts_rises_and_posts() {
     assert!(over.iter().all(|m| m.to.z < CLAMP_TOP), "at the clearance plane, under the clamp's top");
 
     plant_clamp(&world, &mut h, CLAMP_TOP);
-    // Today's verdict on the link as laid: the gate refuses the post.
-    let problems = posting::verification_gate(&world);
-    assert!(struck(&problems), "the clearance-plane link strikes the clamp: {problems:?}");
+    // Today's verdict on the link as laid: the gate names the strike.
+    assert!(struck(&world), "the clearance-plane link strikes the clamp: {:?}", posting::verification_report(&world));
 
     h.execute(&world, GenerateOperation::new(&world, "Contour1").expect("regenerate"));
     let after = path_of(&world);
-    let problems = posting::verification_gate(&world);
-    assert!(problems.is_empty(), "the routed link posts clean: {problems:?}");
+    let report = posting::verification_report(&world);
+    assert!(report.problems.is_empty() && !struck(&world), "the routed link posts clean: {report:?}");
     assert!(
         !warnings_of(&world).iter().any(|w| matches!(w, Warning::FixtureHit { .. })),
         "and generation warns of no steel: {:?}",
@@ -227,7 +229,7 @@ fn the_z_stroke_cap_reads_the_ops_own_setups_machine_not_the_active_one() {
     h.execute(&world, GenerateOperation::new(&world, "Contour1").expect("routes on its own tall machine"));
     let notes = path_of(&world).notes;
     assert!(notes.iter().any(|n| n.contains("raised over the workholding") && n.contains("Z 405.000")), "{notes:?}");
-    assert!(!struck(&posting::verification_gate(&world)), "{:?}", posting::verification_gate(&world));
+    assert!(!struck(&world), "{:?}", posting::verification_report(&world));
 
     // Swap the steel: now the op's own machine is the short one, and the
     // active setup's tall stroke must not rescue it.

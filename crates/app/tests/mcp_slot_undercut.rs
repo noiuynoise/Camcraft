@@ -3,9 +3,9 @@
 //! enters from outside the wall, cuts the undercut and leaves the way
 //! it came; the program verifies and posts. The refusals: a cutter that
 //! is no undercut cutter, an entry slot too narrow for the neck (by
-//! name, at generation), no slot cut for the neck (the neck collides),
-//! and an entry station under the stock (a Z move with the head under
-//! material), each holding the post.
+//! name, at generation), and an entry station under the stock (a Z move
+//! with the head under material), each holding the post. No slot cut
+//! for the neck is named as an advisory simulated collision.
 //! Provenance: our own fixture - a grid-aligned T-slot block written as
 //! STL by this test.
 //!
@@ -190,18 +190,21 @@ fn a_t_slot_collar_must_fit_the_neck_slot_below_the_roof() {
 }
 
 #[test]
-fn a_neck_with_no_slot_cut_for_it_holds_the_post() {
+fn a_neck_with_no_slot_cut_for_it_is_named_and_posts() {
     let dir = tmp_dir("neck");
     let mut c = job(&dir);
     // No neck slot operation: the raw stock stands over the neck's path.
+    // The neck's hits are simulated collisions: one advisory finding.
     add_undercut(&mut c, json!({}));
     c.call("generate", json!({}));
     let ver = c.ok("verify", json!({}));
-    assert_eq!(ver["ok"], json!(false), "{ver}");
-    assert!(kinds_of(&ver, "Undercut").contains(&"shank_hit".to_owned()), "{ver}");
-    let msg = c.refused("post", json!({ "output": dir.join("x.nc").display().to_string(), "post": "Fanuc" }));
-    assert!(!msg.is_empty());
-    assert!(!dir.join("x.nc").exists(), "nothing is posted");
+    assert_eq!(ver["ok"], json!(true), "{ver}");
+    assert!(kinds_of(&ver, "Undercut").contains(&"collisions".to_owned()), "{ver}");
+    let hit = ver["findings"].as_array().and_then(|f| f.iter().find(|f| f["kind"] == json!("collisions"))).cloned().expect("collisions");
+    assert_eq!(hit["blocks_post"], json!(false), "{hit}");
+    assert!(hit["message"].as_str().is_some_and(|m| m.contains("meets uncut stock")), "{hit}");
+    c.ok("post", json!({ "output": dir.join("x.nc").display().to_string(), "post": "Fanuc" }));
+    assert!(dir.join("x.nc").exists(), "the program is posted");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
