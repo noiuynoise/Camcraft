@@ -83,11 +83,6 @@ pub(super) fn run(a: Arm<'_>) -> Result<(Region, Toolpath), GenError> {
     }
     let mut lk = a.links;
     lk.tune = a.tune;
-    // Each pass's Top Z is its slab top, and the passes above have cut the
-    // stock down to it: a stock top over it would make the slab top a
-    // level of its own (`cut_levels_under`, #2004) and recut it, over the
-    // pass above, at every lower pass.
-    lk.approach.stock_top = None;
     let pp = PocketParams {
         links: lk,
         tool_diameter: a.d,
