@@ -30,7 +30,7 @@ Commands (your copy is /home/user/sb/<k>/stockbench):
   cargo build --release 2>&1 | grep -E "^(warning: unused|error)" -A12
   ./target/release/bench <model> <arg> <case> [ref.f64]
   ./run_all.sh <model> <arg>        # the standard table; run it alone (no build at the same time) for timings
-Cases: s, q, acc-2, t (recorded plans, ~26k stations each; the reference loads for s are the dense grid at D/2000,
+Cases: s, q, acc-2, t (recorded plans; s-af, q-af, t-af, acc-2-af are the planner's switch-on plans of phase 3, stock = its reach, ~26k stations each; the reference loads for s are the dense grid at D/2000,
 which reads at most ~0.03 % of D high), wall:<ae>:<deg>, film:<t>:<deg>, plate:<D>:<W> (exact answers).
 
 Your job: add ONE model as `src/<name>.rs` (+ a line in `make` in lib.rs), make `./run_all.sh <name> <arg>` run,
