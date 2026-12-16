@@ -73,7 +73,7 @@ fn main() {
     let fuzz = a.iter().any(|x| x == "fuzz");
     let inv = a.iter().any(|x| x == "inv");
     let mut eps = EPS_READ;
-    let mut f = ArcFront::new(&c.stock, c.r, 0.0);
+    let mut f = ArcFront::of(&c.stock, c.r, 0.0);
     f.check = inv;
     if let Some(e) = a.iter().find_map(|x| x.strip_prefix("eps_read=")) {
         eps = e.parse().unwrap();

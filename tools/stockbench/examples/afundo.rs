@@ -5,7 +5,7 @@ use std::time::Instant;
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let c = case(&a[1]).unwrap();
-    let mut f = ArcFront::new(&c.stock, c.r, 0.0);
+    let mut f = ArcFront::of(&c.stock, c.r, 0.0);
     let st = &c.stations;
     let (mut worst, mut worst_n, mut total, mut walks) = (0.0f64, 0usize, 0.0f64, 0usize);
     let mut i = 0;

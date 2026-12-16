@@ -37,7 +37,7 @@ fn carved() -> (ArcFront, Eroded) {
         stockbench::geo::Loop(vec![p(-40.0, -30.0), p(40.0, -30.0), p(40.0, 30.0), p(-40.0, 30.0)]),
         stockbench::geo::Loop(vec![p(-5.0, -5.0), p(-5.0, 4.0), p(6.0, 3.0)]),
     ]);
-    let mut f = ArcFront::new(&region, R, 0.0);
+    let mut f = ArcFront::of(&region, R, 0.0);
     f.check = true;
     let mut o = Eroded::new(&region, R, EPS_READ);
     let mut rng = Rng(0x1234_5678_9abc_def1);
@@ -54,6 +54,7 @@ fn carved() -> (ArcFront, Eroded) {
             q = n;
         }
     }
+    f.assert_sound();
     (f, o)
 }
 
@@ -61,7 +62,7 @@ fn carved() -> (ArcFront, Eroded) {
 #[test]
 fn rewalk_laps_do_not_drift() {
     let region = Region::rect(-60.0, -60.0, 60.0, 60.0);
-    let mut f = ArcFront::new(&region, R, 0.0);
+    let mut f = ArcFront::of(&region, R, 0.0);
     f.check = true;
     let mut o = Eroded::new(&region, R, EPS_READ);
     let path = |dy: f64| -> Vec<Point2> { (0..=120).map(|k| { let x = -12.0 + 0.2 * k as f64; p(x, 0.5 * (0.25 * x).sin() + dy) }).collect() };
@@ -106,13 +107,14 @@ fn rewalk_laps_do_not_drift() {
         let c = p(-14.0 + 0.7 * k as f64, 0.3);
         check_read(&f, &o, c, dir(0.4 * k as f64), "after 50 laps");
     }
+    f.assert_sound();
 }
 
 /// Bores and capsules of a radius other than the model's r (the planner cuts r + rh for helix entries).
 #[test]
 fn cuts_of_any_radius() {
     let region = Region::rect(-50.0, -50.0, 50.0, 50.0);
-    let mut f = ArcFront::new(&region, R, 0.0);
+    let mut f = ArcFront::of(&region, R, 0.0);
     f.check = true;
     let mut o = Eroded::new(&region, R, EPS_READ);
     let a0 = f.area();
@@ -141,6 +143,7 @@ fn cuts_of_any_radius() {
         let (fl, ol) = (f.load_upto_r(c, u, 3.0, f64::INFINITY), o.load_r(c, u, 3.0));
         assert!(fl - ol <= 1e-6 && ol - fl <= 1e-7, "r = 3 read at {c:?}: {fl} vs {ol}");
     }
+    f.assert_sound();
 }
 
 /// `load_upto`: the full load when it is at most `most`; over `most` (and at most the full load) when it is not.
@@ -183,7 +186,7 @@ fn at_matches_the_eroded_oracle() {
     }
     // And right at the eroded boundary: points EPS_READ / 2 and 2 EPS_READ inside a known wall.
     let region = Region::rect(0.0, 0.0, 10.0, 10.0);
-    let g = ArcFront::new(&region, R, 0.0);
+    let g = ArcFront::of(&region, R, 0.0);
     assert!(!g.at(p(5.0, 0.5 * EPS_READ)) && g.at(p(5.0, 2.0 * EPS_READ)));
     assert!(n_in > 1000);
 }
@@ -192,7 +195,7 @@ fn at_matches_the_eroded_oracle() {
 #[test]
 fn cleared_area_per_cut() {
     let region = Region::rect(-30.0, -30.0, 30.0, 30.0);
-    let mut f = ArcFront::new(&region, R, 0.0);
+    let mut f = ArcFront::of(&region, R, 0.0);
     let a0 = f.area();
     let mut sum = 0.0;
     let disc = f.cut_rad(p(0.0, 0.0), p(0.0, 0.0), R);
@@ -223,7 +226,7 @@ fn cleared_area_per_cut() {
 #[test]
 fn squares_from_the_front() {
     // Outline edges on square edges: full squares inside, empty outside, exactly.
-    let g = ArcFront::new(&Region::rect(0.0, 0.0, 10.0, 6.0), R, 0.0);
+    let g = ArcFront::of(&Region::rect(0.0, 0.0, 10.0, 6.0), R, 0.0);
     let sq = g.square_areas(1.0, 1);
     assert_eq!((sq.sx, sq.sy), (12, 8));
     for j in 0..sq.sy {

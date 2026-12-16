@@ -4,7 +4,7 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let c = case(&a[1]).unwrap();
     let stop: usize = a[2].parse().unwrap();
-    let mut f = ArcFront::new(&c.stock, c.r, 0.0);
+    let mut f = ArcFront::of(&c.stock, c.r, 0.0);
     if let Ok(e) = std::env::var("EPS_READ") { f.set_eps_read(e.parse().unwrap()); }
     for (i, s) in c.stations.iter().enumerate() {
         if s.first { f.keep(); f.cut(s.prev, s.prev); }

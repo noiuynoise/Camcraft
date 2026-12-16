@@ -128,6 +128,10 @@ fn case(id: &str, name: &str, area: &Region, stock: &Region, res: &Result<Plan, 
         "cut_len": cut_len, "air_len": air_len, "link_len": link_len, "cell": p.cell,
         "short_passes": short, "links_floor": kinds(LinkKind::Floor), "links_over": kinds(LinkKind::Over),
         "worst_overlap": rd["worst_overlap"], "islands": rd["islands"], "share_under_half": rd["under_half_pct"], "share_ge_09": rd["ge_90_pct"], "min_turn_r": rd["min_turn_r"], "left_pct": rd["left_pct"]});
+    if std::env::var_os("STEER_EXACT_READ").is_some() {
+        c["exact"] = super::gate3_tests::exact_reading(&remove, &p.reach, 5.0, &pts);
+        c["exact"]["arcfront"] = json!(super::dual::arcfront_on());
+    }
     c
 }
 

@@ -26,7 +26,7 @@ struct Pair {
 }
 impl Pair {
     fn new(stock: &Region, r: f64) -> Pair {
-        let mut f = ArcFront::new(stock, r, 0.0);
+        let mut f = ArcFront::of(stock, r, 0.0);
         f.check = true;
         Pair { f, o: Eroded::new(stock, r, EPS_READ), reads: 0 }
     }
@@ -327,4 +327,25 @@ fn clear_matches_brute_force() {
         }
     }
     assert!(clears > 20 && blocked > 20, "both outcomes exercised ({clears} clear, {blocked} blocked)");
+}
+
+/// The first 500 chords of the planner's ACC-2 plan at a 2 mm minimum radius, as the exact replay cuts them
+/// (0.1 mm steps, with 0.2-0.4 um chords where the walk's points nearly repeat). Two faults were found here and
+/// fixed: an old end cap left standing within EPS_CUT where the next side runs off it at a tangent, and the
+/// crossing of two near-parallel sides solved microns apart from each side. Every piece end must pair up.
+#[test]
+fn near_parallel_chords_of_a_plan() {
+    let sq = Loop(vec![p(44.0, 44.0), p(-44.0, 44.0), p(-44.0, -44.0), p(44.0, -44.0)]);
+    let h = [(30.0, 0.0), (18.0, 26.0), (-10.0, 30.0), (-30.0, 12.0), (-28.0, -16.0), (-6.0, -30.0), (20.0, -24.0)];
+    let stock = Region(vec![sq, Loop(h.iter().map(|&(x, y)| p(x, y)).collect())]);
+    let mut m = Pair::new(&stock, 5.0);
+    let txt = include_str!("data/acc2_r2_chords.txt");
+    for (k, line) in txt.lines().enumerate() {
+        let v: Vec<f64> = line.split_whitespace().filter_map(|t| t.parse().ok()).collect();
+        m.cut(p(v[0], v[1]), p(v[2], v[3]));
+        if k % 25 == 0 {
+            m.read_around(p(v[2], v[3]), "plan chords");
+        }
+    }
+    m.f.assert_sound();
 }

@@ -4,7 +4,7 @@ use stockbench::Stock;
 fn main() {
     let p = |x: f64, y: f64| Point2::new(x, y);
     for off in [0.0, 1e-8, 1e-7, 1e-6, 2e-6, 5e-6] {
-        let mut f = ArcFront::new(&Region::rect(-60.0, -60.0, 60.0, 60.0), 5.0, 0.0);
+        let mut f = ArcFront::of(&Region::rect(-60.0, -60.0, 60.0, 60.0), 5.0, 0.0);
         f.check = true;
         let path = |dy: f64| -> Vec<Point2> { (0..=150).map(|k| { let x = -15.0 + 0.2 * k as f64; p(x, 0.4 * (0.3 * x).sin() + dy) }).collect() };
         let mut walks = vec![path(0.0), path(off)];

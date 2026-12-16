@@ -3,7 +3,7 @@ use stockbench::*;
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let c = case(&a[1]).unwrap();
-    let mut f = ArcFront::new(&c.stock, c.r, a.get(2).map(|v| v.parse().unwrap()).unwrap_or(0.0));
+    let mut f = ArcFront::of(&c.stock, c.r, a.get(2).map(|v| v.parse().unwrap()).unwrap_or(0.0));
     let mut worst = (0, (0, 0, 0, 0, 0));
     for (i, s) in c.stations.iter().enumerate() {
         if s.first { f.keep(); f.cut(s.prev, s.prev); }
