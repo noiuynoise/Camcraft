@@ -476,3 +476,30 @@ fn small_tool_plate_report() {
         println!("  {n}");
     }
 }
+
+/// The 60 mm plate's first convex corner, with the arc front on: steering
+/// pinned every step end at the limit while the chord between bulged over it,
+/// so the walk failed at the corner and the first spiral (about 40k points
+/// with the grid) was cut to about 300. The steps are now read at the walk's
+/// stations, so the spiral runs on round the corner. Heavy: release only.
+#[test]
+#[ignore = "heavy: about 15 s in release"]
+fn arcfront_first_spiral_rounds_the_corner() {
+    super::dual::force_arcfront(Some(true));
+    let r = 1.5;
+    let boss = rect(-5.0, -5.0, 5.0, 5.0);
+    let area = rect(-50.0, -50.0, 50.0, 50.0).difference(&boss).unwrap_or_else(|e| panic!("{e}"));
+    let stock = rect(-30.0, -30.0, 30.0, 30.0);
+    let a = Ask { r, step: crate::load::load_step(2.0 * r, LOAD), min_cut: 3.0 * r, helix_r: 1.0, ..ask_at(LOAD) };
+    let res = plan(&area, &stock, &a, LOAD, true, Caps::default());
+    super::dual::force_arcfront(None);
+    let p = res.unwrap_or_else(|e| panic!("refused: {e}"));
+    let first = p.walks.first().map_or(0, |w| w.pts.len());
+    assert!(first > 10_000, "first spiral has {first} points (the corner cut it short)");
+    assert!(p.worst() <= p.limit + 1e-9, "planner worst {} over limit {}", p.worst(), p.limit);
+    let remove = stock.intersect(&area).unwrap_or_default();
+    let pts: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
+    let x = super::gate3_tests::exact_reading(&remove, &p.reach, r, &pts);
+    let worst = x["worst_exact"].as_f64().unwrap_or(f64::INFINITY);
+    assert!(worst <= p.limit + 1e-6, "exact worst {worst} over limit {}", p.limit);
+}

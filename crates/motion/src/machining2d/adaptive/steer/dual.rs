@@ -28,8 +28,24 @@ use super::stock::{Squares, Stock};
 
 /// Is the arc front switched on (see the module note)?
 pub(in crate::machining2d) fn arcfront_on() -> bool {
+    #[cfg(test)]
+    if let Some(on) = FORCE.with(|f| f.get()) {
+        return on;
+    }
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var("CAMCRAFT_STEER_ARCFRONT").is_ok_and(|v| !v.is_empty() && v != "0"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own setting of the switch (else the environment's).
+    static FORCE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Set (or with `None` clear) this thread's switch, for a test.
+#[cfg(test)]
+pub(in crate::machining2d) fn force_arcfront(on: Option<bool>) {
+    FORCE.with(|f| f.set(on));
 }
 
 /// The grid, and with the switch on the arc front beside it.
