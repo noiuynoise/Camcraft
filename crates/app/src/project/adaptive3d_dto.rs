@@ -55,6 +55,9 @@ pub struct Adaptive3DDto {
     /// XY lead radius (mm), in and out; absent is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xy_lead_radius: Option<f64>,
+    /// The optimal load as a width ae (mm); absent reads `optimal_load` (ae/D).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optimal_load_width: Option<f64>,
     #[serde(default, skip_serializing_if = "PassStartDto::is_auto")]
     pub pass_start: PassStartDto,
     /// The machined side of each picked loop (empty until area filters exist).
@@ -128,6 +131,7 @@ impl Adaptive3DDto {
             vertical_lead_in: tune.vlead_in,
             vertical_lead_out: tune.vlead_out,
             xy_lead_radius: tune.xy_lead,
+            optimal_load_width: tune.load_width,
             pass_start: (*pass_start).into(),
             loop_sides: loop_sides_dto(loops),
             stock_contour: stock_contour_dto(loops),
@@ -164,6 +168,7 @@ impl Adaptive3DDto {
                 vlead_in: self.vertical_lead_in,
                 vlead_out: self.vertical_lead_out,
                 xy_lead: self.xy_lead_radius,
+                load_width: self.optimal_load_width,
             },
             pass_start: self.pass_start.into(),
             loops: loops_of(&self.loop_sides, &self.stock_contour),

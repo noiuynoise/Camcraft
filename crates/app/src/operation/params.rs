@@ -254,12 +254,8 @@ impl OpParams {
                 entry,
                 helix_radius,
                 optimal_load,
-                method,
-                troch,
-                tune,
-                rest,
-                tilt,
-                pass_start, picks: _, loops
+                method, troch, tune,
+                rest, tilt, pass_start, picks: _, loops
             } => {
                 w(h, *stepover);
                 w(h, *stock_to_leave);

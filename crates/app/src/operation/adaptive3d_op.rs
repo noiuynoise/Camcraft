@@ -99,11 +99,15 @@ pub(super) fn run(a: Arm<'_>) -> Result<(Region, Toolpath), GenError> {
         strategy: PocketStrategy::Adaptive,
         entry: a.entry,
         helix_radius: a.helix_radius,
-        optimal_load: a.optimal_load,
+        // A load set as a width is read over this tool's diameter.
+        optimal_load: a.tune.load(a.optimal_load, a.d),
         blend_turns: false,
         blend_radius: None,
     };
     pp.validate()?;
+    if let Some(why) = super::generate::load_width_refusal(&a.tune, pp.optimal_load, a.d) {
+        return Err(GenError::Invalid(format!("3D Adaptive: {why}")));
+    }
     if let Some(why) = lk.tune.refusal().or_else(|| lk.tune.lift_refusal(pp.clearance_z - pp.top_z)).or_else(|| lk.tune.radius_refusal(0.5 * a.d)) {
         return Err(GenError::Invalid(format!("3D Adaptive: {why}")));
     }
