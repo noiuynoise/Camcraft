@@ -133,6 +133,7 @@ use {entry::*, feed::*, ladder::*, params::*, rest::*};
 #[cfg(test)]
 mod tests;
 
+pub use adaptive3d::{adaptive3d, Adaptive3DOut, Adaptive3DParams, CarriedDown, PassReport};
 pub use empty_reason::{masked_empty, MACHINED_AHEAD};
 pub use entry::{
     pocket3d, pocket3d_air_split, pocket3d_avoid, pocket3d_offset, pocket3d_offset_prev,
