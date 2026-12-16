@@ -334,7 +334,10 @@ pub enum ParamsDto {
     /// Steered 2D Adaptive: its own kind, the 2D Adaptive arm without the
     /// fields its planner does not read (no method, Trochoidal settings,
     /// arc turns, rest machining or corner relief). An older reader does
-    /// not know the kind and refuses the file.
+    /// not know the kind and refuses the file. The rename states the tag
+    /// (automatic snake_case would write `steered_adaptive2_d`); the alias
+    /// reads a file a test build saved under that automatic word.
+    #[serde(rename = "steered_adaptive2d", alias = "steered_adaptive2_d")]
     SteeredAdaptive2D {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         links: Option<LinksDto>,
