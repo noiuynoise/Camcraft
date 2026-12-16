@@ -5,19 +5,34 @@
 # Upstream's release.yml stays byte-for-byte as upstream has it; disable the
 # "Release" workflow in this repo's Actions tab so a tag does not run both.
 #
-# Two ways to run it:
+# Three ways to run it:
 # - Push a vX.Y.Z tag: a normal release. The tag must match the version in
 #   Cargo.toml and RELEASE_NOTES.md's first section must name it, exactly as
 #   upstream's publish step checks.
+# - A push to andrew-main (every merge): a test build, as below.
 # - "Run workflow" on any branch: a test build, published as pre-release
 #   build-<run number> with one asset, camcraft-<version>.<run number>-linux-x86_64.AppImage,
 #   so ~/tools/camcraft-fork picks it up as the newest build. Only the newest
 #   KEEP_TEST_BUILDS test builds are kept.
+#
+# The linux job runs on vars.FORK_BUILD_RUNNER (a self-hosted runner). Only
+# pushes to andrew-main, tags and manual runs trigger this workflow; there is
+# no pull_request trigger, so a fork's PR can never run code on that machine.
+#
+# andrew-main runs (push or manual) share one concurrency group: a newer merge
+# cancels an older andrew-main build still in progress, since the runner takes
+# one job at a time. Tag and other-branch runs each get their own group and
+# are never cancelled.
 name: Fork Release
 on:
   push:
+    branches: [andrew-main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.ref == 'refs/heads/andrew-main' && 'fork-release-andrew-main' || format('fork-release-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/andrew-main' }}
 
 env:
   KEEP_TEST_BUILDS: 10
