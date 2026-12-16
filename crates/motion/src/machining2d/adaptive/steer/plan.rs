@@ -752,9 +752,9 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
             "FILM: {:.3} mm2 of wall film ({} regions, {:.1} mm long, at most {} mm thick) is left and not counted; {:.3} mm2 in {} thicker regions counts ({:.3} % of the reach); the thickest region is {:.4} mm{}{}",
             v.film_area, v.film_regions, v.film_length, super::film::FILM_TOL, v.thick_area, v.thick_regions, counted_pct, v.thickest,
             v.thickest_at.map_or(String::new(), |p| format!(" at ({:.2}, {:.2})", p.x, p.y)),
-            if v.open_chains > 0 { format!("; {} chains of the front did not close and are left out", v.open_chains) } else { String::new() }
+            if v.open_chains > 0 || v.unmeasured > 1e-6 { format!("; {} chains of the front did not close: {:.4} mm2 unmeasured, counted as thick", v.open_chains, v.unmeasured) } else { String::new() }
         ));
-        if stop == Some(Stop::Barren) && counted_pct < UNREACHED_PCT {
+        if stop == Some(Stop::Barren) && v.thick_area <= 1e-9 {
             notes.push("the barren cap ended the plan, but what stands is film: not a stop".into());
             stop = None;
         }

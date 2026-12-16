@@ -4,8 +4,8 @@
 //! where `CAMCRAFT_STEER_DIAG_DIR` names a folder; writes files and changes
 //! nothing in the plan. Ours.
 
-use std::cell::Cell;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 
@@ -13,9 +13,8 @@ use crate::geo2d::{Point2, Region};
 
 use super::arcfront::{ArcFront, Geom};
 
-thread_local! {
-    static SEQ: Cell<usize> = const { Cell::new(0) };
-}
+/// The plans written so far (by all threads).
+static SEQ: AtomicUsize = AtomicUsize::new(0);
 
 /// The folder the plans are written to, if any.
 pub(super) fn dir() -> Option<PathBuf> {
@@ -47,15 +46,11 @@ pub(super) fn front(f: &ArcFront) -> Value {
     )
 }
 
-/// Write `v` as the next plan of this thread, named by `tag`; a failure is
+/// Write `v` as the next plan, named by `tag`; a failure is
 /// printed and otherwise ignored (the study only).
 pub(super) fn write(tag: &str, v: &Value) {
     let Some(d) = dir() else { return };
-    let n = SEQ.with(|s| {
-        let n = s.get();
-        s.set(n + 1);
-        n
-    });
+    let n = SEQ.fetch_add(1, Ordering::Relaxed);
     let path = d.join(format!("plan_{n:03}_{tag}.json"));
     if let Err(e) = std::fs::create_dir_all(&d).and_then(|()| std::fs::write(&path, v.to_string())) {
         eprintln!("steer diag: could not write {}: {e}", path.display());
