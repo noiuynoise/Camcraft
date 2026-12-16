@@ -22,6 +22,14 @@ fn circle(cx: f64, cy: f64, r: f64, n: u32) -> Loop {
     }).collect()).unwrap()
 }
 
+/// The `Debug` of a result as the fingerprints were recorded: an empty
+/// move-role list (the steered adaptive's `Toolpath::roles`, which a
+/// sheet cut never sets) is left out, so the stamps from before that
+/// field still read the cut itself.
+fn recorded<T: std::fmt::Debug>(r: &T) -> String {
+    format!("{r:?}").replace(" roles: [],", "")
+}
+
 /// FNV-1a, 64 bits.
 pub(super) fn fnv(s: &str) -> u64 {
     s.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3))
@@ -59,7 +67,7 @@ pub(super) fn cuts(base: &WaterjetParams) -> Vec<(&'static str, String)> {
         ("zero leads", waterjet_profile(&plate, &[], &part, &WaterjetParams { lead_in: 0.0, lead_out: 0.0, ..base.clone() })),
         ("laser", waterjet_profile(&plate, &[], &part, &WaterjetParams { voice: crate::sheet::Voice::LASER, abrasive_delay: 0.0, ..straight.clone() })),
     ];
-    out.drain(..).map(|(name, r)| (name, format!("{r:?}"))).collect()
+    out.drain(..).map(|(name, r)| (name, recorded(&r))).collect()
 }
 
 /// The `Debug` of one laser cut through `laser_profile` itself (its door,
@@ -70,5 +78,5 @@ pub(super) fn laser_cut(base: &crate::laser::LaserParams) -> String {
     let run = vec![vec![Point2::new(-20.0, 80.0), Point2::new(40.0, 80.0)]];
     let tabs = JetTabs { count: 2, width: 3.0, at: vec![Point2::new(50.0, 0.0), Point2::new(50.0, 60.0)], ..JetTabs::default() };
     let p = crate::laser::LaserParams { tabs: Some(tabs), ..base.clone() };
-    format!("{:?}", crate::laser::laser_profile(&plate, &run, &part, &p))
+    recorded(&crate::laser::laser_profile(&plate, &run, &part, &p))
 }
