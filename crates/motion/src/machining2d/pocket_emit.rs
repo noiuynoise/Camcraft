@@ -101,9 +101,10 @@ pub(super) fn emit_pocket_passes(
     // The smoothing fit (`smooth`): where the op's tune asks it. The corner
     // arcs and the relief spurs keep the fit they were proved on.
     let smoothing = p.links.tune.smoothing.filter(|_| strategy == PocketStrategy::Adaptive && !p.blend_turns && corner_reliefs.is_empty());
+    let junction = super::smooth::junction_turn(p.tool_diameter * 0.5, p.optimal_load);
     let mut fit_pass = |pass: &[Point2], tol: f64| -> Vec<Seg> {
         if let Some(budget) = smoothing {
-            super::smooth::fit_smooth(pass, budget, center, &mut proof)
+            super::smooth::fit_smooth(pass, budget, junction, center, &mut proof)
         } else if strategy == PocketStrategy::Adaptive {
             fit_proved(pass, tol, center, &mut proof)
         } else {

@@ -35,6 +35,28 @@ fn hugs(pass: &[Point2], segs: &[Seg], tol: f64) -> bool {
     pass.iter().all(|v| chords.iter().any(|(a, c)| super::super::arcs::chord_dev(*v, *a, *c) <= tol + 2e-5))
 }
 
+/// The junction turn of the tests' tool: 10 mm, 1 mm load.
+fn jt() -> f64 {
+    junction_turn(5.0, 1.0)
+}
+
+/// The law's turn changes the cut width by no more than its share of the
+/// load, for a light cut, a heavy cut and a slot; no tool, no turn.
+#[test]
+fn the_junction_turn_holds_the_cut_width_error() {
+    for (r, load) in [(5.0, 0.2), (5.0, 1.0), (5.0, 4.0), (5.0, 5.0), (5.0, 8.0), (1.5, 0.3), (10.0, 2.0)] {
+        let t = junction_turn(r, load);
+        let w = f64::min(load, r);
+        let ahead = (w * (2.0 * r - w)).sqrt();
+        // The width cut right after a turn of t into the stock.
+        let after = w * t.cos() + ahead * t.sin();
+        assert!(t > 0.0 && after - w <= JUNCTION_WIDTH_ERR * load + 1e-12, "r {r} load {load}: {t} rad adds {}", after - w);
+    }
+    assert!((junction_turn(5.0, 1.0) - JUNCTION_WIDTH_ERR / 3.0).abs() < 1e-12);
+    assert_eq!(junction_turn(0.0, 1.0), 0.0);
+    assert_eq!(junction_turn(5.0, f64::NAN), 0.0);
+}
+
 fn straight(n: usize) -> Vec<Point2> {
     (0..=n).map(|k| p(-4.0 + 0.2 * k as f64, 1.0)).collect()
 }
@@ -44,7 +66,7 @@ fn a_straight_run_posts_as_one_line() {
     let legal = disc(0.0, 0.0, 10.0, 720);
     let pass = straight(40);
     let mut t = ProofTally::default();
-    let segs = fit_smooth(&pass, SMOOTH_TOL, &legal, &mut t);
+    let segs = fit_smooth(&pass, SMOOTH_TOL, jt(), &legal, &mut t);
     assert_eq!(ends(&segs), vec![pass[40]], "{segs:?}");
     assert_eq!((t.merged, t.arcs), (1, 0));
 }
@@ -54,7 +76,7 @@ fn a_ring_posts_as_arcs_inside_the_budget() {
     let legal = disc(0.0, 0.0, 10.0, 720);
     let pass = ring(6.0);
     let mut t = ProofTally::default();
-    let segs = fit_smooth(&pass, SMOOTH_TOL, &legal, &mut t);
+    let segs = fit_smooth(&pass, SMOOTH_TOL, jt(), &legal, &mut t);
     assert!(segs.iter().all(|s| matches!(s, Seg::Arc { .. })), "{segs:?}");
     assert!(segs.len() <= 4 && t.arcs == segs.len(), "{} arcs", segs.len());
     assert!(hugs(&pass, &segs, SMOOTH_TOL));
@@ -75,7 +97,7 @@ fn a_line_into_an_easing_curve_posts_as_few_pieces() {
         pass.push(at);
     }
     let mut t = ProofTally::default();
-    let segs = fit_smooth(&pass, SMOOTH_TOL, &legal, &mut t);
+    let segs = fit_smooth(&pass, SMOOTH_TOL, jt(), &legal, &mut t);
     let n = ends(&segs).len();
     assert!(n <= 40, "{n} pieces for 400 chords");
     assert!(t.merged >= 1 && t.arcs >= 3, "{t:?}");
@@ -94,7 +116,7 @@ fn a_line_into_an_easing_curve_posts_as_few_pieces() {
         })
         .collect();
     for w in dirs.windows(2) {
-        assert!(turn(w[0].1, w[1].0) <= 0.2 / 8.0 + JUNCTION_TURN, "junction turns {}", turn(w[0].1, w[1].0));
+        assert!(turn(w[0].1, w[1].0) <= 0.2 / 8.0 + jt(), "junction turns {}", turn(w[0].1, w[1].0));
     }
 }
 
@@ -108,7 +130,7 @@ fn a_piece_that_leaves_the_area_stays_chords() {
         p(10.0 * a.cos(), 10.0 * a.sin())
     }).collect();
     let mut t = ProofTally::default();
-    let segs = fit_smooth(&wall, SMOOTH_TOL, &legal, &mut t);
+    let segs = fit_smooth(&wall, SMOOTH_TOL, jt(), &legal, &mut t);
     assert_eq!(ends(&segs), wall[1..].to_vec(), "on the wall: the plan's own chords");
     assert_eq!((t.merged, t.arcs), (0, 0));
 }
@@ -118,7 +140,7 @@ fn a_backstep_is_never_merged_over() {
     let legal = disc(0.0, 0.0, 10.0, 720);
     let pass = vec![p(0.0, 0.0), p(1.0, 0.0), p(2.0, 0.0), p(1.5, 0.0), p(3.0, 0.0), p(4.0, 0.0)];
     let mut t = ProofTally::default();
-    let segs = fit_smooth(&pass, SMOOTH_TOL, &legal, &mut t);
+    let segs = fit_smooth(&pass, SMOOTH_TOL, jt(), &legal, &mut t);
     let e = ends(&segs);
     assert!(e.contains(&p(2.0, 0.0)) && e.contains(&p(1.5, 0.0)), "{e:?}");
 }
@@ -129,7 +151,7 @@ fn a_corner_is_never_rounded_off() {
     let mut pass: Vec<Point2> = (0..=20).map(|k| p(0.2 * k as f64, 0.0)).collect();
     pass.extend((1..=20).map(|k| p(4.0, 0.2 * k as f64)));
     let mut t = ProofTally::default();
-    let segs = fit_smooth(&pass, SMOOTH_TOL, &legal, &mut t);
+    let segs = fit_smooth(&pass, SMOOTH_TOL, jt(), &legal, &mut t);
     assert_eq!(ends(&segs), vec![p(4.0, 0.0), p(4.0, 4.0)]);
 }
 
@@ -142,7 +164,7 @@ fn a_merged_line_crossed_at_its_plane_is_given_up() {
     // touches the run's own chords only at their shared vertex.
     let pass: Vec<Point2> = (0..=10).map(|k| p(-1.0 + 0.2 * k as f64, if k == 5 { -0.001 } else { 0.0 })).collect();
     let mut t = ProofTally::default();
-    let runs = vec![fit_smooth(&pass, SMOOTH_TOL, &legal, &mut t)];
+    let runs = vec![fit_smooth(&pass, SMOOTH_TOL, jt(), &legal, &mut t)];
     assert_eq!(t.merged, 1, "{runs:?}");
     let post_at = |dz: f64| {
         move |b: &mut PathBuilder, runs: Option<&[Vec<Seg>]>| {

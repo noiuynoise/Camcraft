@@ -17,7 +17,8 @@
 //!    bracket (`arc_proof::proved`);
 //! 3. the junction law: where a piece meets its neighbour the posted
 //!    turn is at most the turn the plan's own chords made at that vertex,
-//!    or [`JUNCTION_TURN`] where the plan turned less (decision
+//!    or, where the plan turned less, the turn that changes the cut width
+//!    by [`JUNCTION_WIDTH_ERR`] of the load ([`junction_turn`]; decision
 //!    `docs/decisions/steered-smoothing-fit.md`);
 //! 4. the crossing law, after posting (`arc_cross`): a merged line is
 //!    keyed like a fitted arc and handed back to its chords where it
@@ -47,9 +48,28 @@ pub const SMOOTH_TOL: f64 = ARC_FIT_TOL * 0.25;
 /// The widest smoothing budget an op may ask (mm).
 pub const SMOOTH_TOL_MAX: f64 = 0.05;
 
-/// The turn a junction may post where the plan's own chords turned less
-/// (rad): half a degree, a tenth of the 5 degree in-cut law.
-pub(super) const JUNCTION_TURN: f64 = 0.5 * PI / 180.0;
+/// The cut width error a junction may add where the plan's own chords
+/// turned less, as a share of the optimal load: a fifth of the band the
+/// planner itself holds the load in (`pocket_hsm::PLAN_TOL`).
+pub(super) const JUNCTION_WIDTH_ERR: f64 = 0.01;
+
+/// The turn (rad) a junction may post where the plan turned less: the turn
+/// that changes the cut width by at most [`JUNCTION_WIDTH_ERR`] of `load`.
+///
+/// A tool of radius `r` cutting `w` wide leaves the stock at a point
+/// `l = sqrt(w (2r - w))` ahead of its centre line. A turn of `t` at one
+/// point swings that point sideways by at most `l t`, so the width the
+/// tool cuts right after the turn is `w cos t + l sin t <= w + l t`. The
+/// law holds `l t` to the error: `t = err * load / l`. A load past the
+/// radius reads as the radius (a slot: `l = r`).
+pub(super) fn junction_turn(tool_r: f64, load: f64) -> f64 {
+    if !(tool_r.is_finite() && load.is_finite() && tool_r > 0.0 && load > 0.0) {
+        return 0.0;
+    }
+    let w = load.min(tool_r);
+    let ahead = (w * (2.0 * tool_r - w)).sqrt();
+    JUNCTION_WIDTH_ERR * load / ahead
+}
 
 /// An arc flatter than this radius (mm) is no arc: a line or its chords.
 const R_MAX: f64 = 1.0e4;
@@ -169,6 +189,8 @@ struct Walk<'a> {
     legal: &'a Region,
     /// The travel the last posted piece ended on (`None` at the start).
     heading: Option<Point2>,
+    /// The turn a junction may post where the plan turned less (rad).
+    turn: f64,
 }
 
 impl Walk<'_> {
@@ -184,10 +206,10 @@ impl Walk<'_> {
         const SLACK: f64 = 1e-9;
         let n = self.pass.len();
         let start_ok = match self.heading {
-            Some(h) if s > 0 => turn(h, out) <= turn(self.chord(s - 1, s), self.chord(s, s + 1)).max(JUNCTION_TURN) + SLACK,
+            Some(h) if s > 0 => turn(h, out) <= turn(self.chord(s - 1, s), self.chord(s, s + 1)).max(self.turn) + SLACK,
             _ => true,
         };
-        let end_ok = e + 1 >= n || turn(into, self.chord(e, e + 1)) <= turn(self.chord(e - 1, e), self.chord(e, e + 1)).max(JUNCTION_TURN) + SLACK;
+        let end_ok = e + 1 >= n || turn(into, self.chord(e, e + 1)) <= turn(self.chord(e - 1, e), self.chord(e, e + 1)).max(self.turn) + SLACK;
         start_ok && end_ok
     }
 
@@ -225,13 +247,15 @@ impl Walk<'_> {
 
 /// Fit `pass` (its first point is where the tool stands) with lines and
 /// arcs inside `tol`, each proved against `legal`; the walk past the
-/// first point. A vertex no piece starts on posts its own chord.
-pub(crate) fn fit_smooth(pass: &[Point2], tol: f64, legal: &Region, tally: &mut ProofTally) -> Vec<Seg> {
+/// first point. A junction may turn `junction` (rad, [`junction_turn`])
+/// where the plan turned less. A vertex no piece starts on posts its own
+/// chord.
+pub(crate) fn fit_smooth(pass: &[Point2], tol: f64, junction: f64, legal: &Region, tally: &mut ProofTally) -> Vec<Seg> {
     let tol = if tol.is_finite() && tol > 0.0 { tol.min(SMOOTH_TOL_MAX) } else { SMOOTH_TOL };
     let vtol = tol * ARC_FIT_VERTEX_SHARE;
     let n = pass.len();
     let mut out: Vec<Seg> = Vec::new();
-    let mut w = Walk { pass, legal, heading: None };
+    let mut w = Walk { pass, legal, heading: None, turn: if junction.is_finite() { junction.max(0.0) } else { 0.0 } };
     let mut s = 0usize;
     tally.smoothed = true;
     while s + 1 < n {
