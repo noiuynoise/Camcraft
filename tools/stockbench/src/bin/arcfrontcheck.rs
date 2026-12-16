@@ -39,6 +39,10 @@ fn main() {
     let inv = a.iter().any(|x| x == "inv");
     let mut f = ArcFront::new(&c.stock, c.r, 0.0);
     f.check = inv;
+    if let Some(e) = a.iter().find_map(|x| x.strip_prefix("eps_read=")) {
+        f.set_eps_read(e.parse().unwrap());
+        println!("  EXPERIMENT: read threshold {e} mm instead of EPS_READ");
+    }
     let mut o = Arcs::new(&c.stock, c.r, 0.0);
     let mut rng = Rng(0x9e3779b97f4a7c15);
     let (mut hi, mut lo, mut his, mut los, mut n, mut bad) = (0.0f64, 0.0f64, 0usize, 0usize, 0usize, 0usize);

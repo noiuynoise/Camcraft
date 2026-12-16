@@ -481,6 +481,8 @@ pub struct ArcFront {
     stamp: RefCell<Vec<u32>>,
     tick: Cell<u32>,
     scratch: RefCell<Vec<f64>>,
+    /// The read threshold (EPS_READ unless changed for an experiment with `set_eps_read`).
+    eps_read: f64,
     /// Debug: check invariants after each cut (on by default in debug builds).
     pub check: bool,
     /// Debug: pieces dropped for being shorter than EPS_LEN (their ends are exempt from the end-matching check).
@@ -512,6 +514,7 @@ impl ArcFront {
             stamp: RefCell::new(Vec::new()),
             tick: Cell::new(0),
             scratch: RefCell::new(Vec::new()),
+            eps_read: EPS_READ,
             check: cfg!(debug_assertions),
             dropped: 0,
         };
@@ -543,6 +546,10 @@ impl ArcFront {
         m
     }
 
+    /// Experiment only: a different read threshold than EPS_READ (reads, `clear`).
+    pub fn set_eps_read(&mut self, e: f64) {
+        self.eps_read = e;
+    }
     pub fn r(&self) -> f64 {
         self.r
     }
@@ -773,7 +780,7 @@ impl ArcFront {
         let t0 = u.y.atan2(u.x) - FRAC_PI_2;
         let rim = Geom::Arc { c, r, t0, t1: t0 + PI };
         if ids.is_empty() {
-            if self.depth(rim.at(FRAC_PI_2)) > EPS_READ {
+            if self.depth(rim.at(FRAC_PI_2)) > self.eps_read {
                 each(-1.0, 1.0);
             }
             return;
@@ -791,7 +798,7 @@ impl ArcFront {
             if l1 - l0 < MIN_RAD {
                 continue;
             }
-            if self.depth(rim.at(0.5 * (l0 + l1))) > EPS_READ && !each(-l0.cos(), -l1.cos()) {
+            if self.depth(rim.at(0.5 * (l0 + l1))) > self.eps_read && !each(-l0.cos(), -l1.cos()) {
                 return;
             }
         }
@@ -1018,14 +1025,14 @@ impl Stock for ArcFront {
     }
     /// Exact: a is not in stock and no piece comes closer than rad to the chord (within EPS_READ, as reads).
     fn clear(&self, a: Point2, b: Point2, rad: f64) -> bool {
-        if self.depth(a) > EPS_READ {
+        if self.depth(a) > self.eps_read {
             return false;
         }
         let lo = Point2::new(a.x.min(b.x) - rad, a.y.min(b.y) - rad);
         let hi = Point2::new(a.x.max(b.x) + rad, a.y.max(b.y) + rad);
         let mut ids = Vec::new();
         self.collect(lo, hi, &mut ids, |_, _| true);
-        ids.iter().all(|&id| dist_to_seg(&self.pieces[id as usize].geom, a, b) >= rad - EPS_READ)
+        ids.iter().all(|&id| dist_to_seg(&self.pieces[id as usize].geom, a, b) >= rad - self.eps_read)
     }
     fn area(&self) -> f64 {
         self.area
@@ -1055,5 +1062,11 @@ impl ArcFront {
         }
         breaks(&mut sp, PI);
         sp.windows(2).map(|w| (w[0], w[1], self.depth(rim.at(0.5 * (w[0] + w[1]))))).collect()
+    }
+}
+impl Piece {
+    /// Debug: distance from p to this piece.
+    pub fn geom_dist(&self, p: Point2) -> f64 {
+        self.geom.nearest(p).0
     }
 }
