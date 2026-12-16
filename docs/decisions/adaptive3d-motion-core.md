@@ -60,6 +60,21 @@ have collided.
   turned the Z 7.5 Barren stop (28 % left, stair 3.125 mm) into a clean
   pass.
 
+- *A coarse level the planner refuses whole is planned piece by piece*
+  (field report: a block with a slanted face and a U cutout, refused at
+  its first coarse level by the Steered planner's out-of-cut travel cap,
+  6654 mm for 1151 mm cut). Each connected piece of the level's reachable
+  stock is planned alone, in the level's area within a tool diameter of
+  it, and the pieces are joined at the clearance plane (links the cap no
+  longer prices across pieces). A piece the planner refuses too is left
+  standing: the carry-down then keeps the lower levels off it, and the
+  Adaptive3DCarriedDown warning names it where a lower level meets it, as
+  Andrew decided for a level that stops short. A note says the level was
+  planned piece by piece and how many pieces were left. With one piece (or
+  none) the refusal stands and the operation fails with the level's Z, as
+  before. Dropped: relaxing the 1.5x cap for 3D levels, which would loosen
+  a planner law for every 3D level to fix a few.
+
 **Known gap (heavy lane).** On the 45 degree wedge (6 mm tool, coarse 10,
 fine 2.5) the fine passes at Z 15, 17.5 and 5 still stop as Unreached at
 0.5 %, 0.5 % and 2.6 % of their reach: slivers the band test does not
