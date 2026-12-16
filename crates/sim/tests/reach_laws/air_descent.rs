@@ -36,7 +36,7 @@ fn feed(a: (f64, f64, f64), b: (f64, f64, f64)) -> Move {
 /// The (V3) convictions of `moves`, tagged by `roles`, over a 30 x 30 block
 /// whose top is Z 26.
 fn judged(moves: Vec<Move>, roles: Vec<RoleSpan>) -> Vec<Warning> {
-    let p = Toolpath { roles, moves, cycles: Vec::new(), notes: Vec::new(), comps: Vec::new(), threads: Vec::new(), probes: Vec::new(), breaks: Vec::new(), plasma: None };
+    let p = Toolpath { roles, moves, cycles: Vec::new(), notes: Vec::new(), comps: Vec::new(), threads: Vec::new(), probes: Vec::new(), breaks: Vec::new(), plasma: None, skipped: 0 };
     let (region, footprint) = (rect(40.0), rect(15.0));
     let tool = ToolGeom { radius: 5.0, nose_radius: 0.0, flute_len: 30.0, shank_radius: 5.0, shank_len: 20.0, holder_radius: 5.0, holder_len: 1.0 };
     let cx = VerifyContext {

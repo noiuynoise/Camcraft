@@ -5,7 +5,9 @@
 mod air_descent;
 mod axis_door;
 mod centre_cut;
+mod leaning_holder;
 mod envelope_lateral_rapid;
+mod envelope_rapid_depth;
 mod feed_link;
 mod flute_reach;
 mod kerf_helix;

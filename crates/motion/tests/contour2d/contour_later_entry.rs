@@ -9,7 +9,7 @@
 //! column_cleared`) and the stand-in dive rule of #5730; no vendor
 //! material consulted.
 //!
-//! Gate map: covers camcraft_motion::machining2d (contour_link, contour_avoid_piece, contour_avoid_emit, entry_warn).
+//! Gate map: covers camcraft_motion::machining2d (contour_link, contour_avoid_piece, contour_avoid_emit, entry_warn, contour_entry).
 
 use camcraft_motion::cl::{MoveKind, Toolpath};
 use camcraft_motion::entry::Entry3D;
@@ -208,4 +208,37 @@ fn an_asked_plunge_names_no_stand_in_dive() {
     assert!(!later_dives(&t).is_empty(), "the plunge dives at each later ring");
     assert!(!t.notes.iter().any(|n| is_stand_in_dive(n)), "{:?}", t.notes);
     assert!(!entry_warnings(&t, false).iter().any(|w| matches!(w, Warning::StandInDive { .. })));
+}
+
+/// #6262: the wall arc's own drop at the next level plunges from the stock
+/// top to the floor just cut, at the new arc's start. That column is not
+/// the foot of the level above, so the plunge is into uncut stock and is
+/// a named stand-in dive, not a silent one.
+#[test]
+fn wall_arc_next_level_drop_names_its_dive_into_uncut_stock() {
+    let links = Links { pass: Link::KeepDown, max_stay_down: 1.0, ..Links::PLANAR };
+    let t = contour(&three_islands(), &params(Entry3D::Arc, Lead::Arc { radius: 3.0 }, links)).expect("a legal contour");
+    let mut drops = Vec::new();
+    for (i, m) in t.moves.iter().enumerate() {
+        let axial = (m.to.x - m.from.x).hypot(m.to.y - m.from.y) < 1e-9 && m.arc.is_none();
+        if m.kind != MoveKind::Plunge || !axial || m.to.z >= -1e-6 {
+            continue;
+        }
+        let xy = Point2::new(m.to.x, m.to.y);
+        if !column_cleared(&t.moves[..i], xy, m.to.z, R) {
+            drops.push(m.to);
+        }
+    }
+    assert!(!drops.is_empty(), "the next level's wall arc drops into uncut stock");
+    for d in &drops {
+        let at = format!("({:.3}, {:.3})", d.x, d.y);
+        assert!(
+            t.notes.iter().any(|n| is_stand_in_dive(n) && n.contains(&at)),
+            "the wall-arc drop at {d:?} names no stand-in: {:?}",
+            t.notes
+        );
+    }
+    let w = entry_warnings(&t, false);
+    assert!(w.iter().any(|w| matches!(w, Warning::StandInDive { .. })), "one StandInDive warning: {w:?}");
+    assert!(t.is_chained() && t.all_finite(), "the motion is kept");
 }

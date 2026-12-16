@@ -58,7 +58,10 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::LeadOverLoad { at, .. }
         | Warning::AirDescentHitsStock { at, .. } => (K::Gouge, *at),
         Warning::RapidInPart { at } => (K::RapidInPart, *at),
-        Warning::ShankHit { at, .. } | Warning::HolderHit { at, .. } | Warning::SweepHit { at, .. } => (K::Body, *at),
+        Warning::ShankHit { at, .. }
+        | Warning::ShankEnclosure { at, .. }
+        | Warning::HolderHit { at, .. }
+        | Warning::SweepHit { at, .. } => (K::Body, *at),
         Warning::FixtureHit { at, .. } | Warning::FirstTraverseUnderTable { at, .. } => (K::Fixture, *at),
         Warning::RapidInStock { at } => (K::RapidInStock, *at),
         Warning::RapidNotJudged { at } => (K::RapidNotJudged, *at),
@@ -68,6 +71,8 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::NonFinite { at }
         | Warning::Envelope { at, .. }
         | Warning::RestUnjudged { at, .. }
+        | Warning::EnvelopeUnjudged { at, .. }
+        | Warning::RestUnformed { at, .. }
         | Warning::Scallop { at, .. }
         | Warning::ProbeSearch { at, .. }
         | Warning::SinkerFinishOrder { at, .. }
@@ -88,6 +93,7 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::SteeredLaneClosed { at, .. }
         | Warning::SteeredLeadStraight { at, .. }
         | Warning::AreaLeftUncut { at, .. } => (K::Path, *at),
+        | Warning::RestMaterialLeft { at, .. } => (K::Path, *at),
     }
 }
 

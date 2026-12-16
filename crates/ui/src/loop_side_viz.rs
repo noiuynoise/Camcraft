@@ -38,7 +38,7 @@ pub fn loop_side_marks(state: &State, aspect: f64) -> Vec<Mark> {
     }
     let Some(z) = draft_z(state) else { return out };
     let mvp = state.cam.mvp(aspect);
-    let palette = palette_of(&state.world);
+    let palette = palette_of(&state.session_prefs);
     for a in &arrows {
         let l = (a.loop_len * ARROW_PART).clamp(ARROW_MM.0, ARROW_MM.1);
         push_arrow(&mut out, &mvp, a.at, a.into, z, l, palette.bound_include);
