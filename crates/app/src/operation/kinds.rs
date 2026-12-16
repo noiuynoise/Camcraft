@@ -77,7 +77,7 @@ fn feed_of(p: &OpParams) -> f64 {
         OpParams::Face { feed, .. }
         | OpParams::Contour { feed, .. }
         | OpParams::Pocket { feed, .. }
-        | OpParams::Adaptive2D { feed, .. }
+        | OpParams::Adaptive2D { feed, .. } | OpParams::SteeredAdaptive2D { feed, .. }
         | OpParams::Offset2D { feed, .. }
         | OpParams::VCarve { feed, .. }
         // The engrave ride and the chamfer ride feed along the curve
@@ -163,7 +163,7 @@ fn plunge_of(p: &OpParams) -> f64 {
         OpParams::Face { plunge_feed, .. }
         | OpParams::Contour { plunge_feed, .. }
         | OpParams::Pocket { plunge_feed, .. }
-        | OpParams::Adaptive2D { plunge_feed, .. }
+        | OpParams::Adaptive2D { plunge_feed, .. } | OpParams::SteeredAdaptive2D { plunge_feed, .. }
         | OpParams::Offset2D { plunge_feed, .. }
         | OpParams::VCarve { plunge_feed, .. }
         // The engrave twin plunges into the line like the trace; the
@@ -247,7 +247,7 @@ fn climb_of(p: &OpParams) -> bool {
         OpParams::Face { climb, .. }
         | OpParams::Contour { climb, .. }
         | OpParams::Pocket { climb, .. }
-        | OpParams::Adaptive2D { climb, .. }
+        | OpParams::Adaptive2D { climb, .. } | OpParams::SteeredAdaptive2D { climb, .. }
         | OpParams::Offset2D { climb, .. }
         // The engrave center runs on the line, which flank leads is
         // still the author's climb number; the chamfer cone rides the
@@ -326,7 +326,7 @@ fn stepover_of(p: &OpParams) -> Option<f64> {
     match p {
         OpParams::Face { stepover, .. }
         | OpParams::Pocket { stepover, .. }
-        | OpParams::Adaptive2D { stepover, .. }
+        | OpParams::Adaptive2D { stepover, .. } | OpParams::SteeredAdaptive2D { stepover, .. }
         | OpParams::Offset2D { stepover, .. }
         // The circular ladder's ring spacing is the pocket's plain
         // number (M2.4 B).
@@ -414,7 +414,7 @@ fn stepdown_of(p: &OpParams) -> Option<f64> {
     match p {
         OpParams::Contour { stepdown, .. }
         | OpParams::Pocket { stepdown, .. }
-        | OpParams::Adaptive2D { stepdown, .. }
+        | OpParams::Adaptive2D { stepdown, .. } | OpParams::SteeredAdaptive2D { stepdown, .. }
         | OpParams::Offset2D { stepdown, .. }
         | OpParams::VCarve { stepdown, .. }
         // The engrave twin steps down through the sheet like the
@@ -500,7 +500,7 @@ pub fn top_of(p: &OpParams) -> Option<Height> {
     match p {
         OpParams::Contour { top_z, .. }
         | OpParams::Pocket { top_z, .. }
-        | OpParams::Adaptive2D { top_z, .. }
+        | OpParams::Adaptive2D { top_z, .. } | OpParams::SteeredAdaptive2D { top_z, .. }
         | OpParams::Offset2D { top_z, .. }
         | OpParams::VCarve { top_z, .. }
         // The engrave and circular tops are the pocket family's; the
@@ -578,7 +578,7 @@ pub fn bottom_of(p: &OpParams) -> Option<Height> {
     match p {
         OpParams::Contour { bottom_z, .. }
         | OpParams::Pocket { bottom_z, .. }
-        | OpParams::Adaptive2D { bottom_z, .. }
+        | OpParams::Adaptive2D { bottom_z, .. } | OpParams::SteeredAdaptive2D { bottom_z, .. }
         | OpParams::Offset2D { bottom_z, .. }
         | OpParams::VCarve { bottom_z, .. }
         // The engrave twin and the circular ladder both finish on an
@@ -666,7 +666,7 @@ fn retract_of(p: &OpParams) -> Option<Height> {
     match p {
         OpParams::Contour { retract_z, .. } => Some(*retract_z),
         OpParams::Pocket { retract_z, .. }
-        | OpParams::Adaptive2D { retract_z, .. }
+        | OpParams::Adaptive2D { retract_z, .. } | OpParams::SteeredAdaptive2D { retract_z, .. }
         | OpParams::Offset2D { retract_z, .. }
         | OpParams::VCarve { retract_z, .. }
         // The three new kinds hop between loops like their parents:
@@ -865,6 +865,32 @@ fn seed_adaptive2d(c: &Carried) -> OpParams {
         method: crate::machining2d::AdaptiveMethod::Spiral,
         troch: crate::machining2d::AdaptiveTrochParams::default(),
         rest: None,
+        tilt: c.tilt,
+        pass_start: crate::machining2d::PassStart::Auto,
+        picks: crate::path_picks::PathPicks::default(),
+        loops: Default::default(),
+    }
+}
+
+/// Steered 2D Adaptive: the 2D Adaptive seed without the fields the
+/// steered planner does not read.
+fn seed_steered_adaptive2d(c: &Carried) -> OpParams {
+    OpParams::SteeredAdaptive2D {
+        tune: Default::default(),
+        links: crate::links::Links::PLANAR,
+        stepover: c.stepover,
+        stock_to_leave: 0.0,
+        clearance_z: c.clearance,
+        retract_z: None,
+        top_z: c.top,
+        bottom_z: c.bottom,
+        stepdown: c.stepdown,
+        feed: c.feed,
+        plunge_feed: c.plunge,
+        climb: c.climb,
+        entry: Entry3D::Helix,
+        helix_radius: 1.0,
+        optimal_load: crate::load::DEFAULT_OPTIMAL_LOAD,
         tilt: c.tilt,
         pass_start: crate::machining2d::PassStart::Auto,
         picks: crate::path_picks::PathPicks::default(),
@@ -2752,6 +2778,18 @@ impl KindInfo {
             seed: super::punch_op::seed_center_punch,
             tool_kinds: tk::TORCH,
         },
+        KindInfo {
+            ty: OpType::SteeredAdaptive2D,
+            label: "Steered 2D Adaptive",
+            caption: "Steered",
+            tag: 51,
+            // The steered planner as its own catalog name: area rules, a
+            // flat mill, the 2D section by its row (stored ids never move).
+            mode: Mode::Area,
+            section: Section::Mill2D,
+            seed: seed_steered_adaptive2d,
+            tool_kinds: tk::FLAT_MILLS,
+        },
     ];
 
     /// Whose machine this kind drives - read off the row's section
@@ -2857,6 +2895,7 @@ pub const ALL_LABELS: [&str; KIND_COUNT] = [
     KindInfo::ALL[48].label,
     KindInfo::ALL[49].label,
     KindInfo::ALL[50].label,
+    KindInfo::ALL[51].label,
 ];
 
 impl OpType {
@@ -2944,6 +2983,9 @@ impl OpType {
             OpType::LaserProfile => 49,
             // #4587: the center punch appends (stored ids never move).
             OpType::CenterPunch => 50,
+            // The Steered 2D Adaptive appends (stored ids never move);
+            // the menu lists it in the 2D section by its row.
+            OpType::SteeredAdaptive2D => 51,
         }
     }
 
@@ -2974,7 +3016,7 @@ pub fn seed_helix_for_tool(params: &mut OpParams, tool_diameter: f64) {
     let want = want.clamp(0.01, r);
     match params {
         OpParams::Pocket { helix_radius, .. }
-        | OpParams::Adaptive2D { helix_radius, .. }
+        | OpParams::Adaptive2D { helix_radius, .. } | OpParams::SteeredAdaptive2D { helix_radius, .. }
         | OpParams::Offset2D { helix_radius, .. }
         | OpParams::Pocket3D { helix_radius, .. } => *helix_radius = want,
         _ => {}

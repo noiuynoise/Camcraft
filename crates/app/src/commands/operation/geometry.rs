@@ -84,7 +84,7 @@ impl SetOperationGeometry {
         let mut base = prev.params.clone();
         let explicit_sides = sides.is_some();
         if let Some(rows) = sides {
-            let OpParams::Adaptive2D { loops, .. } = &mut base else {
+            let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = &mut base else {
                 return Err(CommandError::Invalid(format!(
                     "the side of a picked loop applies to 2D Adaptive only, not {}",
                     base.kind()

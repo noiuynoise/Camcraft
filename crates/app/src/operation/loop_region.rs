@@ -48,13 +48,13 @@ const CAP: usize = 4;
 /// Does `op` state an Outside loop?
 #[must_use]
 pub(super) fn has_outside(params: &OpParams) -> bool {
-    matches!(params, OpParams::Adaptive2D { loops, .. } if loops.any_outside())
+    matches!(params, OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } if loops.any_outside())
 }
 
 /// The region of `op` by the sides of its loops; `None` where no loop is
 /// set to Outside.
 pub(super) fn of_op(world: &World, op: &Operation) -> Option<Result<SidedRegion, GenError>> {
-    let OpParams::Adaptive2D { loops, .. } = &op.params else { return None };
+    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = &op.params else { return None };
     let SrcRef::Selection(items) = &op.src else { return None };
     loops.any_outside().then(|| resolve(world, op, items, loops))
 }
@@ -184,7 +184,7 @@ pub(super) fn stamp_parts(
 
 /// The planes the ladder cuts at, as `area::pocket_ladder` reads them.
 fn planes_of(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams, parts: &[Triangle]) -> Option<Vec<f64>> {
-    let OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. } = params else { return None };
+    let (OpParams::Adaptive2D { top_z, bottom_z, stepdown, .. } | OpParams::SteeredAdaptive2D { top_z, bottom_z, stepdown, .. }) = params else { return None };
     let t = resolve_height(world, setup, Some(src), *top_z)?;
     let b = resolve_height(world, setup, Some(src), *bottom_z)?;
     let top = parts.iter().flat_map(|f| [f.a.z, f.b.z, f.c.z]).fold(f64::NEG_INFINITY, f64::max);

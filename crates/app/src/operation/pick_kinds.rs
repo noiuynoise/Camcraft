@@ -126,6 +126,7 @@ impl KindInfo {
             OpType::Pocket3D | OpType::Offset2D => PickCapability::Region,
             OpType::Pocket
             | OpType::Adaptive2D
+            | OpType::SteeredAdaptive2D
             | OpType::Circular
             | OpType::MultiAxisDeburr
             | OpType::Swarf
@@ -155,7 +156,7 @@ impl OpParams {
             OpParams::Face { picks, .. }
             | OpParams::Contour { picks, .. }
             | OpParams::Pocket { picks, .. }
-            | OpParams::Adaptive2D { picks, .. }
+            | OpParams::Adaptive2D { picks, .. } | OpParams::SteeredAdaptive2D { picks, .. }
             | OpParams::Offset2D { picks, .. }
             | OpParams::Engrave { picks, .. }
             | OpParams::VCarve { picks, .. }
@@ -214,7 +215,7 @@ impl OpParams {
             OpParams::Face { picks, .. }
             | OpParams::Contour { picks, .. }
             | OpParams::Pocket { picks, .. }
-            | OpParams::Adaptive2D { picks, .. }
+            | OpParams::Adaptive2D { picks, .. } | OpParams::SteeredAdaptive2D { picks, .. }
             | OpParams::Offset2D { picks, .. }
             | OpParams::Engrave { picks, .. }
             | OpParams::VCarve { picks, .. }

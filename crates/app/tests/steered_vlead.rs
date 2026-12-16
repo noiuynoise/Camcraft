@@ -91,7 +91,7 @@ fn made_at(s: &Shape, r: Option<f64>) -> (Toolpath, Vec<(String, bool)>, Result<
     let f = &s.fixture;
     let (world, mut h) = world_for(s);
     let Lowered { src, mut params, area } = lower(&world, f).unwrap_or_else(|e| panic!("{}: unsupported: {e}", s.id));
-    if let (Some(r), OpParams::Adaptive2D { tune, .. }) = (r, &mut params) {
+    if let (Some(r), OpParams::SteeredAdaptive2D { tune, .. }) = (r, &mut params) {
         (tune.vlead_in, tune.vlead_out) = (Some(r), Some(r));
     }
     h.execute(&world, CreateOperation::new(&world, OP, tool_name(f), src, params.clone()).unwrap_or_else(|e| panic!("{}: create: {e}", s.id)));

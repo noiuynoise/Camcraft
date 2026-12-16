@@ -805,6 +805,43 @@ item that is lower than the top of the cut, it leaves more stock than
 **Common refusals:** as Pocket. With **Method = Trochoidal**, **Pass
 starts at** Inside.
 
+## Steered 2D Adaptive
+
+<!-- catalog:examples:start -->
+**Example cases**
+
+No catalog case yet.
+<!-- catalog:examples:end -->
+
+{{ <icon name="op-steered-adaptive2d" /> }} ![Top view of steered pocket passes entering on a lead arc from the air.](../../../operation-paths.svg#SteeredAdaptive2D)
+
+**For:** roughing a pocket or an open area with passes steered to hold the
+optimal load, entering from the air where it can. It is its own operation,
+beside 2D Adaptive.
+
+**Picks:** as 2D Adaptive, with the loop sides and the stock contour on the
+Geometry tab. It needs the stock outline, which it reads under every
+**Pass starts at** choice.
+
+| Tab | Setting | Default |
+|---|---|---|
+| Passes | Optimal load (% of D) | about 14.6 |
+| Passes | Stock to leave | 0 |
+| Passes | Vertical lead-in and lead-out radius | 0.1 D, or half the minimum cutting radius |
+| Passes | XY lead radius | 0.1 D, or 0.9 of the minimum cutting radius |
+| Heights | Stepdown | 5 |
+| Lead in / Lead out | Entry | Helix, radius 1 |
+
+The first descent is in the air beside the stock, on a vertical arc. Stock
+that no start reaches from the air is entered by the **Entry** setting, a
+helix of its radius. Each pass is met on an XY
+quarter arc at the cut depth; a lead that does not fit is posted straight
+and a note says how many. A radius of 0 turns that lead off.
+
+It has no Method, Trochoidal, arc-turn, rest-machining or corner-relief
+settings. "Do not touch" items, an open-edge band and clearing around the
+part are refused by name: use 2D Adaptive for those areas.
+
 ## 2D Offset
 
 <!-- catalog:examples:start -->

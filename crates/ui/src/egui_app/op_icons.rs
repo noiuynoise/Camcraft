@@ -17,6 +17,8 @@ pub(crate) fn op_icon(kind: OpType) -> Icon {
         OpType::Contour => Icon::Contour,
         OpType::Pocket => Icon::Pocket,
         OpType::Adaptive2D => Icon::Adaptive2D,
+        // The adaptive spiral steered off its centre onto a lead arc.
+        OpType::SteeredAdaptive2D => Icon::SteeredAdaptive2D,
         OpType::Offset2D => Icon::Offset2D,
         OpType::Slot => Icon::Slot,
         OpType::TrochoidalSlot => Icon::TrochoidalSlot,

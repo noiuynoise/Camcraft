@@ -12,7 +12,8 @@ use super::run::{Made, Outcome, run_by};
 use camcraft_app::cl::{MoveKind, MoveRole, Toolpath};
 use camcraft_app::commands::{CreateOperation, EditOperationParams};
 use camcraft_app::links::AdaptiveTune;
-use camcraft_app::machining2d::{AdaptiveMethod, PassStart};
+use super::fixture::AdaptiveMethod;
+use camcraft_app::machining2d::PassStart;
 use camcraft_app::operation::{self, OpParams};
 use camcraft_app::project;
 use serde_json::{Value, json};
@@ -27,7 +28,7 @@ pub fn whole() -> Probe {
 
 fn tuned(l: Lowered, tune: AdaptiveTune) -> Lowered {
     let mut l = l;
-    if let OpParams::Adaptive2D { tune: t, .. } = &mut l.params {
+    if let OpParams::Adaptive2D { tune: t, .. } | OpParams::SteeredAdaptive2D { tune: t, .. } = &mut l.params {
         *t = tune;
     }
     l

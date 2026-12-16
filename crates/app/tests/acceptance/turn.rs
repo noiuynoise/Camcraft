@@ -8,7 +8,7 @@ use super::fixture::{Asks, Fixture, acc2, acc4};
 use super::report::judged;
 use super::run::{Outcome, run_by};
 use super::tune::whole;
-use camcraft_app::machining2d::AdaptiveMethod::{self, Spiral, Trochoidal};
+use super::fixture::AdaptiveMethod::{self, Spiral, Trochoidal};
 use camcraft_app::operation::OpParams;
 
 fn turning(f: Fixture, rho: f64) -> Fixture {

@@ -124,6 +124,7 @@ pub(crate) mod machine_file_editor;
 mod feeds_page;
 mod spindle_row;
 mod adaptive_tune_rows;
+mod steered_pane;
 pub(crate) mod approach_page;
 mod lead_page;
 mod offset_pick_rows;

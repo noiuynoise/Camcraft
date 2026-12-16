@@ -16,7 +16,7 @@ impl OpParams {
         match self {
             OpParams::Contour { links, .. }
             | OpParams::Pocket { links, .. }
-            | OpParams::Adaptive2D { links, .. }
+            | OpParams::Adaptive2D { links, .. } | OpParams::SteeredAdaptive2D { links, .. }
             | OpParams::Offset2D { links, .. }
             | OpParams::Circular { links, .. }
             | OpParams::Slot { links, .. }
@@ -33,7 +33,7 @@ impl OpParams {
         match self {
             OpParams::Contour { links, .. }
             | OpParams::Pocket { links, .. }
-            | OpParams::Adaptive2D { links, .. }
+            | OpParams::Adaptive2D { links, .. } | OpParams::SteeredAdaptive2D { links, .. }
             | OpParams::Offset2D { links, .. }
             | OpParams::Circular { links, .. }
             | OpParams::Slot { links, .. }

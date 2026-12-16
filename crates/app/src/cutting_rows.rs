@@ -101,7 +101,7 @@ pub fn follow_running(prev: &Tool, next: &mut Tool, material: Option<WorkMateria
 pub fn steps_mut(p: &mut OpParams) -> (Option<&mut f64>, Option<&mut f64>) {
     match p {
         OpParams::Pocket { stepdown, stepover, .. }
-        | OpParams::Adaptive2D { stepdown, stepover, .. }
+        | OpParams::Adaptive2D { stepdown, stepover, .. } | OpParams::SteeredAdaptive2D { stepdown, stepover, .. }
         | OpParams::Offset2D { stepdown, stepover, .. }
         | OpParams::Slot { stepdown, stepover, .. }
         | OpParams::Pocket3D { stepdown, stepover, .. }
@@ -125,7 +125,7 @@ pub fn plunge_stepdown(p: &OpParams) -> Option<f64> {
         | OpParams::Offset2D { stepdown, .. }
         | OpParams::Slot { stepdown, .. }
         | OpParams::TrochoidalSlot { stepdown, .. }
-        | OpParams::Adaptive2D { stepdown, .. }
+        | OpParams::Adaptive2D { stepdown, .. } | OpParams::SteeredAdaptive2D { stepdown, .. }
         | OpParams::Pocket3D { stepdown, .. }
         | OpParams::MultiAxisRough { stepdown, .. } => Some(*stepdown),
         // Staged facing only: `None` faces in one level at `cut_z`.

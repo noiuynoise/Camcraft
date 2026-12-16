@@ -11,7 +11,7 @@ fn roughing(ty: OpType, retract: Option<Height>) -> OpParams {
     let mut params = seed_params(kind);
     match &mut params {
         OpParams::Offset2D { clearance_z, retract_z, top_z, bottom_z, links, .. }
-        | OpParams::Adaptive2D { clearance_z, retract_z, top_z, bottom_z, links, .. } => {
+        | OpParams::Adaptive2D { clearance_z, retract_z, top_z, bottom_z, links, .. } | OpParams::SteeredAdaptive2D { clearance_z, retract_z, top_z, bottom_z, links, .. } => {
             *clearance_z = Height::fixed(30.0);
             *retract_z = retract;
             *top_z = Height::fixed(20.0);
@@ -51,7 +51,7 @@ fn assert_link_planes(ty: OpType, hop: bool) {
     assert_eq!(leads.state().op_ui.params, params, "drawing must preserve the stored link choice");
     assert!(leads.state().pending.is_empty());
     match &mut leads.state_mut().op_ui.params {
-        OpParams::Offset2D { links, .. } | OpParams::Adaptive2D { links, .. } => links.pass = Link::KeepDown,
+        OpParams::Offset2D { links, .. } | OpParams::Adaptive2D { links, .. } | OpParams::SteeredAdaptive2D { links, .. } => links.pass = Link::KeepDown,
         other => panic!("roughing kind expected, got {other:?}"),
     }
     leads.run();

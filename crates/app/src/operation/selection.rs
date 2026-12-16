@@ -227,7 +227,7 @@ pub(super) fn selection_geometry_in(
     // three hollow a closed region, so none may end mid-edge.
     let pocket = matches!(
         params,
-        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. }
+        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } | OpParams::Offset2D { .. }
     );
     // The plasma profile and 2D Chamfer take open runs as the contour
     // does (#670, #2988).

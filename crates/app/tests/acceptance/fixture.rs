@@ -7,7 +7,17 @@
 
 use super::geom::{P2, arc, area, circle, edges, inside, offset_convex, pedestal, pocketed, prism, pt_seg, rect, stepped};
 use camcraft_app::geometry::Mesh;
-use camcraft_app::machining2d::{AdaptiveMethod, DEFAULT_MAX_ENGAGEMENT};
+use camcraft_app::machining2d::DEFAULT_MAX_ENGAGEMENT;
+
+/// The planner a fixture asks for: a method of 2D Adaptive, or the Steered
+/// 2D Adaptive operation (`lower` makes the operation of that kind).
+#[allow(dead_code)] // each test binary uses some of the planners
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdaptiveMethod {
+    Spiral,
+    Trochoidal,
+    Steered,
+}
 
 /// The side of a picked loop that is machined.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,7 +156,6 @@ impl Fixture {
         match self.method {
             AdaptiveMethod::Spiral => self.load,
             AdaptiveMethod::Trochoidal => 0.5 * (1.0 - DEFAULT_MAX_ENGAGEMENT.to_radians().cos()),
-            // Not generated yet (refused at generate); no case uses it.
             AdaptiveMethod::Steered => self.load,
         }
     }

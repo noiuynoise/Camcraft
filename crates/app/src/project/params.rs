@@ -365,15 +365,6 @@ pub enum ParamsDto {
         /// landing; absent is the cutting `feed` - no version step.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         link_feed: Option<f64>,
-        /// Steered vertical lead-in radius (mm); absent is the default - no version step.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        vertical_lead_in: Option<f64>,
-        /// Steered vertical lead-out radius (mm); absent is the default - no version step.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        vertical_lead_out: Option<f64>,
-        /// Steered XY lead radius (mm), in and out; absent is the default - no version step.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        xy_lead_radius: Option<f64>,
         /// #1733 arc turns: absent (written only when ON) is the sharp
         /// walk every earlier file held - no version step.
         #[serde(default, skip_serializing_if = "is_false")]
@@ -404,6 +395,61 @@ pub enum ParamsDto {
         loop_sides: Vec<LoopSideRowDto>,
         /// The declared stock outlines (`["stock_outline"]`) that a loop set
         /// to `outside` is cleared out to; absent is not chosen.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        stock_contour: Vec<StockContourDto>,
+    },
+    /// Steered 2D Adaptive: its own kind, the 2D Adaptive arm without the
+    /// fields its planner does not read (no method, Trochoidal settings,
+    /// arc turns, rest machining or corner relief). An older reader does
+    /// not know the kind and refuses the file.
+    SteeredAdaptive2D {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        links: Option<LinksDto>,
+        stepover: f64,
+        stock_to_leave: f64,
+        clearance_z: HeightDto,
+        top_z: HeightDto,
+        bottom_z: HeightDto,
+        stepdown: f64,
+        feed: f64,
+        plunge_feed: f64,
+        climb: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retract_z: Option<HeightDto>,
+        #[serde(default)]
+        entry: EntryDto,
+        #[serde(default = "default_helix_radius")]
+        helix_radius: f64,
+        /// The optimal load, ae/D.
+        optimal_load: f64,
+        /// No cut turns tighter than this radius (mm); absent keeps the plan's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_cutting_radius: Option<f64>,
+        /// The lift (mm) of a link over the cleared floor; absent is 0.3 mm.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        microlift_height: Option<f64>,
+        /// The feed (mm/min) of the links between passes; absent is the cutting `feed`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        link_feed: Option<f64>,
+        /// Vertical lead-in radius (mm); absent is the default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertical_lead_in: Option<f64>,
+        /// Vertical lead-out radius (mm); absent is the default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        vertical_lead_out: Option<f64>,
+        /// XY lead radius (mm), in and out; absent is the default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        xy_lead_radius: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tilt: Option<TiltDto>,
+        #[serde(default, skip_serializing_if = "PassStartDto::is_auto")]
+        pass_start: PassStartDto,
+        #[serde(default, skip_serializing_if = "PathPicksDto::is_empty")]
+        picks: PathPicksDto,
+        /// The machined side of each picked loop; a pick with no row is `inside`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        loop_sides: Vec<LoopSideRowDto>,
+        /// The declared stock outlines that a loop set to `outside` is cleared out to.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         stock_contour: Vec<StockContourDto>,
     },
@@ -2251,9 +2297,6 @@ pub enum AdaptiveMethodDto {
     #[default]
     Spiral,
     Trochoidal,
-    /// Opt-in steered method (2D Adaptive only). An older reader
-    /// given `"steered"` fails to load the file.
-    Steered,
 }
 
 /// The file mirror of 2D Adaptive Trochoidal's return choice (#1588);

@@ -33,7 +33,7 @@ pub(super) fn account(
     items: &[GeoSel],
     params: &OpParams,
 ) -> (Vec<LoopArrow>, Option<String>) {
-    let OpParams::Adaptive2D { loops, .. } = params else { return (Vec::new(), None) };
+    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = params else { return (Vec::new(), None) };
     let pieces = match super::loop_region::pieces_of(world, setup, src, items, params, loops) {
         Ok(p) => p,
         Err(e) => return (Vec::new(), loops.any_outside().then(|| words(e))),
@@ -94,7 +94,7 @@ fn arrows(piece: &Piece, clears: bool) -> Vec<LoopArrow> {
 #[must_use]
 pub fn loop_side_arrows(world: &World, setup: Option<&str>, src: &SrcRef, params: &OpParams) -> Vec<LoopArrow> {
     match (params, src) {
-        (OpParams::Adaptive2D { .. }, SrcRef::Selection(_)) => super::selection_memo::answer(world, setup, src, params).arrows,
+        (OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. }, SrcRef::Selection(_)) => super::selection_memo::answer(world, setup, src, params).arrows,
         _ => Vec::new(),
     }
 }

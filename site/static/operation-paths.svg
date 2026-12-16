@@ -307,4 +307,10 @@
 <rect width="600" height="240" fill="white"/>
 <text x="20" y="28">Center Punch - top view</text><rect class="stock" x="80" y="65" width="330" height="115" rx="8"/><ellipse class="axis" cx="140" cy="122" rx="14" ry="14"/><ellipse class="axis" cx="225" cy="122" rx="14" ry="14"/><ellipse class="axis" cx="335" cy="122" rx="42" ry="42"/><path class="link" d="M55 122 H140 M140 122 H225"/><ellipse class="cut" cx="140" cy="122" rx="4" ry="4"/><ellipse class="cut" cx="225" cy="122" rx="4" ry="4"/>
 <text x="20" y="225">One mark at each centre in the band; no cut</text></g>
+<view id="SteeredAdaptive2D" viewBox="0 12240 600 240"/>
+<g id="SteeredAdaptive2D-diagram" transform="translate(0 12240)" role="img" aria-labelledby="SteeredAdaptive2D-title SteeredAdaptive2D-desc">
+<title id="SteeredAdaptive2D-title">Steered 2D Adaptive - top view</title><desc id="SteeredAdaptive2D-desc">A steered pass enters on a lead arc from the air beside the stock and sweeps the pocket at a held load.</desc>
+<rect width="600" height="240" fill="white"/>
+<text x="20" y="28">Steered 2D Adaptive - top view</text><rect class="stock" x="80" y="65" width="330" height="115" rx="8"/><path class="link" d="M40 150 A25 25 0 0 1 65 125"/><path class="cut" d="M65 125 C120 80 160 80 200 120 S290 170 330 120 S380 80 395 110"/><path class="cut" d="M100 150 C150 120 190 120 230 150 S320 175 370 145"/>
+<text x="20" y="225">Steered passes with a lead arc in from the air</text></g>
 </svg>

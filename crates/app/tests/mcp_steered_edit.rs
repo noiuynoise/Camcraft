@@ -1,9 +1,9 @@
-//! Seam-map step 7: MCP refuses a 2D Adaptive on the Steered method that asks
-//! for an option the Steered plan does not read, at edit time, with the text
-//! generate uses; a plain Steered is accepted; 3D Pocket refuses Steered.
+//! Seam-map step 7: MCP adds and edits a Steered 2D Adaptive as its own
+//! operation kind; its lead radii round-trip; 2D Adaptive and 3D Pocket have
+//! no Steered method; and an option the kind does not carry is refused.
 //!
 //! Gate map: covers app::mcp (add_operation, edit_operation) and
-//! app::operation (steered_refusal). Provenance: our own pins.
+//! app::project (params). Provenance: our own pins.
 
 use camcraft_app::mcp::Server;
 use serde_json::{Value, json};
@@ -51,31 +51,28 @@ impl Client {
 }
 
 #[test]
-fn a_plain_steered_edit_is_accepted() {
+fn a_steered_2d_adaptive_is_added_and_edited() {
     let mut c = Client::new();
-    let name = c.add("2D Adaptive", json!({}));
-    c.ok("edit_operation", json!({ "name": name, "params": { "method": "steered" } }));
+    let name = c.add("Steered 2D Adaptive", json!({}));
+    c.ok("edit_operation", json!({ "name": name, "params": { "xy_lead_radius": 0.5, "vertical_lead_in": 0.0 } }));
 }
 
 #[test]
-fn steered_with_rest_or_corner_relief_is_refused_at_edit_time() {
+fn an_option_the_kind_does_not_carry_is_refused() {
     let mut c = Client::new();
-    let name = c.add("2D Adaptive", json!({}));
-    let (err, why) = c.call("edit_operation", json!({ "name": name, "params": { "method": "steered", "corner_relief": { "kind": "dogbone" } } }));
-    assert!(err, "refused: {why}");
-    let why = why.as_str().expect("text");
-    assert!(why.contains("the Steered method does not read corner relief") && why.contains("Spiral"), "{why}");
-    let (err, why) = c.call("edit_operation", json!({ "name": name, "params": { "method": "steered", "rest": { "source": "previous_operations" } } }));
-    assert!(err, "refused: {why}");
-    let why = why.as_str().expect("text");
-    assert!(why.contains("the Steered method does not read rest machining"), "{why}");
+    let name = c.add("Steered 2D Adaptive", json!({}));
+    for patch in [json!({ "method": "spiral" }), json!({ "corner_relief": { "kind": "dogbone" } }), json!({ "rest": { "source": "previous_operations" } })] {
+        let (err, why) = c.call("edit_operation", json!({ "name": name, "params": patch }));
+        assert!(err, "{patch} refused: {why}");
+    }
 }
 
 #[test]
-fn a_3d_pocket_patched_to_steered_is_refused_at_edit_time() {
+fn neither_2d_adaptive_nor_3d_pocket_takes_a_steered_method() {
     let mut c = Client::new();
-    let name = c.add("3D Pocket", json!({}));
-    let (err, why) = c.call("edit_operation", json!({ "name": name, "params": { "method": "steered" } }));
-    assert!(err, "refused: {why}");
-    assert!(why.as_str().is_some_and(|w| w.contains("2D Adaptive only")), "{why}");
+    for kind in ["2D Adaptive", "3D Pocket"] {
+        let name = c.add(kind, json!({}));
+        let (err, why) = c.call("edit_operation", json!({ "name": name, "params": { "method": "steered" } }));
+        assert!(err, "{kind} refused: {why}");
+    }
 }

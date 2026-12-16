@@ -60,7 +60,7 @@ pub(super) fn mid_edge(label: &str, params: &OpParams) -> GenError {
 }
 
 fn band_kind(params: &OpParams) -> bool {
-    matches!(params, OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. })
+    matches!(params, OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } | OpParams::Offset2D { .. })
 }
 
 /// The setup's stock outline in world XY.

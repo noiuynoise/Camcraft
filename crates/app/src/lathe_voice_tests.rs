@@ -108,6 +108,7 @@ fn want(ty: OpType) -> Want {
         | OpType::Slot
         | OpType::Trace
         | OpType::Adaptive2D
+        | OpType::SteeredAdaptive2D
         | OpType::Offset2D
         | OpType::Engrave
         // #1443: a V-carve is a mill kind.

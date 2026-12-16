@@ -216,7 +216,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
                 super::approach_page::compensation_group(ui, &mut links.approach);
             }
         }
-        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. } => {
+        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } | OpParams::Offset2D { .. } => {
             pocket_page::fields(ui, world, params, cx);
         }
         _ => {}

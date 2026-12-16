@@ -15,18 +15,13 @@ pub enum AdaptiveMethod {
     /// Trochoidal loops along the region's medial line
     /// (`adaptive_troch`), confined to the region.
     Trochoidal,
-    /// Steered engagement-controlled clearing (opt-in; 2D Adaptive only,
-    /// never 3D Pocket). Not wired into generation yet.
-    Steered,
 }
 
 impl AdaptiveMethod {
-    /// The methods 3D Pocket's Adaptive strategy offers and accepts:
-    /// every method except [`AdaptiveMethod::Steered`].
+    /// Every method, in the order the page lists them. The steered
+    /// planner is not a method: it is its own operation, Steered 2D
+    /// Adaptive (`OpParams::SteeredAdaptive2D`).
     pub const ALL: [AdaptiveMethod; 2] = [AdaptiveMethod::Spiral, AdaptiveMethod::Trochoidal];
-
-    /// Every method 2D Adaptive accepts, Steered included.
-    pub const ALL_2D: [AdaptiveMethod; 3] = [AdaptiveMethod::Spiral, AdaptiveMethod::Trochoidal, AdaptiveMethod::Steered];
 
     /// The name the page and the notes use.
     #[must_use]
@@ -34,7 +29,6 @@ impl AdaptiveMethod {
         match self {
             AdaptiveMethod::Spiral => "Spiral",
             AdaptiveMethod::Trochoidal => "Trochoidal",
-            AdaptiveMethod::Steered => "Steered",
         }
     }
 }

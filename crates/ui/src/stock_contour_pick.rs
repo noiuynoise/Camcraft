@@ -22,7 +22,7 @@ pub const STOP_PICKING: &str = "Stop picking stock contour";
 /// Does this draft keep a stock contour that a pick can edit?
 #[must_use]
 pub fn takes(params: &OpParams) -> bool {
-    matches!(params, OpParams::Adaptive2D { .. })
+    matches!(params, OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. })
 }
 
 /// Arm the pick; every other viewport collector stands down.
@@ -59,7 +59,7 @@ pub fn collecting(state: &State) -> bool {
 
 fn stored(state: &State, name: &str) -> Option<(camcraft_app::schema::Operation, AdaptiveLoops)> {
     let op = model::find_by_name(&state.world, name).and_then(|e| model::operation_of(&state.world, &e))?;
-    let OpParams::Adaptive2D { loops, .. } = &op.params else { return None };
+    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = &op.params else { return None };
     let loops = loops.clone();
     Some((op, loops))
 }
@@ -70,7 +70,7 @@ pub(crate) fn edit(state: &mut State, name: &str, f: impl FnOnce(&mut AdaptiveLo
     let Some((op, mut loops)) = stored(state, name) else { return false };
     f(&mut loops);
     let mut params = op.params;
-    if let OpParams::Adaptive2D { loops: slot, .. } = &mut params {
+    if let OpParams::Adaptive2D { loops: slot, .. } | OpParams::SteeredAdaptive2D { loops: slot, .. } = &mut params {
         *slot = loops;
     }
     state.pending.push_back(CommandKind::EditOperationParams { name: name.to_owned(), params });

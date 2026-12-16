@@ -135,7 +135,7 @@ pub fn region_z(
         // and so do the circular ladder and the engrave ride; the
         // chamfer's top plane is the authored edge plane - the ride's
         // only height; the virtual tip follows from its cone band.
-        | OpParams::Adaptive2D { top_z, .. }
+        | OpParams::Adaptive2D { top_z, .. } | OpParams::SteeredAdaptive2D { top_z, .. }
         | OpParams::Offset2D { top_z, .. }
         | OpParams::VCarve { top_z, .. }
         | OpParams::Engrave { top_z, .. }
@@ -275,7 +275,7 @@ pub fn resolve_params_with(
         // The roughing twins carry the pocket's four heights verbatim
         // (M2.4 A) - same ladder shape, same hop. The engrave twin
         // and the circular ladder do too (M2.4 B).
-        | OpParams::Adaptive2D { clearance_z, retract_z, top_z, bottom_z, .. }
+        | OpParams::Adaptive2D { clearance_z, retract_z, top_z, bottom_z, .. } | OpParams::SteeredAdaptive2D { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::Offset2D { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::VCarve { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::Engrave { clearance_z, retract_z, top_z, bottom_z, .. }

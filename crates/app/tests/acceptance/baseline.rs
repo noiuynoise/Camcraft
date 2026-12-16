@@ -13,7 +13,8 @@ use super::lower::{self, NO_LEAD_OUT, NO_RISE, world_of};
 use super::probes::{Area, Probe};
 use super::report::{Judged, failing, judged, rows};
 use super::run::{Outcome, run, run_by};
-use camcraft_app::machining2d::{AdaptiveMethod, PassStart};
+use super::fixture::AdaptiveMethod;
+use camcraft_app::machining2d::PassStart;
 
 /// A part as drawn is the solid the checker reads: closed, its volume the
 /// polygons' own, and the area to clear inside the stock.

@@ -56,3 +56,61 @@ pub(super) fn write_tune(t: &crate::links::AdaptiveTune, h: &mut std::hash::Defa
         }
     }
 }
+
+/// The digest of a Steered 2D Adaptive (after its kind tag, which sets it
+/// apart from 2D Adaptive): every field its plan reads.
+pub(super) fn write_steered(
+    p: &crate::operation::OpParams,
+    world: &flecs_ecs::prelude::World,
+    setup: Option<&str>,
+    src: Option<&crate::operation::SrcRef>,
+    h: &mut std::hash::DefaultHasher,
+) {
+    use super::digest::{w, wh, wh_opt, wt};
+    use crate::machining3d::Entry3D;
+    use std::hash::Hasher;
+    let crate::operation::OpParams::SteeredAdaptive2D {
+        links: _,
+        stepover,
+        stock_to_leave,
+        clearance_z,
+        retract_z,
+        top_z,
+        bottom_z,
+        stepdown,
+        feed,
+        plunge_feed,
+        climb,
+        entry,
+        helix_radius,
+        optimal_load,
+        tune,
+        tilt,
+        pass_start,
+        picks: _,
+        loops,
+    } = p
+    else {
+        return;
+    };
+    w(h, *stepover);
+    w(h, *stock_to_leave);
+    wh(world, setup, src, h, *clearance_z);
+    wh(world, setup, src, h, *top_z);
+    wh(world, setup, src, h, *bottom_z);
+    for v in [*stepdown, *feed, *plunge_feed, *helix_radius, *optimal_load] {
+        w(h, v);
+    }
+    h.write_u8(u8::from(*climb));
+    h.write_u8(match entry {
+        Entry3D::Plunge => 0,
+        Entry3D::Ramp => 1,
+        Entry3D::Helix => 2,
+        Entry3D::Arc => 3,
+    });
+    wh_opt(world, setup, src, h, *retract_z);
+    wt(h, *tilt);
+    write_tune(tune, h);
+    super::digest::write_pass_start(*pass_start, h);
+    write_loops(loops, h);
+}

@@ -147,7 +147,7 @@ fn stitched_collapse(msg: &str) -> bool {
 fn pocket_family(params: &OpParams) -> bool {
     matches!(
         params,
-        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. }
+        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } | OpParams::Offset2D { .. }
     )
 }
 
