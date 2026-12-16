@@ -90,6 +90,7 @@ fn feed_of(p: &OpParams) -> f64 {
         | OpParams::Chamfer2D { feed, .. }
         | OpParams::Circular { feed, .. }
         | OpParams::Pocket3D { feed, .. }
+        | OpParams::Adaptive3D { feed, .. }
         | OpParams::Slot { feed, .. }
         | OpParams::TrochoidalSlot { feed, .. }
         | OpParams::Trace { feed, .. }
@@ -178,6 +179,7 @@ fn plunge_of(p: &OpParams) -> f64 {
         | OpParams::Chamfer2D { plunge_feed, .. }
         | OpParams::Circular { plunge_feed, .. }
         | OpParams::Pocket3D { plunge_feed, .. }
+        | OpParams::Adaptive3D { plunge_feed, .. }
         | OpParams::Slot { plunge_feed, .. }
         | OpParams::TrochoidalSlot { plunge_feed, .. }
         | OpParams::Trace { plunge_feed, .. }
@@ -262,6 +264,7 @@ fn climb_of(p: &OpParams) -> bool {
         | OpParams::Chamfer2D { climb, .. }
         | OpParams::Circular { climb, .. }
         | OpParams::Pocket3D { climb, .. }
+        | OpParams::Adaptive3D { climb, .. }
         | OpParams::Slot { climb, .. }
         | OpParams::TrochoidalSlot { climb, .. }
         | OpParams::Trace { climb, .. }
@@ -337,6 +340,7 @@ fn stepover_of(p: &OpParams) -> Option<f64> {
         // number (M2.4 B).
         | OpParams::Circular { stepover, .. }
         | OpParams::Pocket3D { stepover, .. }
+        | OpParams::Adaptive3D { stepover, .. }
         // The wrap ladder's spacing is a plain number like the
         // pocket's, not the twins' derived Option (variant docs).
         | OpParams::RotaryOffset { stepover, .. }
@@ -430,6 +434,7 @@ fn stepdown_of(p: &OpParams) -> Option<f64> {
         | OpParams::Engrave { stepdown, .. }
         | OpParams::Circular { stepdown, .. }
         | OpParams::Pocket3D { stepdown, .. }
+        | OpParams::Adaptive3D { stepdown, .. }
         // The ladder's infeed is radial here, but it is still the
         // number the retype carries.
         | OpParams::RotaryOffset { stepdown, .. }
@@ -518,6 +523,7 @@ pub fn top_of(p: &OpParams) -> Option<Height> {
         | OpParams::Chamfer2D { top_z, .. }
         | OpParams::Circular { top_z, .. }
         | OpParams::Pocket3D { top_z, .. }
+        | OpParams::Adaptive3D { top_z, .. }
         | OpParams::Slot { top_z, .. }
         | OpParams::TrochoidalSlot { top_z, .. }
         | OpParams::Trace { top_z, .. }
@@ -596,6 +602,7 @@ pub fn bottom_of(p: &OpParams) -> Option<Height> {
         | OpParams::Engrave { bottom_z, .. }
         | OpParams::Circular { bottom_z, .. }
         | OpParams::Pocket3D { bottom_z, .. }
+        | OpParams::Adaptive3D { bottom_z, .. }
         | OpParams::Slot { bottom_z, .. }
         | OpParams::TrochoidalSlot { bottom_z, .. }
         | OpParams::Trace { bottom_z, .. }
@@ -684,6 +691,7 @@ fn retract_of(p: &OpParams) -> Option<Height> {
         | OpParams::Chamfer2D { retract_z, .. }
         | OpParams::Circular { retract_z, .. }
         | OpParams::Pocket3D { retract_z, .. }
+        | OpParams::Adaptive3D { retract_z, .. }
         | OpParams::Slot { retract_z, .. }
         | OpParams::TrochoidalSlot { retract_z, .. }
         | OpParams::Trace { retract_z, .. }
@@ -1164,6 +1172,32 @@ fn seed_probe(c: &Carried) -> OpParams {
         inset: 5.0,
         set_wcs: Some(0),
         tolerance: 0.5,
+    }
+}
+
+/// 3D Adaptive: the Steered seed's numbers with the coarse stepdown
+/// carried, a fine stepdown a quarter of it, and both allowances zero.
+fn seed_adaptive3d(c: &Carried) -> OpParams {
+    OpParams::Adaptive3D {
+        tune: Default::default(),
+        links: crate::links::Links::PLANAR,
+        stepover: c.stepover,
+        stock_to_leave: 0.0,
+        axial_stock_to_leave: 0.0,
+        clearance_z: c.clearance,
+        retract_z: None,
+        top_z: c.top,
+        bottom_z: c.bottom,
+        stepdown: c.stepdown,
+        fine_stepdown: 0.25 * c.stepdown,
+        feed: c.feed,
+        plunge_feed: c.plunge,
+        climb: c.climb,
+        entry: Entry3D::Helix,
+        helix_radius: 1.0,
+        optimal_load: crate::load::DEFAULT_OPTIMAL_LOAD,
+        pass_start: crate::machining2d::PassStart::Auto,
+        loops: Default::default(),
     }
 }
 
@@ -2694,6 +2728,19 @@ impl KindInfo {
             seed: seed_steered_adaptive2d,
             tool_kinds: tk::FLAT_MILLS,
         },
+        KindInfo {
+            ty: OpType::Adaptive3D,
+            label: "3D Adaptive",
+            caption: "3D Adaptive",
+            tag: 53,
+            // Coarse and fine Z levels of the steered planner over the
+            // model: area rules with the mesh in hand (as 3D Pocket), a
+            // flat mill, the 3D section by its row (stored ids never move).
+            mode: Mode::Area,
+            section: Section::Mill3D,
+            seed: seed_adaptive3d,
+            tool_kinds: tk::FLAT_MILLS,
+        },
     ];
 
     /// Whose machine this kind drives - read off the row's section
@@ -2802,6 +2849,7 @@ pub const ALL_LABELS: [&str; KIND_COUNT] = [
     KindInfo::ALL[50].label,
     KindInfo::ALL[51].label,
     KindInfo::ALL[52].label,
+    KindInfo::ALL[53].label,
 ];
 
 impl OpType {
@@ -2895,6 +2943,9 @@ impl OpType {
             // The Steered 2D Adaptive appends (stored ids never move);
             // the menu lists it in the 2D section by its row.
             OpType::SteeredAdaptive2D => 52,
+            // 3D Adaptive appends (stored ids never move); the menu lists
+            // it in the 3D section by its row.
+            OpType::Adaptive3D => 53,
         }
     }
 
@@ -2920,7 +2971,8 @@ impl OpType {
 pub fn seed_helix_for_tool(params: &mut OpParams, tool_diameter: f64) {
     let (OpParams::Pocket { helix_radius, .. } | OpParams::Adaptive2D { helix_radius, .. }
     | OpParams::SteeredAdaptive2D { helix_radius, .. }
-    | OpParams::Offset2D { helix_radius, .. } | OpParams::Pocket3D { helix_radius, .. }) = params else { return };
+    | OpParams::Offset2D { helix_radius, .. } | OpParams::Pocket3D { helix_radius, .. }
+    | OpParams::Adaptive3D { helix_radius, .. }) = params else { return };
     let r = tool_diameter * 0.5;
     if r.is_finite() && r > 0.0 {
         *helix_radius = (((0.4 * r) * 100.0).round() / 100.0).max(0.01).min(r);

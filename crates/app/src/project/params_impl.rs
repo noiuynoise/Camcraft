@@ -19,6 +19,7 @@ impl ParamsDto {
             OpParams::CenterPunch(op) => ParamsDto::CenterPunch(CenterPunchDto::from_op(op)),
             // #6462: the guided passes' keys (`rotary_guided_dto`).
             OpParams::RotaryGuided { .. } => ParamsDto::RotaryGuided(RotaryGuidedDto::from_op(p)),
+            OpParams::Adaptive3D { .. } => ParamsDto::Adaptive3D(Adaptive3DDto::from_params(p)),
             OpParams::WireContour(op) => ParamsDto::WireContour(WireContourDto::from_op(op)),
             OpParams::SinkerBurn(op) => ParamsDto::SinkerBurn(SinkerDto::from_op(op)),
             OpParams::SinkerSideBurn(op) => ParamsDto::SinkerSideBurn(SinkerSideDto::from_op(op)),
@@ -1634,6 +1635,7 @@ impl ParamsDto {
             ParamsDto::LaserProfile(d) => d.to_params(),
             ParamsDto::RotaryGuided(d) => d.to_params(),
             ParamsDto::CenterPunch(d) => d.to_params(),
+            ParamsDto::Adaptive3D(d) => d.to_params(),
             ParamsDto::WireContour(d) => d.to_params(),
             ParamsDto::SinkerBurn(d) => d.to_params(),
             ParamsDto::SinkerSideBurn(d) => d.to_params(),

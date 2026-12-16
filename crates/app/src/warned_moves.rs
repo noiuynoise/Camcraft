@@ -72,6 +72,7 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         | Warning::AreaLeftUncut { .. }
         | Warning::CornerLeft { .. }
         | Warning::SteeredStopped { .. }
+        | Warning::Adaptive3DCarriedDown { .. }
         | Warning::SteeredLaneClosed { .. }
         | Warning::SteeredLeadStraight { .. }
         // #7036: an unjudged envelope measured nothing to locate.

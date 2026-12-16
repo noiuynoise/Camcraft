@@ -228,6 +228,64 @@ see [Pre-drilled entry](@/guide/operations/operations-2d.md#pre-drilled-entry).
 
 ![CamCraft 3D pocket roughing waterline levels clearing stock above a curved dome surface](../../../images/guide/op-3d-pocket-roughing.png)
 
+## 3D Adaptive
+
+<!-- catalog:examples:start -->
+**Example cases**
+
+No catalog case yet.
+<!-- catalog:examples:end -->
+
+{{ <icon name="op-adaptive3d" /> }} ![Side view of coarse roughing levels stepping down beside a sloped part, with short fine levels climbing the slope.](../../../operation-paths.svg#Adaptive3D)
+
+**For:** bulk roughing of a 3D part ahead of ball-mill finishing. It cuts
+the part in coarse Z levels at full depth, then steps back up in fine
+levels to take the stair a coarse cut leaves on a sloped face. Every pass
+is steered to hold the optimal load, as in Steered 2D Adaptive.
+
+**Picks:** none needed; it roughs around the whole model. The stock is the
+setup stock's outline, or a stock contour you pick on the Geometry tab.
+
+The operation cuts one slab at a time. A slab is the material between two
+coarse levels. The coarse level is cut first, down to the bottom of the
+slab. Then the fine levels are cut from the bottom of the slab upward, each
+one only on the band beside the slope that the passes below it did not
+reach. A vertical wall has no band, so a part with vertical walls gets no
+fine passes.
+
+At every level the tool keeps out of the part as it stands above that
+level, including the shadow of any overhang. Nothing is cut under an
+overhang.
+
+| Tab | Setting | Default |
+|---|---|---|
+| Heights | Coarse stepdown | 5 |
+| Heights | Fine stepdown | a quarter of the coarse stepdown |
+| Passes | Radial stock to leave | 0 |
+| Passes | Axial stock to leave | 0 |
+| Passes | Optimal load (% of D) | about 14.6 |
+| Lead in / Lead out | Entry | Helix, radius 1 |
+
+**Fine stepdown** sets how far apart the fine levels are. A fine stepdown of
+0, or one not smaller than the coarse stepdown, turns the fine levels off:
+the operation is then plain Z-level adaptive roughing. After it, the stair
+left on a slope the tool can reach is at most one fine stepdown tall.
+
+**Radial stock to leave** is kept on walls, and **Axial stock to leave** on
+floors. On a slope the stock left is a blend of the two, never less than
+the smaller one.
+
+A coarse level that must enter material helixes in. A fine level comes
+down in the air the pass below it cleared.
+
+If a level stops short and leaves stock standing, the levels below it keep
+off that column, and the operation posts. A warning names the place only
+where a lower level would have cut into that stock.
+
+The first version takes flat end mills only, has no 3+2 index, and takes
+no start or exit picks. It does not read what earlier operations removed:
+declare the stock by picking its contour.
+
 ## 3D Finish
 
 <!-- catalog:examples:start -->

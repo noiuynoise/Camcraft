@@ -148,6 +148,7 @@ icon_table! {
     Probe => "op-probe", "icon-probe";
     // 3D milling:
     Pocket3D => "op-pocket3d", "icon-pocket3d";
+    Adaptive3D => "op-adaptive3d", "icon-adaptive3d";
     Finish3D => "op-finish3d", "icon-finish3d";
     // Multi-axis: the dome with the ball leaning on its normal; the
     // swarf blade with the tool lying on it; the rotary bar with the

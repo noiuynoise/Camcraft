@@ -16,12 +16,14 @@ use crate::operation::OpParams;
 use crate::tools::ToolGeom;
 use crate::verify::{self, Warning};
 
-/// The 2D milling kinds whose depth is a stack of levels down from the
-/// stock: the pocket family and the 2D contour.
+/// The milling kinds whose depth is a stack of levels down from the
+/// stock: the pocket family, the 2D contour, and 3D Adaptive (a coarse
+/// pass cuts one coarse stepdown deep).
 fn judged(params: &OpParams) -> bool {
     matches!(
         params,
         OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } | OpParams::Offset2D { .. } | OpParams::Contour { .. }
+            | OpParams::Adaptive3D { .. }
     )
 }
 

@@ -1606,6 +1606,11 @@ pub enum ParamsDto {
     /// Rotary Guided (#6462): additive - no older file names it, and
     /// an older reader refuses the unknown arm by name.
     RotaryGuided(RotaryGuidedDto),
+    /// 3D Adaptive: additive - no older file names it, so an older build
+    /// refuses the file. The rename states the clean file word, as for
+    /// `pocket3d`.
+    #[serde(rename = "adaptive3d")]
+    Adaptive3D(Adaptive3DDto),
 }
 
 /// The angle an absent `ramp_angle` means: 45°, the ground the

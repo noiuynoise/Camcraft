@@ -193,6 +193,9 @@ pub use punch_dto::*;
 // #6462: the Rotary Guided file mirror.
 mod rotary_guided_dto;
 pub use rotary_guided_dto::*;
+// 3D Adaptive's file mirror (file word `adaptive3d`).
+mod adaptive3d_dto;
+pub use adaptive3d_dto::*;
 mod wire_edm_dto;
 pub use wire_edm_dto::*;
 // #541: the sinker burn's file mirror.

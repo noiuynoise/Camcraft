@@ -144,7 +144,7 @@ fn source_region(
         // cut, down to that surface - a section would miss them. The
         // per-level islands come from the mesh, in the generator and in
         // the verify pass, never from this region.
-        OpParams::Pocket3D { .. } => {
+        OpParams::Pocket3D { .. } | OpParams::Adaptive3D { .. } => {
             slice::project(&material.facets, FOOTPRINT_SAMPLES).map_err(from_slice)
         }
         // Same silhouette law for the finish - and for its 5-axis

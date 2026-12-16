@@ -221,6 +221,12 @@ impl core::fmt::Display for Warning {
                 "corner or neck stock left: {area_mm2:.2} mm2 ({share_pct:.2}% of the stock) at ({x_mm:.3}, {y_mm:.3}) at Z{z_mm:.3} stands behind the {radius_mm:.3} mm minimum cutting radius, \
                  for a rest pass (the first cut is move {at}; this finding does not hold the post)"
             ),
+            Warning::Adaptive3DCarriedDown { at, left_z_mm, x_mm, y_mm, hit_z_mm } => write!(
+                f,
+                "3D Adaptive: the level at Z{left_z_mm:.3} stopped short and left stock standing at ({x_mm:.3}, {y_mm:.3}); \
+                 the level at Z{hit_z_mm:.3} would have cut into it, so it was held off that column (the first cut is move {at}) - \
+                 the uncut column shows in the stock simulation (this finding does not hold the post)"
+            ),
             Warning::SteeredStopped { at, rest_pct } => write!(
                 f,
                 "the steered adaptive plan stopped (barren starts, its pass or step cap, or stock no start reaches) with {rest_pct:.2}% of the stock still standing \

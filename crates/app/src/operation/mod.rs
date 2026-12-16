@@ -64,6 +64,8 @@ use crate::verify::{self, VerifyContext, Warning};
 pub mod selection_side;
 mod floor_stock;
 pub(crate) use floor_stock::floor_stock_depth_refusal;
+// 3D Adaptive's generation arm and its findings.
+mod adaptive3d_op;
 mod heights;
 pub use heights::*;
 mod radial_heights;

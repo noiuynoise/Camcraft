@@ -1532,6 +1532,13 @@ impl HeightRefs for OpParams {
                 bottom_z,
                 ..
             }
+            | OpParams::Adaptive3D {
+                clearance_z,
+                retract_z,
+                top_z,
+                bottom_z,
+                ..
+            }
             | OpParams::Finish3D {
                 clearance_z,
                 retract_z,
