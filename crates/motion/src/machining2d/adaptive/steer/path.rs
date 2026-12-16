@@ -280,6 +280,7 @@ impl<S: Stock> Steer<'_, S> {
             let len = (pose.p.x - a.pose.p.x).hypot(pose.p.y - a.pose.p.y);
             fresh = cleared >= FRESH * self.law.bite * 2.0 * self.law.r * len;
         }
+        super::stats::with(|s| s.steps += 1);
         own.run = if fresh && load > self.law.bite { own.run + 1 } else { 0 };
         own.on |= own.run >= ON_RUN;
         w.push(At { pose, t, load, mark, fresh });
@@ -289,6 +290,7 @@ impl<S: Stock> Steer<'_, S> {
         if let Some(a) = w.get(n) {
             self.grid.undo(a.mark);
         }
+        super::stats::with(|s| s.popped += w.len().saturating_sub(n.max(1)));
         w.truncate(n.max(1));
         own.truncate(w.len().saturating_sub(1));
     }
@@ -367,16 +369,32 @@ impl<S: Stock> Steer<'_, S> {
                 }
                 Err(why) => {
                     if why == End::Full && back < MAX_BACK && self.turn_earlier(&mut w, &mut own, floor) {
+                        super::stats::with(|s| s.backs += 1);
                         back += 1;
                         // Never back over the same place twice.
                         floor = w.len().saturating_sub(4);
                         continue;
+                    }
+                    if why == End::Full {
+                        super::stats::with(|s| s.back_fails += 1);
                     }
                     end = why;
                     break;
                 }
             }
         }
+        super::stats::with(|s| {
+            s.passes += 1;
+            let i = match end {
+                End::OutOfCut => 0,
+                End::Full => 1,
+                End::Wall => 2,
+                End::Cap => 3,
+            };
+            if let Some(n) = s.ends.get_mut(i) {
+                *n += 1;
+            }
+        });
         // The air at the end is the link planner's.
         while w.len() > 1 && w.last().is_some_and(|a| a.load <= law.bite || !a.fresh) {
             w.pop();
@@ -406,6 +424,14 @@ impl<S: Stock> Steer<'_, S> {
                 self.hard.depth(q)?;
                 worst = worst.max(self.cutter.overlap(self.grid, q, u));
                 if worst > limit {
+                    if limit.is_finite() {
+                        super::stats::with(|s| {
+                            s.walk_fails += 1;
+                            if s.walk_fail_loads.len() < 12 {
+                                s.walk_fail_loads.push(worst);
+                            }
+                        });
+                    }
                     return None;
                 }
                 self.grid.cut(prev, q, self.law.r);
