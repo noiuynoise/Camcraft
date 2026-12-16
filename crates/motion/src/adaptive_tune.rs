@@ -53,16 +53,19 @@ pub struct AdaptiveTune {
     /// `None` keeps the operation's own `optimal_load` ratio (ae/D) - every
     /// earlier file. See [`AdaptiveTune::load`].
     pub load_width: Option<f64>,
-    /// The smoothing budget of the posted cutting walk (mm): how far a
-    /// merged line or a fitted arc may stand off the plan's own vertices
-    /// (`machining2d::smooth`). `None` is each planner's own output: the
-    /// steered plan smooths at its default, every other plan posts as ever.
+    /// The smoothing tolerance of the posted cutting walk (mm): the most
+    /// the smoothing may change the width of cut (`machining2d::smooth`).
+    /// `None` is each planner's own output: the steered plan smooths at
+    /// its default, every other plan posts as ever.
     pub smoothing: Option<f64>,
+    /// The steered plan posts without the smoothing fit (its walk as the
+    /// arc fit leaves it). `false`, every earlier file, smooths.
+    pub smoothing_off: bool,
 }
 
 impl AdaptiveTune {
     /// Nothing set: every earlier file.
-    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None, vlead_in: None, vlead_out: None, xy_lead: None, load_width: None, smoothing: None };
+    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None, vlead_in: None, vlead_out: None, xy_lead: None, load_width: None, smoothing: None, smoothing_off: false };
 
     /// The lift of a floor link (mm).
     #[must_use]
@@ -118,7 +121,7 @@ impl AdaptiveTune {
         if let Some(v) = self.load_width.filter(|v| !(v.is_finite() && *v > 0.0)) {
             return Some(format!("optimal load must be a width above 0 mm, not {v}"));
         }
-        let max = crate::machining2d::SMOOTH_TOL_MAX;
+        let max = crate::machining2d::SMOOTH_WIDTH_ERR_MAX;
         if let Some(v) = self.smoothing.filter(|v| !(v.is_finite() && *v >= MIN_SMOOTHING && *v <= max)) {
             return Some(format!("smoothing tolerance must be a number from {MIN_SMOOTHING} to {max} mm, not {v}"));
         }

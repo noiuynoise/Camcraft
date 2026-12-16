@@ -233,7 +233,7 @@ mod thread_starts_tests;
 mod thread_lead_tests;
 
 pub use arcs::{fit_arcs, fit_arcs_sided, Seg, ARC_FIT_TOL};
-pub use smooth::{SMOOTH_TOL, SMOOTH_TOL_MAX};
+pub use smooth::{SMOOTH_TOL, SMOOTH_WIDTH_ERR, SMOOTH_WIDTH_ERR_MAX};
 pub use blend::MIN_BLEND_RADIUS;
 pub use bore::{bore, bore_started, BoreHole, BoreParams};
 pub use bore_helix::{

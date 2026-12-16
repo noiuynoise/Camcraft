@@ -18,7 +18,8 @@
 //! 3. the junction law: where a piece meets its neighbour the posted
 //!    turn is at most the turn the plan's own chords made at that vertex,
 //!    or, where the plan turned less, the turn that changes the cut width
-//!    by [`JUNCTION_WIDTH_ERR`] of the load ([`junction_turn`]; decision
+//!    by the op's smoothing tolerance less the position's part
+//!    ([`budget`]; decision
 //!    `docs/decisions/steered-smoothing-fit.md`);
 //! 4. the crossing law, after posting (`arc_cross`): a merged line is
 //!    keyed like a fitted arc and handed back to its chords where it
@@ -41,34 +42,57 @@ use super::arc_proof::{ProofTally, proved, push_line};
 use super::arcs::{ARC_FIT_MAX_RUN, ARC_FIT_STRAIGHT_LOOKAHEAD, ARC_FIT_TOL, ARC_FIT_VERTEX_SHARE, Over, Seg, arc_over};
 use super::slots::chord_clears;
 
-/// The smoothing budget where the op sets none: the Adaptive fit's own
-/// (a quarter of the chord tolerance - the plan is itself a tessellation).
+/// The least the posted walk is held to the plan's vertices (mm): the
+/// Adaptive fit's own budget (a quarter of the chord tolerance - the plan
+/// is itself a tessellation). A walk beside a finished wall stays at it.
 pub const SMOOTH_TOL: f64 = ARC_FIT_TOL * 0.25;
 
-/// The widest smoothing budget an op may ask (mm).
-pub const SMOOTH_TOL_MAX: f64 = 0.05;
+/// The widest the posted walk may stand off the plan's vertices (mm).
+pub(super) const SMOOTH_TOL_MAX: f64 = 0.05;
 
-/// The cut width error a junction may add where the plan's own chords
-/// turned less, as a share of the optimal load: a fifth of the band the
-/// planner itself holds the load in (`pocket_hsm::PLAN_TOL`).
-pub(super) const JUNCTION_WIDTH_ERR: f64 = 0.01;
+/// The smoothing tolerance where the op sets none (mm): the most the
+/// smoothing may change the width of cut. About 2 thou.
+pub const SMOOTH_WIDTH_ERR: f64 = 0.05;
 
-/// The turn (rad) a junction may post where the plan turned less: the turn
-/// that changes the cut width by at most [`JUNCTION_WIDTH_ERR`] of `load`.
+/// The widest smoothing tolerance an op may ask (mm). About 10 thou.
+pub const SMOOTH_WIDTH_ERR_MAX: f64 = 0.25;
+
+/// The share of the tolerance the position may take (the walk off the
+/// plan's vertices); the pass before stood off as far, so the width moves
+/// by twice it.
+const POSITION_SHARE: f64 = 0.25;
+
+/// No junction turns more than the in-cut law of the arc fit (rad, 5 deg),
+/// however light the cut.
+const JUNCTION_TURN_MAX: f64 = 5.0 * PI / 180.0;
+
+/// The fit's two numbers from the op's smoothing tolerance `err` (mm, the
+/// most the smoothing may change the cut width): how far the posted walk
+/// may stand off the plan's vertices, and the turn (rad) a junction may
+/// post where the plan turned less.
 ///
-/// A tool of radius `r` cutting `w` wide leaves the stock at a point
-/// `l = sqrt(w (2r - w))` ahead of its centre line. A turn of `t` at one
-/// point swings that point sideways by at most `l t`, so the width the
-/// tool cuts right after the turn is `w cos t + l sin t <= w + l t`. The
-/// law holds `l t` to the error: `t = err * load / l`. A load past the
-/// radius reads as the radius (a slot: `l = r`).
-pub(super) fn junction_turn(tool_r: f64, load: f64) -> f64 {
+/// The position: a quarter of `err`, but no more than a quarter of the
+/// stock the op leaves (never under [`SMOOTH_TOL`]), so the walk beside a
+/// wall cut to size stays as near it as before. This pass and the one
+/// before it each stand off by that much, so position costs the width
+/// twice it. The junction takes the rest.
+///
+/// The junction: a tool of radius `r` cutting `w` wide leaves the stock
+/// at a point `l = sqrt(w (2r - w))` ahead of its centre line. A turn of
+/// `t` at one point swings that point sideways by at most `l t`, so the
+/// width the tool cuts right after the turn is `w cos t + l sin t <=
+/// w + l t`. The law holds `l t` to the junction's part of `err`. A load
+/// past the radius reads as the radius (a slot: `l = r`).
+pub(super) fn budget(err: f64, stock_to_leave: f64, tool_r: f64, load: f64) -> (f64, f64) {
+    let err = if err.is_finite() && err > 0.0 { err.min(SMOOTH_WIDTH_ERR_MAX) } else { SMOOTH_WIDTH_ERR };
+    let wall = if stock_to_leave.is_finite() { (stock_to_leave * 0.25).max(SMOOTH_TOL) } else { SMOOTH_TOL };
+    let tol = (err * POSITION_SHARE).min(wall).min(SMOOTH_TOL_MAX);
     if !(tool_r.is_finite() && load.is_finite() && tool_r > 0.0 && load > 0.0) {
-        return 0.0;
+        return (tol, 0.0);
     }
     let w = load.min(tool_r);
     let ahead = (w * (2.0 * tool_r - w)).sqrt();
-    JUNCTION_WIDTH_ERR * load / ahead
+    (tol, ((err - 2.0 * tol) / ahead).clamp(0.0, JUNCTION_TURN_MAX))
 }
 
 /// An arc flatter than this radius (mm) is no arc: a line or its chords.
@@ -247,7 +271,7 @@ impl Walk<'_> {
 
 /// Fit `pass` (its first point is where the tool stands) with lines and
 /// arcs inside `tol`, each proved against `legal`; the walk past the
-/// first point. A junction may turn `junction` (rad, [`junction_turn`])
+/// first point. A junction may turn `junction` (rad, [`budget`])
 /// where the plan turned less. A vertex no piece starts on posts its own
 /// chord.
 pub(crate) fn fit_smooth(pass: &[Point2], tol: f64, junction: f64, legal: &Region, tally: &mut ProofTally) -> Vec<Seg> {
