@@ -148,7 +148,7 @@ fn the_method_list_has_no_steered() {
 fn the_2d_adaptive_stamps_are_unchanged_and_steered_has_its_own() {
     let (world, _h, src) = job(adaptive(AdaptiveMethod::Spiral));
     let stamp = |p: &OpParams| format!("{:?}", operation::current_stamp(&world, TOOL, &src, p, "A1", None).expect("stamp"));
-    // Pinned on andrew-main at generator output version 7 (#6138 moved
+    // Both pinned on andrew-main at generator output version 7 (#6138 moved
     // every stamp when upstream main came in), where the split moved no
     // 2D Adaptive byte: the only digest byte it dropped (0xA7) was written
     // for the Steered method alone.
@@ -159,7 +159,7 @@ fn the_2d_adaptive_stamps_are_unchanged_and_steered_has_its_own() {
 }
 
 const PINNED_SPIRAL: &str = "GenStamp(15540001909448689421)";
-const PINNED_TROCHOIDAL: &str = "GenStamp(1710374246454745105)";
+const PINNED_TROCHOIDAL: &str = "GenStamp(15090769215682678011)";
 
 /// A closed pocket (no start from the air): generation answers without a
 /// panic. The planner's own refusal is pinned in the motion crate.
