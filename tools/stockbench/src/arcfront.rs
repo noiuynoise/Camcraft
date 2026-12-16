@@ -64,7 +64,7 @@ fn cross(a: Point2, b: Point2) -> f64 {
 }
 #[inline]
 fn norm(a: Point2) -> f64 {
-    a.x.hypot(a.y)
+    (a.x * a.x + a.y * a.y).sqrt()
 }
 #[inline]
 fn polar(c: Point2, r: f64, t: f64) -> Point2 {
@@ -448,17 +448,57 @@ fn breaks(v: &mut Vec<f64>, end: f64) {
 #[derive(Clone, Copy, Debug)]
 pub struct Piece {
     pub geom: Geom,
+    /// Bounding box (lo.x, lo.y, hi.x, hi.y), rounded outward to f32.
+    bb: [f32; 4],
     /// Which side the stock is on, walking the piece from start to end.
     pub stock_left: bool,
     pub alive: bool,
 }
 
+impl Piece {
+    fn new(geom: Geom, stock_left: bool) -> Piece {
+        let (lo, hi) = geom.bbox();
+        let dn = |v: f64| { let f = v as f32; if f as f64 > v { f.next_down() } else { f } };
+        let up = |v: f64| { let f = v as f32; if (f as f64) < v { f.next_up() } else { f } };
+        Piece { geom, bb: [dn(lo.x), dn(lo.y), up(hi.x), up(hi.y)], stock_left, alive: true }
+    }
+    /// Distance from p to the bounding box (0 inside): a lower bound on the distance to the piece.
+    #[inline]
+    fn bb_dist(&self, p: Point2) -> f64 {
+        let dx = (self.bb[0] as f64 - p.x).max(p.x - self.bb[2] as f64).max(0.0);
+        let dy = (self.bb[1] as f64 - p.y).max(p.y - self.bb[3] as f64).max(0.0);
+        (dx * dx + dy * dy).sqrt()
+    }
+    /// Do the bounding boxes, the other padded by `pad`, meet?
+    #[inline]
+    fn bb_meets(&self, lo: Point2, hi: Point2, pad: f64) -> bool {
+        self.bb[0] as f64 <= hi.x + pad && self.bb[2] as f64 >= lo.x - pad && self.bb[1] as f64 <= hi.y + pad && self.bb[3] as f64 >= lo.y - pad
+    }
+}
+
+/// A journal entry, stored as one u32 (kind in the low 2 bits, piece id or cut record index above).
 #[derive(Clone, Copy, Debug)]
 enum Edit {
     Added(u32),
     Killed(u32),
-    /// Start of a cut: the state to restore.
-    Cut { last: Option<Point2>, area: f64 },
+    /// Start of a cut: index of its record in `cuts` (the state to restore).
+    Cut(u32),
+}
+impl Edit {
+    fn enc(self) -> u32 {
+        match self {
+            Edit::Added(i) => i << 2,
+            Edit::Killed(i) => (i << 2) | 1,
+            Edit::Cut(i) => (i << 2) | 2,
+        }
+    }
+    fn dec(v: u32) -> Edit {
+        match v & 3 {
+            0 => Edit::Added(v >> 2),
+            1 => Edit::Killed(v >> 2),
+            _ => Edit::Cut(v >> 2),
+        }
+    }
 }
 
 /// FxHash-style hasher for the bucket keys.
@@ -487,7 +527,9 @@ pub struct ArcFront {
     index: Buckets,
     /// Bucket range ever used (for the ray cast).
     imax: i32,
-    journal: Vec<Edit>,
+    journal: Vec<u32>,
+    /// Per journaled cut: (last_cut_end, area) before it.
+    cuts: Vec<(Option<Point2>, f64)>,
     area: f64,
     origin: Point2,
     last_cut_end: Option<Point2>,
@@ -495,18 +537,21 @@ pub struct ArcFront {
     stamp: RefCell<Vec<u32>>,
     tick: Cell<u32>,
     scratch: RefCell<Vec<f64>>,
+    ids_buf: RefCell<Vec<u32>>,
     /// The read threshold (EPS_READ unless changed for an experiment with `set_eps_read`).
     eps_read: f64,
     /// Debug: check invariants after each cut (on by default in debug builds).
     pub check: bool,
-    /// Debug: pieces dropped for being shorter than EPS_LEN (their ends are exempt from the end-matching check).
-    pub dropped: usize,
+    /// Ends of the pieces dropped for being shorter than EPS_LEN: the ends that met them are exempt from the
+    /// end-matching invariant (debug only; rare).
+    pub dropped: Vec<Point2>,
 }
 
 /// One split-and-classify result: kills and adds, applied after all geometry is done.
 struct Plan {
     kill: Vec<u32>,
     add: Vec<Piece>,
+    dropped: Vec<Point2>,
 }
 
 impl ArcFront {
@@ -521,6 +566,7 @@ impl ArcFront {
             index: Buckets::default(),
             imax: i32::MIN,
             journal: Vec::new(),
+            cuts: Vec::new(),
             area: 0.0,
             origin,
             last_cut_end: None,
@@ -528,9 +574,10 @@ impl ArcFront {
             stamp: RefCell::new(Vec::new()),
             tick: Cell::new(0),
             scratch: RefCell::new(Vec::new()),
+            ids_buf: RefCell::new(Vec::new()),
             eps_read: EPS_READ,
             check: cfg!(debug_assertions),
-            dropped: 0,
+            dropped: Vec::new(),
         };
         let loops = stock.loops();
         for (i, l) in loops.iter().enumerate() {
@@ -551,7 +598,7 @@ impl ArcFront {
                 for j in 0..n {
                     let pa = if j == 0 { a } else { add(a, mul(sub(b, a), j as f64 / n as f64)) };
                     let pb = if j + 1 == n { b } else { add(a, mul(sub(b, a), (j + 1) as f64 / n as f64)) };
-                    let pc = Piece { geom: Geom::Seg { a: pa, b: pb }, stock_left, alive: true };
+                    let pc = Piece::new(Geom::Seg { a: pa, b: pb }, stock_left);
                     m.area += m.green(&pc);
                     m.insert(pc);
                 }
@@ -626,6 +673,11 @@ impl ArcFront {
             self.pieces[id as usize] = p;
             id
         } else {
+            // Grow by a quarter, not double: the slab holds the undo history until keep(), and doubling it would
+            // leave up to half of it as empty capacity.
+            if self.pieces.len() == self.pieces.capacity() {
+                self.pieces.reserve_exact(self.pieces.len() / 4 + 64);
+            }
             self.pieces.push(p);
             self.pieces.len() as u32 - 1
         };
@@ -641,6 +693,8 @@ impl ArcFront {
         self.tick.set(tick);
         let mut stamp = self.stamp.borrow_mut();
         if stamp.len() < self.pieces.len() {
+            let more = self.pieces.capacity() - stamp.len();
+            stamp.reserve_exact(more);
             stamp.resize(self.pieces.len(), 0);
         }
         if tick == 0 {
@@ -687,7 +741,12 @@ impl ArcFront {
         let mut near: [(u32, f64, f64, u8); 8] = [(0, 0.0, 0.0, 0); 8];
         let mut n = 0;
         for &id in ids {
-            let g = &self.pieces[id as usize].geom;
+            let pc = &self.pieces[id as usize];
+            let bd = pc.bb_dist(p);
+            if bd > best + 1e-12 || bd > rad {
+                continue;
+            }
+            let g = &pc.geom;
             let (d, u, e) = g.nearest(p);
             if d < best - 1e-12 {
                 best = d;
@@ -782,42 +841,58 @@ impl ArcFront {
     /// The stock intervals of the leading half-rim at c heading u, as (s0, s1) with s = l / r in [-1, 1].
     fn rim_stock(&self, c: Point2, u: Point2, mut each: impl FnMut(f64, f64) -> bool) {
         let r = self.r;
-        let mut ids = Vec::new();
-        let half = 0.70711 * self.side + NEAR;
+        let mut ids = std::mem::take(&mut *self.ids_buf.borrow_mut());
+        // Every cell within one side of the leading half-rim: all pieces within `side` of any rim point, so the
+        // midpoints can be classified from this list alone when their nearest piece is within `side`.
         let side = self.side;
-        let (lo, hi) = (sub(c, Point2::new(r, r)), add(c, Point2::new(r, r)));
+        let band = 0.70711 * side + side + NEAR;
+        let (lo, hi) = (sub(c, Point2::new(r + band, r + band)), add(c, Point2::new(r + band, r + band)));
         self.collect(lo, hi, &mut ids, |i, j| {
             let m = Point2::new((i as f64 + 0.5) * side, (j as f64 + 0.5) * side);
             let w = sub(m, c);
-            (norm(w) - r).abs() <= half && dot(w, u) >= -half
+            (norm(w) - r).abs() <= band && dot(w, u) >= -band
         });
         let t0 = u.y.atan2(u.x) - FRAC_PI_2;
         let rim = Geom::Arc { c, r, t0, t1: t0 + PI };
+        let depth_at = |m: Point2| self.nearest_signed(m, &ids, side).unwrap_or_else(|| self.depth(m));
         if ids.is_empty() {
-            if self.depth(rim.at(FRAC_PI_2)) > self.eps_read {
+            if depth_at(rim.at(FRAC_PI_2)) > self.eps_read {
                 each(-1.0, 1.0);
             }
+            *self.ids_buf.borrow_mut() = ids;
             return;
         }
-        let mut sp = self.scratch.borrow_mut();
+        let mut sp = std::mem::take(&mut *self.scratch.borrow_mut());
         sp.clear();
         // Split where the rim meets the boundary of the stock eroded by the read threshold (each piece moved that
         // far toward stock), so a film that thins through the threshold is split where it does.
+        let reach = self.eps_read + 2.0 * NEAR;
         for &id in &ids {
-            splits(&rim, &Cutter::eroded(&self.pieces[id as usize], self.eps_read), &mut sp);
+            let pc = &self.pieces[id as usize];
+            // Only pieces whose box meets the annulus about the rim.
+            let bd = pc.bb_dist(c);
+            let far = {
+                let dx = (c.x - pc.bb[0] as f64).abs().max((c.x - pc.bb[2] as f64).abs());
+                let dy = (c.y - pc.bb[1] as f64).abs().max((c.y - pc.bb[3] as f64).abs());
+                (dx * dx + dy * dy).sqrt()
+            };
+            if bd > r + reach || far < r - reach {
+                continue;
+            }
+            splits(&rim, &Cutter::eroded(pc, self.eps_read), &mut sp);
         }
         breaks(&mut sp, PI);
-        let v: Vec<f64> = sp.clone();
-        drop(sp);
-        for w in v.windows(2) {
+        for w in sp.windows(2) {
             let (l0, l1) = (w[0], w[1]);
             if l1 - l0 < MIN_RAD {
                 continue;
             }
-            if self.depth(rim.at(0.5 * (l0 + l1))) > self.eps_read && !each(-l0.cos(), -l1.cos()) {
-                return;
+            if depth_at(rim.at(0.5 * (l0 + l1))) > self.eps_read && !each(-l0.cos(), -l1.cos()) {
+                break;
             }
         }
+        *self.scratch.borrow_mut() = sp;
+        *self.ids_buf.borrow_mut() = ids;
     }
 
     /// The load, stopping once it passes `most` (the planner's early exit).
@@ -842,31 +917,34 @@ impl ArcFront {
             let n = Point2::new(-e.y, e.x);
             let ang = e.y.atan2(e.x);
             let (al, bl, ar, br) = (add(a, mul(n, r)), add(b, mul(n, r)), sub(a, mul(n, r)), sub(b, mul(n, r)));
-            cands.push(Piece { geom: Geom::Seg { a: al, b: bl }, stock_left: true, alive: true });
-            cands.push(Piece { geom: Geom::Seg { a: ar, b: br }, stock_left: false, alive: true });
-            cands.push(Piece { geom: Geom::Arc { c: b, r, t0: ang - FRAC_PI_2, t1: ang + FRAC_PI_2 }, stock_left: false, alive: true });
+            cands.push(Piece::new(Geom::Seg { a: al, b: bl }, true));
+            cands.push(Piece::new(Geom::Seg { a: ar, b: br }, false));
+            cands.push(Piece::new(Geom::Arc { c: b, r, t0: ang - FRAC_PI_2, t1: ang + FRAC_PI_2 }, false));
             if !chained {
-                cands.push(Piece { geom: Geom::Arc { c: a, r, t0: ang + FRAC_PI_2, t1: ang + 3.0 * FRAC_PI_2 }, stock_left: false, alive: true });
+                cands.push(Piece::new(Geom::Arc { c: a, r, t0: ang + FRAC_PI_2, t1: ang + 3.0 * FRAC_PI_2 }, false));
             }
             bounds.extend([Cutter::Seg(al, bl), Cutter::Seg(ar, br), Cutter::Circ(a, r, None), Cutter::Circ(b, r, None)]);
         } else {
-            cands.push(Piece { geom: Geom::Arc { c: a, r, t0: 0.0, t1: PI }, stock_left: false, alive: true });
-            cands.push(Piece { geom: Geom::Arc { c: a, r, t0: PI, t1: TAU }, stock_left: false, alive: true });
+            cands.push(Piece::new(Geom::Arc { c: a, r, t0: 0.0, t1: PI }, false));
+            cands.push(Piece::new(Geom::Arc { c: a, r, t0: PI, t1: TAU }, false));
             bounds.push(Cutter::Circ(a, r, None));
         }
-        let pad = r + 2.0 * NEAR;
-        let lo = Point2::new(a.x.min(b.x) - pad, a.y.min(b.y) - pad);
-        let hi = Point2::new(a.x.max(b.x) + pad, a.y.max(b.y) + pad);
+        // Everything within `side` of the capsule: candidate midpoints classify from this list when their nearest
+        // piece is that close.
+        let side = self.side;
+        let pad = r + side + 2.0 * NEAR;
+        let (clo, chi) = (Point2::new(a.x.min(b.x), a.y.min(b.y)), Point2::new(a.x.max(b.x), a.y.max(b.y)));
+        let (lo, hi) = (sub(clo, Point2::new(pad, pad)), add(chi, Point2::new(pad, pad)));
         let mut near = Vec::new();
         self.collect(lo, hi, &mut near, |_, _| true);
-        let mut plan = Plan { kill: Vec::new(), add: Vec::new() };
+        let mut plan = Plan { kill: Vec::new(), add: Vec::new(), dropped: Vec::new() };
         let mut sp = Vec::new();
 
         // Trim the old pieces: drop the parts strictly inside the capsule.
         let inside = |p: Point2| seg_dist(p, a, b).0 < r - EPS_CUT;
         for &id in &near {
             let pc = &self.pieces[id as usize];
-            if dist_to_seg(&pc.geom, a, b) >= r - EPS_CUT {
+            if !pc.bb_meets(clo, chi, r) || dist_to_seg(&pc.geom, a, b) >= r - EPS_CUT {
                 continue;
             }
             sp.clear();
@@ -880,24 +958,52 @@ impl ArcFront {
                 continue;
             }
             plan.kill.push(id);
-            Self::emit(&pc.geom, pc.stock_left, &sp, &keep, &mut plan.add, &mut 0);
+            Self::emit(&pc.geom, pc.stock_left, &sp, &keep, &mut plan.add, &mut plan.dropped);
         }
 
         // Trim the candidates: keep the parts in old stock.
+        let depth_at = |m: Point2| self.nearest_signed(m, &near, side).unwrap_or_else(|| self.depth(m));
+        let killed = &plan.kill;
+        let trimmed = &plan.add;
+        let covered = |m: Point2| {
+            near.iter().filter(|id| !killed.contains(id)).any(|&id| {
+                let pc = &self.pieces[id as usize];
+                pc.bb_dist(m) <= 2.0 * EPS_CUT && pc.geom.nearest(m).0 <= 2.0 * EPS_CUT
+            }) || trimmed.iter().any(|pc| pc.geom.nearest(m).0 <= 2.0 * EPS_CUT)
+        };
+        let mut added = Vec::new();
+        let mut dropped = Vec::new();
         for cd in &cands {
             sp.clear();
+            let (glo, ghi) = cd.geom.bbox();
             for &id in &near {
-                splits(&cd.geom, &Cutter::of(&self.pieces[id as usize].geom), &mut sp);
+                let pc = &self.pieces[id as usize];
+                if pc.bb_meets(glo, ghi, 2.0 * NEAR) {
+                    splits(&cd.geom, &Cutter::of(&pc.geom), &mut sp);
+                }
             }
             breaks(&mut sp, cd.geom.pend());
-            let keep: Vec<bool> = sp.windows(2).map(|w| self.depth(cd.geom.at(0.5 * (w[0] + w[1]))) > EPS_CUT).collect();
-            Self::emit(&cd.geom, cd.stock_left, &sp, &keep, &mut plan.add, &mut 0);
+            let keep: Vec<bool> = sp
+                .windows(2)
+                .map(|w| {
+                    let m = cd.geom.at(0.5 * (w[0] + w[1]));
+                    let d = depth_at(m);
+                    // In old stock but within EPS_CUT of the old boundary: new boundary only if no surviving old
+                    // piece already runs there. (An old piece that close to the capsule survives the trim, so the
+                    // candidate would duplicate it; but where two near-coincident circles cross, the old piece is
+                    // killed on the far side of the crossing and the candidate must take over right from it.)
+                    d > EPS_CUT || (d > 0.0 && !covered(m))
+                })
+                .collect();
+            Self::emit(&cd.geom, cd.stock_left, &sp, &keep, &mut added, &mut dropped);
         }
+        plan.add.extend(added);
+        plan.dropped.extend(dropped);
         plan
     }
 
     /// Add the kept runs of intervals as pieces (dropping any shorter than EPS_LEN).
-    fn emit(g: &Geom, stock_left: bool, br: &[f64], keep: &[bool], out: &mut Vec<Piece>, dropped: &mut usize) {
+    fn emit(g: &Geom, stock_left: bool, br: &[f64], keep: &[bool], out: &mut Vec<Piece>, dropped: &mut Vec<Point2>) {
         let scale = g.scale();
         let mut k = 0;
         while k < keep.len() {
@@ -911,26 +1017,30 @@ impl ArcFront {
             }
             let (u0, u1) = (br[s], br[k]);
             if (u1 - u0) * scale < EPS_LEN {
-                *dropped += 1;
+                dropped.push(g.at(u0));
+                dropped.push(g.at(u1));
                 continue;
             }
-            out.push(Piece { geom: if u0 == 0.0 && u1 == g.pend() { *g } else { g.part(u0, u1) }, stock_left, alive: true });
+            out.push(Piece::new(if u0 == 0.0 && u1 == g.pend() { *g } else { g.part(u0, u1) }, stock_left));
         }
     }
 
     fn apply(&mut self, plan: Plan) {
+        if self.check {
+            self.dropped.extend_from_slice(&plan.dropped);
+        }
         for id in plan.kill {
             let pc = self.pieces[id as usize];
             self.unfile(id);
             self.pieces[id as usize].alive = false;
             self.live -= 1;
             self.area -= self.green(&pc);
-            self.journal.push(Edit::Killed(id));
+            self.journal.push(Edit::Killed(id).enc());
         }
         for pc in plan.add {
             self.area += self.green(&pc);
             let id = self.insert(pc);
-            self.journal.push(Edit::Added(id));
+            self.journal.push(Edit::Added(id).enc());
         }
     }
 
@@ -941,8 +1051,9 @@ impl ArcFront {
         self.pieces.iter().filter(|p| p.alive).map(|p| self.green(p)).sum()
     }
 
-    /// Invariants near the capsule a-b just cut: (no live piece's midpoint strictly inside the capsule, number of
-    /// piece ends within `reach` of the capsule that do not coincide with exactly one other end within 1e-6 mm).
+    /// Invariants near the capsule a-b just cut: (live pieces whose midpoint is strictly inside the capsule, piece
+    /// ends within `reach` of the capsule with no other piece end within 1e-6 mm, the ends met by a piece dropped
+    /// under EPS_LEN excepted).
     pub fn invariants_near(&self, a: Point2, b: Point2, reach: f64) -> (usize, usize) {
         let r = self.r;
         let pad = r + reach;
@@ -976,10 +1087,14 @@ impl ArcFront {
                     }
                 }
             }
+            if n < 2 && self.dropped.iter().any(|d| norm(sub(*d, q)) <= 2e-6) {
+                n = 2;
+            }
             all.push(n);
         }
-        // Each end counts itself: exactly one partner means 2.
-        (inside, all.iter().filter(|&&n| n != 2).count())
+        // Each end counts itself, so n >= 2 means it has a partner. (Not "exactly one": two ends of a piece barely
+        // longer than EPS_LEN both lie within 1e-6 of a joint, so a joint next to such a piece counts three.)
+        (inside, all.iter().filter(|&&n| n < 2).count())
     }
 }
 
@@ -991,7 +1106,8 @@ impl Stock for ArcFront {
         self.load_upto(c, u, f64::INFINITY)
     }
     fn cut(&mut self, a: Point2, b: Point2) {
-        self.journal.push(Edit::Cut { last: self.last_cut_end, area: self.area });
+        self.journal.push(Edit::Cut(self.cuts.len() as u32).enc());
+        self.cuts.push((self.last_cut_end, self.area));
         let chained = self.last_cut_end == Some(a);
         if !(chained && a == b) {
             let plan = self.plan_cut(a, b, chained);
@@ -1010,7 +1126,7 @@ impl Stock for ArcFront {
     }
     fn undo(&mut self, mark: usize) {
         while self.journal.len() > mark {
-            match self.journal.pop() {
+            match self.journal.pop().map(Edit::dec) {
                 Some(Edit::Added(id)) => {
                     self.unfile(id);
                     self.pieces[id as usize].alive = false;
@@ -1022,17 +1138,18 @@ impl Stock for ArcFront {
                     self.file(id);
                     self.live += 1;
                 }
-                Some(Edit::Cut { last, area }) => {
-                    self.last_cut_end = last;
-                    self.area = area;
+                Some(Edit::Cut(k)) => {
+                    (self.last_cut_end, self.area) = self.cuts[k as usize];
+                    self.cuts.truncate(k as usize);
                 }
                 None => break,
             }
         }
     }
     fn keep(&mut self) {
+        self.cuts.clear();
         for e in self.journal.drain(..) {
-            if let Edit::Killed(id) = e {
+            if let Edit::Killed(id) = Edit::dec(e) {
                 if !self.pieces[id as usize].alive {
                     self.free.push(id);
                 }
@@ -1059,7 +1176,8 @@ impl Stock for ArcFront {
             + self.free.capacity() * 4
             + self.index.capacity() * (size_of::<(i32, i32)>() + size_of::<Vec<u32>>() + 8)
             + self.index.values().map(|v| v.capacity() * 4).sum::<usize>()
-            + self.journal.capacity() * size_of::<Edit>()
+            + self.journal.capacity() * 4
+            + self.cuts.capacity() * size_of::<(Option<Point2>, f64)>()
             + self.stamp.borrow().capacity() * 4
     }
 }
@@ -1090,5 +1208,31 @@ impl ArcFront {
     /// Debug: (slab len, free, buckets, bucket entries, journal len).
     pub fn sizes(&self) -> (usize, usize, usize, usize, usize) {
         (self.pieces.len(), self.free.len(), self.index.len(), self.index.values().map(|v| v.len()).sum(), self.journal.len())
+    }
+}
+impl ArcFront {
+    /// Debug: the unpaired piece ends near the capsule a-b (end point, piece geometry).
+    pub fn unpaired_near(&self, a: Point2, b: Point2, reach: f64) -> Vec<(Point2, Geom, bool)> {
+        let pad = self.r + reach;
+        let lo = Point2::new(a.x.min(b.x) - pad, a.y.min(b.y) - pad);
+        let hi = Point2::new(a.x.max(b.x) + pad, a.y.max(b.y) + pad);
+        let mut ids = Vec::new();
+        self.collect(lo, hi, &mut ids, |_, _| true);
+        let mut out = Vec::new();
+        let mut buf = Vec::new();
+        for &id in &ids {
+            let g = self.pieces[id as usize].geom;
+            for q in [g.start(), g.end()] {
+                if seg_dist(q, a, b).0 > self.r + reach * 0.5 {
+                    continue;
+                }
+                self.collect(sub(q, Point2::new(1e-6, 1e-6)), add(q, Point2::new(1e-6, 1e-6)), &mut buf, |_, _| true);
+                let n: usize = buf.iter().map(|&j| { let h = &self.pieces[j as usize].geom; [h.start(), h.end()].iter().filter(|e| norm(sub(**e, q)) <= 1e-6).count() }).sum();
+                if n < 2 && !self.dropped.iter().any(|d| norm(sub(*d, q)) <= 2e-6) {
+                    out.push((q, g, self.pieces[id as usize].stock_left));
+                }
+            }
+        }
+        out
     }
 }
