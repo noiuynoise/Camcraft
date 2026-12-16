@@ -270,19 +270,19 @@ pub enum Warning {
     /// the radius asked; `at` is the first cut. Advisory: the user asked
     /// for the radius, and no cut of the path is wrong.
     CornerLeft { at: usize, x_mm: f64, y_mm: f64, z_mm: f64, area_mm2: f64, share_pct: f64, radius_mm: f64 },
-    /// 2D Adaptive, Steered method: the plan stopped on a cap of its own (barren
+    /// Steered 2D Adaptive: the plan stopped on a cap of its own (barren
     /// starts, passes or laps) with `rest_pct` % of the stock still standing;
     /// `at` is the first cut. Advisory: every move posted is checked, and the
     /// stock left is for another pass - but never silent.
     SteeredStopped { at: usize, rest_pct: f64 },
-    /// 2D Adaptive, Steered method: the minimum cutting radius closes the lane
+    /// Steered 2D Adaptive: the minimum cutting radius closes the lane
     /// to `share_pct` % of the stock in the area, so the plan does not reach
     /// it; `at` is the first cut. Advisory: the user asked for the radius.
     SteeredLaneClosed { at: usize, share_pct: f64 },
-    /// 2D Adaptive, Steered method: `count` vertical leads did not fit and were
+    /// Steered 2D Adaptive: `count` vertical leads did not fit and were
     /// posted as a straight descent; `at` is the first cut. Advisory.
     SteeredLeadStraight { at: usize, count: usize },
-    /// 2D Adaptive, Steered method: the lead move at `at` meets `pct` % of the
+    /// Steered 2D Adaptive: the lead move at `at` meets `pct` % of the
     /// tool diameter in radial engagement, past the operation's load of
     /// `limit_pct` % (the lead law, [`super::LeadLaw`]). Blocks the post.
     LeadOverLoad { at: usize, pct: f64, limit_pct: f64 },

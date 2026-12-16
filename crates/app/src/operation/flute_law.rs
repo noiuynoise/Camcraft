@@ -21,7 +21,7 @@ use crate::verify::{self, Warning};
 fn judged(params: &OpParams) -> bool {
     matches!(
         params,
-        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. } | OpParams::Contour { .. }
+        OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } | OpParams::Offset2D { .. } | OpParams::Contour { .. }
     )
 }
 

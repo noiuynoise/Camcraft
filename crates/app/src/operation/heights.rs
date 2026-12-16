@@ -195,7 +195,7 @@ pub fn resolve_params_with(
         // The roughing twins carry the pocket's four heights verbatim
         // (M2.4 A) - same ladder shape, same hop. The engrave twin
         // and the circular ladder do too (M2.4 B).
-        | OpParams::Adaptive2D { clearance_z, retract_z, top_z, bottom_z, .. }
+        | OpParams::Adaptive2D { clearance_z, retract_z, top_z, bottom_z, .. } | OpParams::SteeredAdaptive2D { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::Offset2D { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::VCarve { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::Engrave { clearance_z, retract_z, top_z, bottom_z, .. }

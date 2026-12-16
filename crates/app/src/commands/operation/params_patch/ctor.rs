@@ -41,28 +41,7 @@ fn read_patch(
 ) -> Result<OpParams, CommandError> {
     let next = super::patched_with(base, patch, tool_d).map_err(CommandError::Needs)?;
     super::stepover_unread::refuse_unread(&next, patch).map_err(CommandError::Needs)?;
-    steered_edit_refusal(&next).map_err(CommandError::Needs)?;
     Ok(next)
-}
-
-/// A 2D Adaptive on the Steered method that asks for an option the Steered
-/// plan does not read is refused at edit time, with generate's own text.
-/// What needs the geometry (a "Do not touch" item, an open-edge or
-/// around-the-part band) is still refused at generate.
-fn steered_edit_refusal(p: &OpParams) -> Result<(), String> {
-    let OpParams::Adaptive2D { method: crate::machining2d::AdaptiveMethod::Steered, rest, corner_relief, blend_turns, troch, .. } = p else {
-        return Ok(());
-    };
-    let asks = crate::operation::SteeredAsks {
-        rest: rest.is_some(),
-        avoid: false,
-        corner_relief: !corner_relief.is_off(),
-        blend_turns: *blend_turns,
-        open_band: false,
-        around_band: false,
-        troch_set: *troch != crate::machining2d::AdaptiveTrochParams::default(),
-    };
-    crate::operation::steered_refusal(&asks).map_or(Ok(()), Err)
 }
 
 impl CreateOperation {

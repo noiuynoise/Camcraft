@@ -238,7 +238,7 @@ pub(super) fn set_operation_geometry(env: &mut Env, a: &Map<String, Value>) -> R
     let mut overrides = Vec::new();
     let e = model::find_by_name(&env.world, &key).ok_or_else(|| format!("no operation named '{key}'"))?;
     let op = model::operation_of(&env.world, &e).ok_or_else(|| format!("'{key}' is not an operation"))?;
-    let loops = matches!(op.params, OpParams::Adaptive2D { .. });
+    let loops = matches!(op.params, OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. });
     let mut sides = Vec::new();
     for entry in raw {
         let parsed = contour_pick_of(env, entry, loops)?;
@@ -321,7 +321,7 @@ pub(super) fn geometry_view(env: &Env, key: &str) -> Result<Value, String> {
         "area_applies": operation::area_unsupported(op.params.kind()).is_none(),
         "notes": notes,
     });
-    if let OpParams::Adaptive2D { loops, .. } = &op.params {
+    if let OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } = &op.params {
         out["stock_contour"] = super::stock_contour_tool::view(w, op.setup.as_deref(), &op.params, loops);
     }
     Ok(out)

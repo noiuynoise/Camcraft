@@ -24,7 +24,7 @@ const CONTOUR_WIDTH: f32 = 3.0;
 #[must_use]
 pub fn loop_side_marks(state: &State, aspect: f64) -> Vec<Mark> {
     let mut out = Vec::new();
-    if state.op_ui.name.is_empty() || state.op_ui.src_kind != 2 || !matches!(state.op_ui.params, OpParams::Adaptive2D { .. }) {
+    if state.op_ui.name.is_empty() || state.op_ui.src_kind != 2 || !matches!(state.op_ui.params, OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. }) {
         return out;
     }
     let setup = model::find_by_name(&state.world, &state.op_ui.name)

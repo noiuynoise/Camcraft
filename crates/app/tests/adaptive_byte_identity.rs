@@ -19,7 +19,7 @@ mod acceptance;
 
 use acceptance::fixture::{Asks, Fixture, Loop, LoopPick, MachiningSide, acc2, acc4, acc6c};
 use acceptance::run::{Outcome, run};
-use camcraft_app::machining2d::AdaptiveMethod;
+use acceptance::fixture::AdaptiveMethod;
 
 // The acceptance module's pin files name these check sets at the crate root;
 // this binary compiles them but runs none of them.

@@ -29,16 +29,16 @@ pub(super) fn orphan(world: &World, src: &SrcRef, rows: &[LoopSideRow]) -> Optio
 
 /// The refusal of the whole operation's rows.
 pub(super) fn refusal(world: &World, src: &SrcRef, params: &OpParams) -> Option<String> {
-    let OpParams::Adaptive2D { loops, .. } = params else { return None };
+    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = params else { return None };
     orphan(world, src, &loops.sides)
 }
 
 /// The rows that an edit brings: a row that it did not change cannot hold
 /// an edit of some other parameter.
 pub(super) fn edit_refusal(world: &World, src: &SrcRef, params: &OpParams, prev: &OpParams) -> Option<String> {
-    let OpParams::Adaptive2D { loops, .. } = params else { return None };
+    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = params else { return None };
     let old = match prev {
-        OpParams::Adaptive2D { loops, .. } => loops.sides.as_slice(),
+        OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } => loops.sides.as_slice(),
         _ => &[],
     };
     let new: Vec<LoopSideRow> = loops.sides.iter().filter(|r| !old.contains(r)).cloned().collect();
@@ -59,7 +59,7 @@ pub(crate) fn conflict(world: &World, rows: &[LoopSideRow]) -> Option<String> {
 
 /// A re-pick drops the rows of the picks that left, in the same command.
 pub(crate) fn reconcile(src: &SrcRef, params: &mut OpParams) {
-    if let OpParams::Adaptive2D { loops, .. } = params {
+    if let OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } = params {
         loops.keep_picks(picks(src));
     }
 }

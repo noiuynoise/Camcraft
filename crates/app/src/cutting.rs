@@ -49,7 +49,7 @@ pub fn tabulated(kind: ToolKind) -> bool {
 #[must_use]
 pub fn adaptive_load(p: &OpParams, d: f64) -> Option<f64> {
     match p {
-        OpParams::Adaptive2D { optimal_load, tune, .. } => Some(tune.load(*optimal_load, d)),
+        OpParams::Adaptive2D { optimal_load, tune, .. } | OpParams::SteeredAdaptive2D { optimal_load, tune, .. } => Some(tune.load(*optimal_load, d)),
         OpParams::Pocket { strategy: PocketStrategy::Adaptive, optimal_load, .. }
         | OpParams::Pocket3D { strategy: PocketStrategy::Adaptive, optimal_load, .. }
         | OpParams::MultiAxisRough { strategy: PocketStrategy::Adaptive, optimal_load, .. } => {
@@ -71,7 +71,7 @@ pub fn engagement(p: &OpParams, d: f64) -> Option<(f64, f64)> {
     }
     if let Some(load) = adaptive_load(p, d) {
         let ap = match p {
-            OpParams::Adaptive2D { stepdown, .. }
+            OpParams::Adaptive2D { stepdown, .. } | OpParams::SteeredAdaptive2D { stepdown, .. }
             | OpParams::Pocket { stepdown, .. }
             | OpParams::Pocket3D { stepdown, .. }
             | OpParams::MultiAxisRough { stepdown, .. } => *stepdown,
@@ -351,7 +351,7 @@ pub fn feed_mut(p: &mut OpParams) -> Option<&mut f64> {
         OpParams::Face { feed, .. }
         | OpParams::Contour { feed, .. }
         | OpParams::Pocket { feed, .. }
-        | OpParams::Adaptive2D { feed, .. }
+        | OpParams::Adaptive2D { feed, .. } | OpParams::SteeredAdaptive2D { feed, .. }
         | OpParams::Offset2D { feed, .. }
         | OpParams::VCarve { feed, .. }
         | OpParams::Engrave { feed, .. }

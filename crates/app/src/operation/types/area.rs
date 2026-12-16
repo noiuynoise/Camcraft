@@ -222,6 +222,7 @@ pub fn area_unsupported(kind: OpType) -> Option<String> {
         | OpType::Contour
         | OpType::Pocket
         | OpType::Adaptive2D
+        | OpType::SteeredAdaptive2D
         | OpType::Offset2D
         | OpType::Pocket3D
         | OpType::Finish3D

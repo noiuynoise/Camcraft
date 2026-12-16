@@ -91,11 +91,11 @@ pub(super) fn for_each_pick_mut(op: &mut Operation, mut f: impl FnMut(&mut GeoSe
     } = op;
     if let SrcRef::Selection(items) = src {
         let before = match params {
-            OpParams::Adaptive2D { loops, .. } if !loops.sides.is_empty() => items.clone(),
+            OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } if !loops.sides.is_empty() => items.clone(),
             _ => Vec::new(),
         };
         items.iter_mut().for_each(&mut f);
-        if let OpParams::Adaptive2D { loops, .. } = params {
+        if let OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } = params {
             for row in &mut loops.sides {
                 if let Some(now) = before.iter().position(|g| *g == row.pick).and_then(|i| items.get(i)) {
                     row.pick = now.clone();
@@ -260,13 +260,13 @@ mod tests {
     #[test]
     fn a_loop_side_moves_with_its_pick_and_is_not_visited() {
         let mut op = op_of(OpType::Adaptive2D);
-        if let OpParams::Adaptive2D { loops, .. } = &mut op.params {
+        if let OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } = &mut op.params {
             loops.set_side(&pick(1), crate::operation::LoopSide::Outside);
         }
         assert_eq!(ids(&op), vec![1, 2, 3, 4]);
         for_each_pick_mut(&mut op, |g| g.feature = FeatureSel::Face(g.feature.id() + 100));
         assert_eq!(op.src, SrcRef::Selection(vec![pick(101)]));
-        let OpParams::Adaptive2D { loops, .. } = &op.params else { panic!("the kind stays") };
+        let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = &op.params else { panic!("the kind stays") };
         assert_eq!(loops.side_of(&pick(101)), crate::operation::LoopSide::Outside);
         assert_eq!(loops.sides.len(), 1);
     }

@@ -79,7 +79,7 @@ fn made(s: &Shape, xy: Option<f64>) -> Made {
     let f = &s.fixture;
     let (world, mut h) = world_for(s);
     let Lowered { src, mut params, area } = lower(&world, f).unwrap_or_else(|e| panic!("{}: unsupported: {e}", s.id));
-    if let OpParams::Adaptive2D { tune, .. } = &mut params {
+    if let OpParams::SteeredAdaptive2D { tune, .. } = &mut params {
         tune.xy_lead = xy;
     }
     h.execute(&world, CreateOperation::new(&world, OP, tool_name(f), src, params.clone()).unwrap_or_else(|e| panic!("{}: create: {e}", s.id)));

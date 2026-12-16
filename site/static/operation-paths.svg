@@ -313,4 +313,10 @@
 <rect width="600" height="240" fill="white"/>
 <text x="20" y="28">Rotary Guided - oblique view</text><rect class="stock" x="80" y="85" width="330" height="85" rx="8"/><ellipse class="stock" cx="80" cy="127" rx="25" ry="42"/><ellipse class="stock" cx="410" cy="127" rx="25" ry="42"/><path class="center" d="M45 127 H455"/><path class="axis" d="M100 110 C180 110 180 140 245 140 S310 110 390 110"/><path class="cut" d="M100 98 C180 98 180 128 245 128 S310 98 390 98 M100 122 C180 122 180 152 245 152 S310 122 390 122"/><path class="link" d="M390 98 Q245 60 100 122"/>
 <text x="20" y="225">Passes follow the guide end to end; the guide does not bound them</text></g>
+<view id="SteeredAdaptive2D" viewBox="0 12480 600 240"/>
+<g id="SteeredAdaptive2D-diagram" transform="translate(0 12480)" role="img" aria-labelledby="SteeredAdaptive2D-title SteeredAdaptive2D-desc">
+<title id="SteeredAdaptive2D-title">Steered 2D Adaptive - top view</title><desc id="SteeredAdaptive2D-desc">A steered pass enters on a lead arc from the air beside the stock and sweeps the pocket at a held load.</desc>
+<rect width="600" height="240" fill="white"/>
+<text x="20" y="28">Steered 2D Adaptive - top view</text><rect class="stock" x="80" y="65" width="330" height="115" rx="8"/><path class="link" d="M40 150 A25 25 0 0 1 65 125"/><path class="cut" d="M65 125 C120 80 160 80 200 120 S290 170 330 120 S380 80 395 110"/><path class="cut" d="M100 150 C150 120 190 120 230 150 S320 175 370 145"/>
+<text x="20" y="225">Steered passes with a lead arc in from the air</text></g>
 </svg>

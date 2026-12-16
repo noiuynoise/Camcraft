@@ -18,7 +18,7 @@ use crate::machining2d::PocketStrategy;
 fn load_strategy(params: &OpParams) -> Option<PocketStrategy> {
     let strategy = match params {
         OpParams::Pocket { strategy, .. } | OpParams::Pocket3D { strategy, .. } => *strategy,
-        OpParams::Adaptive2D { .. } => PocketStrategy::Adaptive,
+        OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } => PocketStrategy::Adaptive,
         _ => return None,
     };
     strategy.steps_by_load().then_some(strategy)

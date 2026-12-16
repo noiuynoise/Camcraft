@@ -63,7 +63,7 @@ use super::{OpParams, SrcRef};
 /// keeps the part.
 #[must_use]
 pub fn is_keep_kind(params: &OpParams) -> bool {
-    matches!(params, OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::Offset2D { .. })
+    matches!(params, OpParams::Pocket { .. } | OpParams::Adaptive2D { .. } | OpParams::SteeredAdaptive2D { .. } | OpParams::Offset2D { .. })
 }
 
 /// #1655, #2438: a pocket-family op that clears the stock AROUND the part
@@ -85,7 +85,7 @@ pub(super) fn narrow_noted(
 ) -> crate::cl::Toolpath {
     let leave = match params {
         OpParams::Pocket { stock_to_leave, .. }
-        | OpParams::Adaptive2D { stock_to_leave, .. }
+        | OpParams::Adaptive2D { stock_to_leave, .. } | OpParams::SteeredAdaptive2D { stock_to_leave, .. }
         | OpParams::Offset2D { stock_to_leave, .. } => *stock_to_leave,
         _ => return path,
     };
