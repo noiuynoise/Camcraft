@@ -305,6 +305,7 @@ impl ParamsDto {
                     min_cutting_radius: tune.min_radius,
                     microlift_height: tune.microlift,
                     link_feed: tune.link_feed,
+                    optimal_load_width: tune.load_width,
                     rest: (*rest).map(Into::into),
                     corner_relief: cr_to_dto(corner_relief),
                     tilt: (*tilt).map(Into::into),
@@ -360,6 +361,7 @@ impl ParamsDto {
                 vertical_lead_in: tune.vlead_in,
                 vertical_lead_out: tune.vlead_out,
                 xy_lead_radius: tune.xy_lead,
+                optimal_load_width: tune.load_width,
                 tilt: (*tilt).map(Into::into),
                 pass_start: (*pass_start).into(),
                 picks: PathPicksDto::from_picks(picks),
@@ -1834,6 +1836,7 @@ impl ParamsDto {
                 min_cutting_radius,
                 microlift_height,
                 link_feed,
+                optimal_load_width,
                 blend_turns,
                 blend_radius,
                 rest,
@@ -1883,7 +1886,7 @@ impl ParamsDto {
                     return_feed: *return_feed,
                     loop_width: *loop_width,
                 },
-                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed, ..crate::links::AdaptiveTune::NONE },
+                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed, load_width: *optimal_load_width, ..crate::links::AdaptiveTune::NONE },
                 blend_turns: *blend_turns,
                 blend_radius: *blend_radius,
                 rest: (*rest).map(Into::into),
@@ -1914,6 +1917,7 @@ impl ParamsDto {
                 vertical_lead_in,
                 vertical_lead_out,
                 xy_lead_radius,
+                optimal_load_width,
                 tilt,
                 pass_start,
                 picks,
@@ -1946,6 +1950,7 @@ impl ParamsDto {
                     vlead_in: *vertical_lead_in,
                     vlead_out: *vertical_lead_out,
                     xy_lead: *xy_lead_radius,
+                    load_width: *optimal_load_width,
                 },
                 tilt: (*tilt).map(Into::into),
                 pass_start: (*pass_start).into(),
@@ -3236,6 +3241,31 @@ mod vlead_file_law {
         assert!(s.contains("\"xy_lead_radius\":0.0"), "{s}");
         let back: ParamsDto = serde_json::from_str(&s).expect("read");
         assert!(matches!(back.to_params(), OpParams::SteeredAdaptive2D { tune, .. } if tune.xy_lead == Some(0.0)));
+    }
+
+    /// The optimal load width, on both 2D Adaptive kinds: absent in an
+    /// earlier file, set survives a round trip.
+    #[test]
+    fn the_file_carries_the_optimal_load_width_only_when_set() {
+        use crate::operation::OpType;
+        fn width(p: &mut OpParams) -> Option<&mut Option<f64>> {
+            match p {
+                OpParams::Adaptive2D { tune, .. } | OpParams::SteeredAdaptive2D { tune, .. } => Some(&mut tune.load_width),
+                _ => None,
+            }
+        }
+        for ty in [OpType::Adaptive2D, OpType::SteeredAdaptive2D] {
+            let kind = crate::operation::KindInfo::ALL.iter().position(|k| k.ty == ty).expect("the kind is listed");
+            let mut p = crate::operation::seed_params(kind);
+            let s = serde_json::to_string(&ParamsDto::from_params(&p)).expect("json");
+            assert!(!s.contains("optimal_load_width"), "{s}");
+            *width(&mut p).expect("an adaptive kind") = Some(1.25);
+            let s = serde_json::to_string(&ParamsDto::from_params(&p)).expect("json");
+            assert!(s.contains("\"optimal_load_width\":1.25"), "{s}");
+            let back: ParamsDto = serde_json::from_str(&s).expect("read");
+            let mut back = back.to_params();
+            assert_eq!(width(&mut back).copied(), Some(Some(1.25)), "{ty:?}");
+        }
     }
 
     fn adaptive(i: Option<f64>, o: Option<f64>) -> OpParams {

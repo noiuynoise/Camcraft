@@ -5,6 +5,7 @@
 
 use super::gate3_tests::{region_of, steer_reading};
 use super::grid::Grid;
+use super::stock::Stock;
 use super::overlap::Cutter;
 use super::plan::{Caps, Plan, plan};
 use super::plan_tests::{ask, geo, shapes};

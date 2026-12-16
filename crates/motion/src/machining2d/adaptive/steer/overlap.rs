@@ -8,7 +8,7 @@
 
 use crate::geo2d::Point2;
 
-use super::grid::Grid;
+use super::stock::Stock;
 
 /// The centre reading's rim is read this far (in cells) outside the
 /// cutter: a cell there has its centre outside the disc, so what stood
@@ -71,25 +71,26 @@ impl Cutter {
         Cutter { r, rim, ends: Vec::new() }
     }
 
-    fn samples(&self) -> usize {
+    /// The samples across the travel.
+    pub(super) fn samples(&self) -> usize {
         if self.ends.is_empty() { self.rim.len() } else { self.ends.len() - 1 }
     }
 
     /// The overlap (of D) of the cutter at `c` heading along the unit `u`
     /// on the stock `g`. Read only.
-    pub fn overlap(&self, g: &Grid, c: Point2, u: Point2) -> f64 {
+    pub fn overlap(&self, g: &impl Stock, c: Point2, u: Point2) -> f64 {
         self.upto(g, c, u, f64::INFINITY)
     }
 
     /// [`Self::overlap`], given up once it is over `most` (what is told
     /// then is only over it too).
-    pub fn upto(&self, g: &Grid, c: Point2, u: Point2, most: f64) -> f64 {
-        let n = self.samples() as f64;
-        // The most places that may be met: `hit as f64 > most * n` is the
-        // same test as `hit > over` (a NaN `most` never gives up).
-        let m = most * n;
-        let over = if m < 0.0 { 0 } else if m < usize::MAX as f64 { m.floor() as usize } else { usize::MAX };
-        let hit = g.count_upto(&self.rim, &self.ends, c, u, over);
-        hit as f64 / n
+    pub fn upto(&self, g: &impl Stock, c: Point2, u: Point2, most: f64) -> f64 {
+        g.load_upto(self, c, u, most)
+    }
+
+    /// The rim's places (ahead, left) and the safe reading's sample ends
+    /// (empty: the centre reading), for a model that reads by places.
+    pub(super) fn places(&self) -> (&[(f64, f64)], &[u32]) {
+        (&self.rim, &self.ends)
     }
 }

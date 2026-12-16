@@ -46,8 +46,8 @@ fn an_ordinary_compile_error_gives_no_metadata_block() {
     assert!(metadata_note("", &args(&UI_BUILD), "gate quick").expect("pattern").is_empty());
 }
 
-/// A quick plan whose per-crate build fails: the suite after it does not start, it is listed as not run,
-/// and the gate exits red. The build fails on a bad cargo flag, so nothing compiles.
+/// A quick plan whose per-crate build fails: no suite starts, each is listed as not run, and the gate
+/// exits red, now that quick runs in lanes as batch does. The build fails on a bad cargo flag, so nothing compiles.
 #[test]
 fn quick_plan_stops_after_a_failed_per_crate_build() {
     use std::{fs, process::Command};
@@ -68,7 +68,7 @@ fn quick_plan_stops_after_a_failed_per_crate_build() {
         assert!(Command::new("git").args(a).current_dir(&root).status().expect("git fixture").success());
     }
     let mut run = crate::exec::Run::new(&root, "quick", false).expect("runner");
-    assert!(!run.lanes, "quick runs its steps one at a time");
+    assert!(run.lanes, "quick runs its steps in the lanes of `queue`, under the job budget");
     let steps = vec![
         Step::new("ui build (--no-run)", &["test", "--no-run", "--invalid-build-flag"], ""),
         Step::new("ui suites: lib", &["test", "--invalid-suite-flag"], ""),
