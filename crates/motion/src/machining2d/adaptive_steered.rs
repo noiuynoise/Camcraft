@@ -106,6 +106,9 @@ fn prepared(p: &PocketParams) -> Result<(PocketParams, ZoneAsk), GenError> {
     let ap = &mut pz.links.approach;
     ap.ramp_feed = if ap.plunge_feed > 0.0 { ap.plunge_feed } else { p.plunge_feed };
     ap.helix_cw = !p.climb;
+    // The steered walk is 0.2 mm steps: it posts through the smoothing fit,
+    // at the op's budget or the fit's own.
+    pz.links.tune.smoothing = Some(p.links.tune.smoothing.unwrap_or(super::SMOOTH_TOL));
     let ask = zone_ask(&pz, pz.optimal_load * (1.0 + PLAN_TOL), helix_r, None);
     Ok((pz, ask))
 }
@@ -277,7 +280,10 @@ fn vlead_radii(pz: &PocketParams, load: f64) -> (f64, f64, f64, f64) {
 fn travel(path: &Toolpath) -> Travel {
     let mut t = Travel { moves: path.moves.len(), ..Travel::default() };
     for (i, m) in path.moves.iter().enumerate() {
-        let len = (m.to.x - m.from.x).hypot(m.to.y - m.from.y).hypot(m.to.z - m.from.z);
+        // An arc by its own length, not its chord: the smoothing fit posts
+        // long arcs, and a chord would count a half turn at two thirds.
+        let chord = (m.to.x - m.from.x).hypot(m.to.y - m.from.y).hypot(m.to.z - m.from.z);
+        let len = m.arc.and_then(|a| a.length(m.from, m.to)).filter(|l| l.is_finite() && *l >= chord).unwrap_or(chord);
         match role_in(&path.roles, i) {
             Some(MoveRole::Cut | MoveRole::Lead) => t.cut += len,
             Some(MoveRole::FloorLink | MoveRole::AwayLink) => t.air += len,

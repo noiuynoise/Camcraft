@@ -188,6 +188,7 @@ mod tab_clear;
 mod tab_kerf;
 mod sketch_trace;
 mod slots;
+mod smooth;
 mod slot_band;
 mod trace_avoid;
 mod trace_picks;
@@ -232,6 +233,7 @@ mod thread_starts_tests;
 mod thread_lead_tests;
 
 pub use arcs::{fit_arcs, fit_arcs_sided, Seg, ARC_FIT_TOL};
+pub use smooth::{SMOOTH_TOL, SMOOTH_TOL_MAX};
 pub use blend::MIN_BLEND_RADIUS;
 pub use bore::{bore, bore_started, BoreHole, BoreParams};
 pub use bore_helix::{

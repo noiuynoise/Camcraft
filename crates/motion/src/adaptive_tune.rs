@@ -21,6 +21,10 @@ pub const MIN_FLOOR_LIFT: f64 = 0.05;
 /// them runs at this many times the lift.
 pub const LIFT_RUNGS: f64 = 5.0;
 
+/// The least smoothing tolerance that can be asked (mm): the step of the
+/// posted words.
+pub const MIN_SMOOTHING: f64 = 0.001;
+
 /// The least minimum cutting radius that can be asked (mm): under it the
 /// posted words (0.001 mm) no longer draw an arc.
 pub const MIN_CUTTING_RADIUS: f64 = 0.02;
@@ -49,11 +53,16 @@ pub struct AdaptiveTune {
     /// `None` keeps the operation's own `optimal_load` ratio (ae/D) - every
     /// earlier file. See [`AdaptiveTune::load`].
     pub load_width: Option<f64>,
+    /// The smoothing budget of the posted cutting walk (mm): how far a
+    /// merged line or a fitted arc may stand off the plan's own vertices
+    /// (`machining2d::smooth`). `None` is each planner's own output: the
+    /// steered plan smooths at its default, every other plan posts as ever.
+    pub smoothing: Option<f64>,
 }
 
 impl AdaptiveTune {
     /// Nothing set: every earlier file.
-    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None, vlead_in: None, vlead_out: None, xy_lead: None, load_width: None };
+    pub const NONE: AdaptiveTune = AdaptiveTune { min_radius: None, microlift: None, link_feed: None, vlead_in: None, vlead_out: None, xy_lead: None, load_width: None, smoothing: None };
 
     /// The lift of a floor link (mm).
     #[must_use]
@@ -108,6 +117,10 @@ impl AdaptiveTune {
         }
         if let Some(v) = self.load_width.filter(|v| !(v.is_finite() && *v > 0.0)) {
             return Some(format!("optimal load must be a width above 0 mm, not {v}"));
+        }
+        let max = crate::machining2d::SMOOTH_TOL_MAX;
+        if let Some(v) = self.smoothing.filter(|v| !(v.is_finite() && *v >= MIN_SMOOTHING && *v <= max)) {
+            return Some(format!("smoothing tolerance must be a number from {MIN_SMOOTHING} to {max} mm, not {v}"));
         }
         None
     }

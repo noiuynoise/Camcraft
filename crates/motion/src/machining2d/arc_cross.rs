@@ -46,6 +46,13 @@ fn move_key(m: &Move) -> Option<Key> {
     (m.kind == MoveKind::Feed && a.plane.is_xy() && m.from.z == m.to.z).then(|| key(Point2::new(m.to.x, m.to.y), a.center, a.ccw))
 }
 
+/// The key of a posted planar straight feed, as a merged line carries it
+/// (`smooth::line_key`).
+fn merged_key(m: &Move) -> Option<Key> {
+    (m.kind == MoveKind::Feed && m.arc.is_none() && m.from.z == m.to.z)
+        .then(|| super::smooth::line_key(Point2::new(m.from.x, m.from.y), Point2::new(m.to.x, m.to.y)))
+}
+
 /// Every fitted arc's key over the walks.
 pub(super) fn own_keys(runs: &[Vec<Seg>]) -> HashSet<Key> {
     runs.iter()
@@ -155,7 +162,7 @@ fn chords(path: &Toolpath, keys: &HashSet<Key>, blends: &HashSet<Key>) -> (Vec<C
             continue;
         }
         let (z0, z1) = (m.from.z, m.to.z);
-        let own = move_key(m).filter(|k| keys.contains(k));
+        let own = move_key(m).filter(|k| keys.contains(k)).or_else(|| merged_key(m).filter(|k| keys.contains(k)));
         let bracketed = own.and_then(|_| {
             let a = m.arc?;
             bracket(Point2::new(m.from.x, m.from.y), a.center, a.ccw, Point2::new(m.to.x, m.to.y))
@@ -252,7 +259,10 @@ pub(super) fn refuse(passes: &[Vec<Point2>], runs: &mut [Vec<Seg>], keys: &HashS
                 Some(group.to_vec())
             }
         });
-        *segs = judged.unwrap_or_else(|| plain(pass, tally));
+        let (kept, given) = super::smooth::unmerge(pass, judged.unwrap_or_else(|| plain(pass, tally)), keys);
+        tally.merged = tally.merged.saturating_sub(given);
+        tally.crossed += given;
+        *segs = kept;
     }
 }
 
@@ -304,7 +314,10 @@ fn crossing_free_from(
     };
     let mut path = posted(&runs);
     for round in 0..=CROSS_ROUNDS {
-        let keys = own_keys(&runs);
+        let mut keys = own_keys(&runs);
+        if tally.merged > 0 {
+            keys.extend(super::smooth::merged_keys(passes, &runs));
+        }
         if keys.is_empty() {
             break;
         }

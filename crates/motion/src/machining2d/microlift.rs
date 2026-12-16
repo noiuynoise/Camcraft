@@ -114,7 +114,7 @@ fn land(out: &mut [(Point2, f64)], e: Point2) {
 /// the next pass's start on plane `z`.
 pub(super) fn link(b: &mut PathBuilder, ret: &Return, z: f64, mat_top: f64, m: &Motion) {
     let hz = crate::fed_retract::switch_z(&m.links.approach, mat_top, m.hop_z);
-    link_at_retract(b, ret, z, m.hop_z, m.feed, hz, (m.links.approach.retract_feed, LIFT_RUNGS * m.links.tune.lift()));
+    link_at_retract(b, ret, z, m.hop_z, m.feed, hz, (m.links.approach.retract_feed, LIFT_RUNGS * m.links.tune.lift()), m.links.tune.smoothing);
 }
 
 fn push_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, feed: f64, high: bool, ret_lift: (f64, Option<f64>)) {
@@ -150,11 +150,13 @@ fn try_prof(b: &mut PathBuilder, prof: &[(Point2, f64)], z: f64, hop_z: f64, fee
 /// [`link`] on bare numbers: the hop plane a `high` return rides and
 /// the cutting feed (the 3-D ladder's per-level port, `machining3d::hsm`).
 pub(crate) fn link_at(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: f64) {
-    link_at_retract(b, ret, z, hop_z, feed, hop_z, (None, LIFT_RUNGS * DEFAULT_FLOOR_LIFT));
+    link_at_retract(b, ret, z, hop_z, feed, hop_z, (None, LIFT_RUNGS * DEFAULT_FLOOR_LIFT), None);
 }
 
-/// `top`: the height the highest of crossing returns runs at.
-fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: f64, hz: f64, (retract_feed, top): (Option<f64>, f64)) {
+/// `top`: the height the highest of crossing returns runs at. `smooth`:
+/// the op's smoothing budget (`smooth::thin_profile`), where it has one.
+#[allow(clippy::too_many_arguments)] // `link`'s numbers, bare, and the budget
+fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: f64, hz: f64, (retract_feed, top): (Option<f64>, f64), smooth: Option<f64>) {
     let at = b.at();
     let Some(end) = ret.down.last().or(ret.via.last()).or(ret.up.last()).copied() else {
         return;
@@ -191,6 +193,14 @@ fn link_at_retract(b: &mut PathBuilder, ret: &Return, z: f64, hop_z: f64, feed: 
     };
     let adjusted = Return { lift, ..ret.clone() };
     let prof = profile(Point2::new(at.x, at.y), &adjusted);
+    // The straight runs of the profile as one move each; where that walk
+    // crosses an earlier feed, the profile as planned is tried as ever.
+    if let Some(tol) = smooth {
+        let thin = super::smooth::thin_profile(&prof, tol);
+        if thin.len() < prof.len() && try_prof(b, &thin, z, hop_z, feed, adjusted.high, (hz, retract_feed)) {
+            return;
+        }
+    }
     if try_prof(b, &prof, z, hop_z, feed, adjusted.high, (hz, retract_feed)) {
         return;
     }
