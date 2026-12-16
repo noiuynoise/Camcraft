@@ -19,6 +19,9 @@ pub struct LoopArrow {
     pub into: Point2,
     /// The length of the whole loop, for the arrow's size.
     pub loop_len: f64,
+    /// The height of the loop's own picks in the setup, where the arrow
+    /// stands; `None` stands it on the operation's region plane.
+    pub z: Option<f64>,
 }
 
 /// Arrows on one loop.
@@ -43,8 +46,11 @@ pub(super) fn account(
         let picked = super::stock_contour_pick::resolve(world, setup, params, loops, facets.as_deref())?;
         super::stock_contour::outline(loops, &picked, facets.as_deref())
     };
+    // A tilted operation folds its heights: its arrows stay on its region
+    // plane, which the viewport already folds.
+    let upright = OpFrame::new(setup.map(str::to_owned), params.tilt()).checked_frame().is_ok_and(|f| f.is_none_or(|f| f.is_upright()));
     match paint(&pieces, stock) {
-        Ok(p) => (pieces.iter().zip(&p.clears).flat_map(|(piece, &clears)| arrows(piece, clears)).collect(), None),
+        Ok(p) => (pieces.iter().zip(&p.clears).flat_map(|(piece, &clears)| arrows(piece, clears, upright)).collect(), None),
         Err(e) => (Vec::new(), loops.any_outside().then(|| words(e))),
     }
 }
@@ -57,7 +63,7 @@ fn words(e: GenError) -> String {
     }
 }
 
-fn arrows(piece: &Piece, clears: bool) -> Vec<LoopArrow> {
+fn arrows(piece: &Piece, clears: bool, upright: bool) -> Vec<LoopArrow> {
     let mut out = Vec::new();
     for l in piece.area.loops() {
         let pts = l.points();
@@ -80,6 +86,7 @@ fn arrows(piece: &Piece, clears: bool) -> Vec<LoopArrow> {
                     at: Point2::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t),
                     into: if clears { inward } else { Point2::new(-inward.x, -inward.y) },
                     loop_len: total,
+                    z: piece.z.filter(|_| upright),
                 });
                 next += step;
             }

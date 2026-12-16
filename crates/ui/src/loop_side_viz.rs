@@ -3,6 +3,8 @@
 //! boundary are (`boundary_viz`). The app reads them off the area law and
 //! keeps them by their input (`operation::loop_side_arrows`), so a still
 //! frame only projects them; loops that the law refuses have no arrow.
+//! Each arrow stands at the height of its own loop's picks, so a loop picked
+//! low on the part is marked where it is, not on the top plane.
 //!
 //! Provenance: our own display design; no vendor material consulted.
 
@@ -36,13 +38,17 @@ pub fn loop_side_marks(state: &State, aspect: f64) -> Vec<Mark> {
     if arrows.is_empty() && contours.is_empty() {
         return out;
     }
-    let Some(z) = draft_z(state) else { return out };
+    let plane = draft_z(state);
     let mvp = state.cam.mvp(aspect);
     let palette = palette_of(&state.session_prefs);
+    // Each arrow stands at its own loop's height (the picked edges), not
+    // on the operation's top plane; the region plane is the fallback.
     for a in &arrows {
+        let Some(z) = a.z.or(plane) else { continue };
         let l = (a.loop_len * ARROW_PART).clamp(ARROW_MM.0, ARROW_MM.1);
         push_arrow(&mut out, &mvp, a.at, a.into, z, l, palette.bound_include);
     }
+    let Some(z) = plane else { return out };
     // The stock contours in the open-boundary colour, told apart from the
     // machined loops' arrows by colour and by being closed outlines.
     let like = Mark { a: [0.0; 2], b: [0.0; 2], rgb: palette.bound_open, width: CONTOUR_WIDTH, kind: MarkKind::Side };
