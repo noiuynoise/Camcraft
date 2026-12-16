@@ -15,6 +15,7 @@ use crate::geo2d::Point2;
 use super::fence::Fence;
 use super::link::SIDE_FILM;
 use super::path::{Pose, RADIUS_TOL, Start, Steer, min_radius};
+use super::stock::Stock;
 
 /// The lane is read across in these steps (deg), then this fine.
 const COARSE_DEG: f64 = 3.0;
@@ -266,7 +267,7 @@ pub(super) struct Loops {
 /// arcs no tighter than the minimum cutting radius and a straight, through
 /// what is cleared (it cuts nothing), to the next start a step behind where
 /// this half first bit. `Err` names why no loop fits.
-pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
+pub(super) fn run<S: Stock>(st: &mut Steer<S>, lane: &Lane) -> Result<Loops, String> {
     let law = st.law;
     let (r, turn) = (law.r, law.turn);
     let most = LANE_PER_R * r;
@@ -276,9 +277,9 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
     let edges = |u: f64| lane.across(fence, u, most);
     // The first loop's start: as far along the lane as a stroke across it
     // is clear of stock, from the lane's point on.
-    let clear_at = |st: &Steer, u: f64| -> Option<bool> {
+    let clear_at = |st: &Steer<S>, u: f64| -> Option<bool> {
         let (bot, hi) = lane.across(hard, u, most)?;
-        Some(st.grid.clear(lane.at(u, bot), lane.at(u, hi), r - st.grid.h))
+        Some(st.grid.clear(lane.at(u, bot), lane.at(u, hi), r - st.grid.cell()))
     };
     let mut back = 0.0;
     while clear_at(st, back) != Some(true) {
@@ -329,7 +330,7 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
             why = "a cutting half read over the limit when walked".into();
             break;
         };
-        let cleared = before.saturating_sub(st.grid.standing()) as f64 * st.grid.h * st.grid.h;
+        let cleared = before.saturating_sub(st.grid.standing()) as f64 * st.grid.cell() * st.grid.cell();
         thin = if cleared < MIN_LOOP { thin + 1 } else { 0 };
         if thin > THIN_ROW || cleared <= 0.0 {
             st.grid.undo(mark);
@@ -391,7 +392,7 @@ pub(super) fn run(st: &mut Steer, lane: &Lane) -> Result<Loops, String> {
             way.extend(back_way(fe, th, fn_, 0.0, rho).into_iter().map(|(u, v)| lane.at(u, v)));
             let legal = way.iter().all(|&p| hard.depth(p).is_some());
             // The taper may touch the film; the side film is held past it below.
-            let clear = legal && way.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.h));
+            let clear = legal && way.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.cell()));
             let bend: Vec<Point2> = std::iter::once(pb).chain(way.iter().copied()).collect();
             if clear && min_radius(&bend) >= floor {
                 let m = st.grid.mark();

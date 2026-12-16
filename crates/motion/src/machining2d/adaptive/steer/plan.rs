@@ -14,6 +14,7 @@ use super::link::{self, Entry, Feature, Link, LinkKind, Want};
 use super::loops;
 use super::overlap::Cutter;
 use super::path::{End, INSET, Law, RADIUS_TOL, Start, Steer, densified, head_holds, min_radius, smoothed_holding};
+use super::stock::{Squares, Stock};
 
 /// The steering turn (mm) where no minimum cutting radius is asked: the
 /// sharpest gate 2 ran at.
@@ -160,8 +161,8 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     let inset = map.legal.offset_round(-INSET, 2.5e-4).map_err(|e| format!("inset: {e}"))?;
     let fence = Fence::new(&inset)?;
     let mut grid = Grid::new(&map.reach, cell_for(TOL, 2.0 * r))?;
-    let cutter = Cutter::new(r, grid.h);
-    let cell = grid.h;
+    let cutter = Cutter::new(r, grid.cell());
+    let cell = grid.cell();
     let initial = grid.standing().max(1);
     let mut notes = Vec::new();
     if ask.tune.min_radius.is_none() {
@@ -220,7 +221,7 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                     // Each loop's cut begins where it first cuts: the air
                     // before it joins the lifted way back before it (the
                     // first loop's, the link onto the walk, landing clear).
-                    let lp = trimmed_heads(lp, &l, |p| st.grid.clear(p, p, r - st.grid.h));
+                    let lp = trimmed_heads(lp, &l, |p| st.grid.clear(p, p, r - st.grid.cell()));
                     // Each loop starts on the edge run of the loop before and
                     // meets its cut there, before it bites: those chords (at
                     // most [`MOVE_CHORDS`], [`MOVE_LEN`] mm) join the lifted
@@ -459,7 +460,7 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                 // feed-link film inside the radius, meets no standing stock.
                 // And the link, tool to start to there, crosses nothing of
                 // its own.
-                let air = h.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.h.min(link::SIDE_FILM)))
+                let air = h.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.cell().min(link::SIDE_FILM)))
                     && first_crossing(&[], &std::iter::once(tool).chain(h.iter().copied()).collect::<Vec<_>>()).is_none();
                 if air {
                     head = h;
@@ -610,9 +611,7 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
         notes.push(format!("stopped short: {rest_pct:.2} % of the reach stands and no cap ended the plan (no start was found, or the way in was refused; see above)"));
         stop = Some(Stop::Unreached { bp });
     }
-    let k = ((1.0 / cell).round() as usize).max(1);
-    let (o, sx, _, counts) = grid.squares(k, 0);
-    let side = k as f64 * cell;
+    let Squares { o, side, sx, counts, .. } = grid.squares(1.0, 0);
     let left = counts.iter().enumerate().filter(|(_, c)| **c > 0).map(|(i, _)| Point2::new(o.x + ((i % sx) as f64 + 0.5) * side, o.y + ((i / sx) as f64 + 0.5) * side)).collect();
     let looped = walks.iter().filter(|w| w.loops > 0).count();
     if looped > 0 {
@@ -748,10 +747,8 @@ fn pieces(legal: &Region, notes: &mut Vec<String>) -> Vec<Piece> {
 
 /// The share (of `initial` cells) of the standing stock over the legal
 /// centres of `fence`, read on 1 mm squares.
-fn share(grid: &Grid, fence: &Fence, initial: usize) -> f64 {
-    let k = ((1.0 / grid.h).round() as usize).max(1);
-    let side = k as f64 * grid.h;
-    let (o, sx, _, counts) = grid.squares(k, 0);
+fn share(grid: &impl Stock, fence: &Fence, initial: usize) -> f64 {
+    let Squares { o, side, sx, counts, .. } = grid.squares(1.0, 0);
     let n: usize = counts
         .iter()
         .enumerate()
@@ -769,7 +766,7 @@ fn share(grid: &Grid, fence: &Fence, initial: usize) -> f64 {
 /// with its share of the stock.
 #[allow(clippy::too_many_arguments)]
 fn piece_entry(
-    grid: &Grid, pieces: &mut [Piece], r: f64, turn: f64, climb: bool, e: Entry, tool: Option<Point2>, initial: usize, notes: &mut Vec<String>,
+    grid: &impl Stock, pieces: &mut [Piece], r: f64, turn: f64, climb: bool, e: Entry, tool: Option<Point2>, initial: usize, notes: &mut Vec<String>,
 ) -> Option<(Link, (Point2, f64), Start, usize)> {
     for (i, p) in pieces.iter_mut().enumerate().filter(|(_, p)| !p.tried) {
         let pct = share(grid, &p.fence, initial);

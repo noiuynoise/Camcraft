@@ -8,6 +8,7 @@ use crate::machining2d::adaptive::steer::path::End;
 use crate::machining2d::adaptive::steer::plan::{Plan, Stop, Walk};
 use super::{Rule, SteerStop, SteeredOut, Via, adaptive_op_steered, fallback_note, mapped, mapped_on, post, prepared, ramp_in};
 use crate::machining2d::adaptive::steer::grid::Grid;
+use crate::machining2d::adaptive::steer::stock::Stock;
 use crate::machining2d::pass_start::{PassStart, StartSide};
 use crate::machining2d::pocket::{PocketParams, PocketStrategy};
 use crate::cl::{MoveRole, Toolpath};

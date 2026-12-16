@@ -12,7 +12,7 @@ use crate::geo2d::Point2;
 
 use super::barrier::{Barrier, Own};
 use super::fence::Fence;
-use super::grid::Grid;
+use super::stock::Stock;
 use super::overlap::Cutter;
 
 /// What the cutter is steered with.
@@ -111,8 +111,8 @@ struct At {
     fresh: bool,
 }
 
-pub(super) struct Steer<'a> {
-    pub grid: &'a mut Grid,
+pub(super) struct Steer<'a, S: Stock> {
+    pub grid: &'a mut S,
     pub cutter: &'a Cutter,
     /// The legal centres less [`INSET`]: the steering keeps to them.
     pub fence: &'a Fence,
@@ -134,7 +134,7 @@ pub(super) fn turned(u: Point2, a: f64) -> Point2 {
     Point2::new(u.x * c - u.y * s, u.x * s + u.y * c)
 }
 
-impl Steer<'_> {
+impl<S: Stock> Steer<'_, S> {
     /// The pose a step on, turning `t` (-1 sharpest away from the stock,
     /// 1 sharpest toward it), `len` mm along the arc.
     fn next(&self, a: Pose, t: f64, len: f64) -> Pose {
@@ -276,9 +276,9 @@ impl Steer<'_> {
         let mut fresh = false;
         if let Some(a) = w.last() {
             own.push(w.len().saturating_sub(1), a.pose.p, pose.p);
-            let n = self.grid.cut(a.pose.p, pose.p, self.law.r) as f64;
+            let cleared = self.grid.cut(a.pose.p, pose.p, self.law.r);
             let len = (pose.p.x - a.pose.p.x).hypot(pose.p.y - a.pose.p.y);
-            fresh = n * self.grid.h * self.grid.h >= FRESH * self.law.bite * 2.0 * self.law.r * len;
+            fresh = cleared >= FRESH * self.law.bite * 2.0 * self.law.r * len;
         }
         own.run = if fresh && load > self.law.bite { own.run + 1 } else { 0 };
         own.on |= own.run >= ON_RUN;

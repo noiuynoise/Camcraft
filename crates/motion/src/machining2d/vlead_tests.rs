@@ -6,6 +6,7 @@ use super::*;
 use crate::cl::MoveKind;
 use crate::machining2d::adaptive::air_zones_tests::rect;
 use crate::machining2d::adaptive::steer::grid::Grid;
+use crate::machining2d::adaptive::steer::stock::Stock;
 use crate::machining2d::vlead_map::{Around, Decider, overlaps};
 
 fn arc(r: f64) -> VArc {

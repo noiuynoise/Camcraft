@@ -13,7 +13,7 @@ use crate::geo2d::Point2;
 
 use super::fence::{Fence, distances};
 use super::front::{Field, STEP, Stop, settle, trace, turn_at};
-use super::grid::Grid;
+use super::stock::{Squares, Stock};
 use super::path::{Pose, Start};
 
 /// The clearance height of a link over the stock (mm above the floor).
@@ -85,7 +85,7 @@ pub(in crate::machining2d) struct Link {
 
 /// The link from `a` to `b` (both at the floor) for a cutter of radius `r`
 /// on the standing stock `grid`, its centre kept to `hard`.
-pub(super) fn link(grid: &Grid, hard: &Fence, r: f64, a: Point2, b: Point2) -> Link {
+pub(super) fn link(grid: &impl Stock, hard: &Fence, r: f64, a: Point2, b: Point2) -> Link {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let len = dx.hypot(dy);
     let (by_part, by_stock) = if len <= 1e-9 {
@@ -95,7 +95,7 @@ pub(super) fn link(grid: &Grid, hard: &Fence, r: f64, a: Point2, b: Point2) -> L
         // A cell (or the feed-link film, where that is more) less than the
         // radius: the cells the passes' capsules left standing at their very
         // edge are not met by a disc that only grazes them.
-        (!hard.ray(a, u, len, 0.05), !grid.clear(a, b, r - grid.h.min(SIDE_FILM)))
+        (!hard.ray(a, u, len, 0.05), !grid.clear(a, b, r - grid.cell().min(SIDE_FILM)))
     };
     if !by_part && !by_stock {
         Link { kind: LinkKind::Floor, legs: vec![Leg { a, za: 0.0, b, zb: 0.0 }], by_part, by_stock }
@@ -112,7 +112,7 @@ pub(super) fn link(grid: &Grid, hard: &Fence, r: f64, a: Point2, b: Point2) -> L
 /// The nearest standing stock seen from `p` past `from` (mm), up to `most`
 /// (mm): its distance and the unit way to it (the mean of the ways on the
 /// first ring that meets stock).
-fn nearest(grid: &Grid, p: Point2, from: f64, most: f64) -> Option<(f64, Point2)> {
+fn nearest(grid: &impl Stock, p: Point2, from: f64, most: f64) -> Option<(f64, Point2)> {
     let mut rr = from.max(0.0);
     while rr <= most {
         let n = ((TAU * rr / RING_PITCH).ceil() as usize).max(16);
@@ -170,8 +170,8 @@ const CORNER_SPAN: usize = 4;
 const FRONT_TRIES: usize = 80;
 
 /// What the start finder is given.
-pub(super) struct Want<'a> {
-    pub grid: &'a Grid,
+pub(super) struct Want<'a, S: Stock> {
+    pub grid: &'a S,
     /// The legal centres less the steering's inset.
     pub fence: &'a Fence,
     /// The legal centres.
@@ -185,7 +185,7 @@ pub(super) struct Want<'a> {
     pub ban: f64,
 }
 
-impl Want<'_> {
+impl<S: Stock> Want<'_, S> {
     fn is_banned(&self, p: Point2) -> bool {
         self.banned.iter().any(|b| (b.x - p.x).hypot(b.y - p.y) < self.ban)
     }
@@ -246,13 +246,12 @@ pub(super) struct Found {
 /// that is reached at the floor wins over one behind stock or the part,
 /// however near; then the near and long one. `None` where no square beside
 /// the standing stock gives a start.
-pub(super) fn start(w: &Want) -> Option<Found> {
+pub(super) fn start<S: Stock>(w: &Want<S>) -> Option<Found> {
     let (grid, r) = (w.grid, w.r);
-    let k = ((SQUARE / grid.h).round() as usize).max(1);
-    let side = k as f64 * grid.h;
+    let side = grid.square(SQUARE);
     let far = ((r + GAP_MAX) / side).ceil() as usize + 2;
-    let (o, sx, sy, count) = grid.squares(k, far);
-    let full = (k * k) as f64;
+    let Squares { o, side, sx, sy, counts: count, full } = grid.squares(SQUARE, far);
+    let full = f64::from(full);
     let on: Vec<bool> = count.iter().map(|&c| f64::from(c) >= MIN_SHARE * full).collect();
     if !on.iter().any(|&b| b) {
         return None;
@@ -390,11 +389,10 @@ const HELIX_CHORDS: usize = 32;
 /// Does a legal centre (`fence`) stand anywhere with its disc clear of the
 /// stock: in air or on cleared floor, where a pass can begin without
 /// going down into stock?
-pub(super) fn open_floor(grid: &Grid, fence: &Fence, r: f64) -> bool {
-    let k = ((SQUARE / grid.h).round() as usize).max(1);
-    let side = k as f64 * grid.h;
+pub(super) fn open_floor(grid: &impl Stock, fence: &Fence, r: f64) -> bool {
+    let side = grid.square(SQUARE);
     let far = ((r + GAP_MAX) / side).ceil() as usize + 2;
-    let (o, sx, _, count) = grid.squares(k, far);
+    let Squares { o, side, sx, counts: count, .. } = grid.squares(SQUARE, far);
     let on: Vec<bool> = count.iter().map(|&c| c > 0).collect();
     let d = distances(&on, (sx, on.len() / sx.max(1)), far);
     let clear = (r + GAP_MIN) / side + 1.0;
@@ -410,7 +408,7 @@ pub(super) fn open_floor(grid: &Grid, fence: &Fence, r: f64) -> bool {
 /// cutting, a helix tighter than the minimum cutting radius `turn`, or no
 /// legal centre with room for the helix. With `tool` `None` (the plan's
 /// first move) the link begins at the clearance plane over the entry.
-pub(super) fn entry(grid: &Grid, hard: &Fence, r: f64, turn: f64, climb: bool, e: Entry, tool: Option<Point2>) -> Result<(Link, (Point2, f64), Start), String> {
+pub(super) fn entry(grid: &impl Stock, hard: &Fence, r: f64, turn: f64, climb: bool, e: Entry, tool: Option<Point2>) -> Result<(Link, (Point2, f64), Start), String> {
     let rh = e.helix_r;
     if !(rh.is_finite() && rh >= 0.0) {
         return Err(format!("entry refused: the helix radius must be a number of at least 0, not {rh}"));
@@ -421,9 +419,7 @@ pub(super) fn entry(grid: &Grid, hard: &Fence, r: f64, turn: f64, climb: bool, e
     if rh > 0.0 && rh < turn {
         return Err(format!("entry refused: the helix radius {rh} mm is under the minimum cutting radius {turn} mm"));
     }
-    let k = ((SQUARE / grid.h).round() as usize).max(1);
-    let side = k as f64 * grid.h;
-    let (o, sx, _, count) = grid.squares(k, 0);
+    let Squares { o, side, sx, counts: count, .. } = grid.squares(SQUARE, 0);
     let mut site: Option<(f64, f64, Point2)> = None;
     for (i, _) in count.iter().enumerate().filter(|(_, c)| **c > 0) {
         let c = Point2::new(o.x + ((i % sx) as f64 + 0.5) * side, o.y + ((i / sx) as f64 + 0.5) * side);

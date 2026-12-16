@@ -5,7 +5,8 @@
 //! the next start (`link`). The concept is the user's (2D Adaptive ledger,
 //! DM, 2026-12-14); the details are our own design. The plan is
 //! deterministic (caps count work, never the clock), cancellable
-//! (`crate::cancel`) and refuses by name past the grid's cell cap.
+//! (`crate::cancel`) and refuses by name past the grid's cell cap. The
+//! planner reads and cuts the stock only through `stock::Stock`.
 
 mod barrier;
 mod fence;
@@ -16,6 +17,7 @@ mod loops;
 pub(in crate::machining2d) mod overlap;
 pub(in crate::machining2d) mod path;
 pub(in crate::machining2d) mod plan;
+pub(in crate::machining2d) mod stock;
 
 #[cfg(test)]
 mod cross_tests;

@@ -8,9 +8,9 @@
 
 use crate::geo2d::{Point2, Region};
 
-use super::adaptive::steer::grid::Grid;
 use super::adaptive::steer::link::{GOUGE_TOL, LINK_FIT};
 use super::adaptive::steer::overlap::Cutter;
+use super::adaptive::steer::stock::Stock;
 use super::adaptive_steered::{Seg, hit};
 use super::chord_clear::chord_clears_on_lattice;
 use super::vlead::{VArc, VLead, XyArc};
@@ -47,7 +47,7 @@ pub(super) struct Around<'a> {
 }
 
 /// Cut an XY lead's chords out of the replayed grid (nothing for another lead).
-pub(super) fn cut_lead(g: &mut Grid, l: &VLead, r: f64) {
+pub(super) fn cut_lead(g: &mut impl Stock, l: &VLead, r: f64) {
     if let VLead::Arc(VArc { xy: Some(x), .. }) = l {
         for (p, q) in x.chords() {
             g.cut(p, q, r);
@@ -125,7 +125,7 @@ impl Decider<'_> {
     }
 
     /// The entry arc onto `at` along `dir` if its drop and run-in fit.
-    fn entry_arc(&self, g: &Grid, at: Point2, dir: Point2, xy: Option<XyArc>) -> Option<VArc> {
+    fn entry_arc(&self, g: &impl Stock, at: Point2, dir: Point2, xy: Option<XyArc>) -> Option<VArc> {
         let r = self.r_in;
         let arc = VArc { at, dir, r, xy };
         let s = arc.run_end(-1.0);
@@ -133,7 +133,7 @@ impl Decider<'_> {
     }
 
     /// The exit arc off `at` along `dir` if its run-out and top fit.
-    fn exit_arc(&self, g: &Grid, at: Point2, dir: Point2, xy: Option<XyArc>) -> Option<VArc> {
+    fn exit_arc(&self, g: &impl Stock, at: Point2, dir: Point2, xy: Option<XyArc>) -> Option<VArc> {
         let r = self.r_out;
         let arc = VArc { at, dir, r, xy };
         let e = arc.run_end(1.0);
@@ -141,7 +141,7 @@ impl Decider<'_> {
     }
 
     /// The entry lead onto `at` moving along `dir` (`None`: no heading).
-    pub(super) fn entry(&mut self, g: &Grid, at: Point2, dir: Option<Point2>) -> VLead {
+    pub(super) fn entry(&mut self, g: &impl Stock, at: Point2, dir: Option<Point2>) -> VLead {
         if !(self.r_in.is_finite() && self.r_in > 0.0) {
             return VLead::Straight;
         }
@@ -155,7 +155,7 @@ impl Decider<'_> {
     }
 
     /// The exit lead leaving `at` along `dir`.
-    pub(super) fn exit(&mut self, g: &Grid, at: Point2, dir: Option<Point2>) -> VLead {
+    pub(super) fn exit(&mut self, g: &impl Stock, at: Point2, dir: Option<Point2>) -> VLead {
         if !(self.r_out.is_finite() && self.r_out > 0.0) {
             return VLead::Straight;
         }
@@ -171,7 +171,7 @@ impl Decider<'_> {
     /// Does the cutter on the chord `p -> q` meet standing stock of at most
     /// the load at every station (a step of at most the cell, heading along
     /// the chord)?
-    fn chord_load_ok(&self, g: &Grid, cutter: &Cutter, p: Point2, q: Point2) -> bool {
+    fn chord_load_ok(&self, g: &impl Stock, cutter: &Cutter, p: Point2, q: Point2) -> bool {
         let Some(u) = unit(p, q) else { return false };
         let len = (q.x - p.x).hypot(q.y - p.y);
         let n = (len / self.cell).ceil().max(1.0);
@@ -187,7 +187,7 @@ impl Decider<'_> {
     /// Is the XY arc cutting at most the load on the standing stock, inside
     /// the legal centres, and across no planar cut of the plan that runs
     /// after it nor an XY arc accepted before?
-    fn xy_fits(&self, g: &Grid, x: &XyArc, pass: Point2, ar: &Around) -> bool {
+    fn xy_fits(&self, g: &impl Stock, x: &XyArc, pass: Point2, ar: &Around) -> bool {
         let m = x.r + 2.0 * CROSS_MARGIN;
         let (lo, hi) = (Point2::new(x.c.x - m, x.c.y - m), Point2::new(x.c.x + m, x.c.y + m));
         let near = |t: &Seg| t.0.x.max(t.1.x) >= lo.x && t.0.x.min(t.1.x) <= hi.x && t.0.y.max(t.1.y) >= lo.y && t.0.y.min(t.1.y) <= hi.y;
@@ -208,7 +208,7 @@ impl Decider<'_> {
 
     /// Try the XY arc on each side (left of the pass first), the vertical
     /// arc proved at its far end. Counts an XY misfit where none fits.
-    fn xy_lead(&mut self, g: &Grid, pass: Point2, d: Point2, inn: bool, ar: &Around) -> Option<VLead> {
+    fn xy_lead(&mut self, g: &impl Stock, pass: Point2, d: Point2, inn: bool, ar: &Around) -> Option<VLead> {
         let (rv, ry) = if inn { (self.r_in, self.xy_r) } else { (self.r_out, self.xy_r) };
         if !(rv.is_finite() && rv > 0.0 && ry.is_finite() && ry > 0.0) {
             return None;
@@ -233,7 +233,7 @@ impl Decider<'_> {
     /// The entry lead onto the pass start `b` (the pass leaves along `din`):
     /// by an XY arc and a vertical arc at its far end where they fit, else
     /// the vertical lead at `b` as [`Decider::entry`].
-    pub(super) fn entry_led(&mut self, g: &Grid, b: Point2, din: Option<Point2>, ar: &Around) -> VLead {
+    pub(super) fn entry_led(&mut self, g: &impl Stock, b: Point2, din: Option<Point2>, ar: &Around) -> VLead {
         match din.and_then(|d| self.xy_lead(g, b, d, true, ar)) {
             Some(l) => l,
             None => self.entry(g, b, din),
@@ -241,7 +241,7 @@ impl Decider<'_> {
     }
 
     /// The exit lead off the cut end `a` (reached along `dout`), as [`Decider::entry_led`].
-    pub(super) fn exit_led(&mut self, g: &Grid, a: Point2, dout: Option<Point2>, ar: &Around) -> VLead {
+    pub(super) fn exit_led(&mut self, g: &impl Stock, a: Point2, dout: Option<Point2>, ar: &Around) -> VLead {
         match dout.and_then(|d| self.xy_lead(g, a, d, false, ar)) {
             Some(l) => l,
             None => self.exit(g, a, dout),
@@ -249,7 +249,7 @@ impl Decider<'_> {
     }
 
     /// Does a straight drop at `at` stand in no stock (the fallback's proof)?
-    pub(super) fn straight_ok(&self, g: &Grid, at: Point2) -> bool {
+    pub(super) fn straight_ok(&self, g: &impl Stock, at: Point2) -> bool {
         g.clear(at, at, self.side())
     }
 

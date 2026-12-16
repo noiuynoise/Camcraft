@@ -18,6 +18,9 @@ use std::collections::HashMap;
 
 use crate::geo2d::{Point2, Region};
 
+use super::overlap::Cutter;
+use super::stock::{Squares, Stock};
+
 /// The finest cell, in tool diameters: finer buys nothing the overlap
 /// reading needs and doubles the rows each step cuts.
 const FINEST_PER_D: f64 = 1.0 / 1000.0;
@@ -240,9 +243,9 @@ impl Grid {
         if i0 <= i1 { i0 as usize..i1 as usize + 1 } else { 0..0 }
     }
 
-    /// Does stock stand at `p`?
+    /// Does stock stand at `p` (the centre layer)?
     #[inline]
-    pub fn at(&self, p: Point2) -> bool {
+    fn at_bit(&self, p: Point2) -> bool {
         let (fx, fy) = ((p.x - self.x0) / self.h, (p.y - self.y0) / self.h);
         if !(fx >= 0.0 && fy >= 0.0 && fx < self.nx as f64 && fy < self.ny as f64) {
             return false;
@@ -259,7 +262,7 @@ impl Grid {
     /// With `ends` (one more than the samples), sample `k` is the run of
     /// places `ends[k]..=ends[k + 1]` along the rim and is met where any of
     /// them stands on the safe layer.
-    pub fn count_upto(&self, rim: &[(f64, f64)], ends: &[u32], c: Point2, u: Point2, over: usize) -> usize {
+    fn count_upto(&self, rim: &[(f64, f64)], ends: &[u32], c: Point2, u: Point2, over: usize) -> usize {
         let k = 1.0 / self.h;
         let (cx, cy) = ((c.x - self.x0) * k, (c.y - self.y0) * k);
         let (ux, uy) = (u.x * k, u.y * k);
@@ -343,7 +346,7 @@ impl Grid {
     /// Cut the capsule of radius `rad` about `a -> b`; the cells it cleared
     /// on the centre layer. The safe layer loses only the cells whose stock
     /// the capsule covers whole.
-    pub fn cut(&mut self, a: Point2, b: Point2, rad: f64) -> usize {
+    pub fn cut_cells(&mut self, a: Point2, b: Point2, rad: f64) -> usize {
         let finite = [a.x, a.y, b.x, b.y, rad].iter().all(|v| v.is_finite());
         if !finite {
             return 0;
@@ -458,44 +461,10 @@ impl Grid {
         n
     }
 
-    /// Is the capsule of radius `rad` about `a -> b` clear of stock?
-    pub fn clear(&self, a: Point2, b: Point2, rad: f64) -> bool {
-        self.capsule(a, b, rad).all(|(i, m)| self.bits[i] & m == 0)
-    }
-
-    /// A place in the undo log.
-    pub fn mark(&self) -> usize {
-        self.log.len()
-    }
-
-    /// Take back every cut since `mark`.
-    pub fn undo(&mut self, mark: usize) {
-        while self.log.len() > mark {
-            if let Some((i, old)) = self.log.pop() {
-                self.bits[i] = old;
-            }
-        }
-    }
-
-    /// Keep every cut so far for good.
-    pub fn keep(&mut self) {
-        self.log.clear();
-    }
-
-    /// The cells standing.
-    pub fn standing(&self) -> usize {
-        self.bits.iter().take(self.lay).map(|w| w.count_ones() as usize).sum()
-    }
-
-    /// The cells standing on the safe layer: any stock may stand in them.
-    pub fn standing_safe(&self) -> usize {
-        self.bits.iter().skip(self.lay).map(|w| w.count_ones() as usize).sum()
-    }
-
     /// The cells standing per square of `k` by `k` cells, with `pad`
     /// squares more round the grid: (the lower corner of square (0, 0),
     /// squares across, squares up, the counts row after row).
-    pub fn squares(&self, k: usize, pad: usize) -> (Point2, usize, usize, Vec<u32>) {
+    fn squares_of(&self, k: usize, pad: usize) -> (Point2, usize, usize, Vec<u32>) {
         let k = k.max(1);
         let (cx, cy) = (self.nx.div_ceil(k), self.ny.div_ceil(k));
         let (sx, sy) = (cx + 2 * pad, cy + 2 * pad);
@@ -515,6 +484,95 @@ impl Grid {
         }
         let side = k as f64 * self.h;
         (Point2::new(self.x0 - pad as f64 * side, self.y0 - pad as f64 * side), sx, sy, n)
+    }
+}
+
+impl Grid {
+    /// The cells a side of the squares about `side` mm across.
+    fn square_cells(&self, side: f64) -> usize {
+        ((side / self.h).round() as usize).max(1)
+    }
+
+    /// The cells standing on the centre layer.
+    fn standing_cells(&self) -> usize {
+        self.bits.iter().take(self.lay).map(|w| w.count_ones() as usize).sum()
+    }
+}
+
+impl Stock for Grid {
+    fn cell(&self) -> f64 {
+        self.h
+    }
+
+    #[inline]
+    fn at(&self, p: Point2) -> bool {
+        self.at_bit(p)
+    }
+
+    #[inline]
+    fn load_upto(&self, cutter: &Cutter, c: Point2, u: Point2, most: f64) -> f64 {
+        let (rim, ends) = cutter.places();
+        let n = cutter.samples() as f64;
+        // The most places that may be met: `hit as f64 > most * n` is the
+        // same test as `hit > over` (a NaN `most` never gives up).
+        let m = most * n;
+        let over = if m < 0.0 { 0 } else if m < usize::MAX as f64 { m.floor() as usize } else { usize::MAX };
+        let hit = self.count_upto(rim, ends, c, u, over);
+        hit as f64 / n
+    }
+
+    fn cut(&mut self, a: Point2, b: Point2, rad: f64) -> f64 {
+        let n = self.cut_cells(a, b, rad) as f64;
+        n * self.h * self.h
+    }
+
+    fn clear(&self, a: Point2, b: Point2, rad: f64) -> bool {
+        self.capsule(a, b, rad).all(|(i, m)| self.bits[i] & m == 0)
+    }
+
+    fn mark(&self) -> usize {
+        self.log.len()
+    }
+
+    fn undo(&mut self, mark: usize) {
+        while self.log.len() > mark {
+            if let Some((i, old)) = self.log.pop() {
+                self.bits[i] = old;
+            }
+        }
+    }
+
+    fn keep(&mut self) {
+        self.log.clear();
+    }
+
+    fn standing(&self) -> usize {
+        self.standing_cells()
+    }
+
+    /// The cells standing on the safe layer: any stock may stand in them.
+    fn standing_safe(&self) -> usize {
+        self.bits.iter().skip(self.lay).map(|w| w.count_ones() as usize).sum()
+    }
+
+    fn square(&self, side: f64) -> f64 {
+        self.square_cells(side) as f64 * self.h
+    }
+
+    fn squares(&self, side: f64, pad: usize) -> Squares {
+        let k = self.square_cells(side);
+        let (o, sx, sy, counts) = self.squares_of(k, pad);
+        let full = u32::try_from(k.saturating_mul(k)).unwrap_or(u32::MAX);
+        Squares { o, side: k as f64 * self.h, sx, sy, counts, full }
+    }
+
+    fn bytes(&self) -> usize {
+        use std::mem::size_of;
+        (self.bits.capacity() + self.edge.capacity()) * size_of::<u64>()
+            + self.log.capacity() * size_of::<(usize, u64)>()
+            + self.spans.capacity() * size_of::<(usize, usize, usize)>()
+            + self.pts.capacity() * size_of::<Point2>()
+            + self.corners.capacity() * (size_of::<usize>() + size_of::<(u32, u32)>())
     }
 }
 
