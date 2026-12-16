@@ -14,7 +14,7 @@ use super::grid::{Grid, cell_for};
 use super::link::{self, Entry, Feature, Link, LinkKind, Want};
 use super::loops;
 use super::overlap::Cutter;
-use super::path::{End, INSET, Law, RADIUS_TOL, Start, Steer, densified, head_holds, min_radius, smoothed_holding};
+use super::path::{End, INSET, Law, Pose, RADIUS_TOL, Start, Steer, densified, head_holds, min_radius, smoothed_holding};
 use super::stock::{Squares, Stock};
 
 /// The steering turn (mm) where no minimum cutting radius is asked: the
@@ -154,9 +154,6 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     let turn = rho.map_or(FREE_TURN, |m| m + STEP * STEP / (8.0 * m) + RADIUS_TOL);
     // Under a minimum radius the walks are drawn to its arc tolerance.
     let dense = ask.tune.min_radius.map(crate::machining2d::min_turn::fine);
-    // Study knob (phase 3, experiment A): `CAMCRAFT_STEER_TARGET_DROP` (of D)
-    // steers under the asked load, the limit unchanged. Off by default.
-    let load = load - std::env::var("CAMCRAFT_STEER_TARGET_DROP").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
     let law = Law { r, target: load, limit: ask.limit, bite: ask.bite, turn, climb: ask.climb, step: STEP };
     if !(load.is_finite() && load > law.bite && load <= law.limit && turn.is_finite() && turn > 0.0) {
         return Err(format!("the steered plan needs a load over the bite and up to the limit, and a turn above 0 (load {load}, turn {turn})"));
@@ -200,6 +197,13 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     let mut stop: Option<Stop> = None;
     // The components of the legal centres, read when first needed.
     let mut split_legal: Option<Vec<Piece>> = None;
+    // Change D (phase 3, with the arc front on and `CAMCRAFT_STEER_RESUME`):
+    // a pass whose re-walk read over the limit keeps its walked prefix, and
+    // the next pass is steered on from the prefix's end (and in its
+    // direction) instead of a new start.
+    let resume_on = arcfront_on() && std::env::var_os("CAMCRAFT_STEER_RESUME").is_some();
+    let mut resume: Option<(Start, bool)> = None;
+    let mut resumed_passes = 0usize;
     loop {
         crate::cancel::check().map_err(|e| e.to_string())?;
         // Plain passes cannot clear here: loops down the lane, where one is.
@@ -336,6 +340,14 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                 }
             }
         }
+        let mut resumed_against: Option<bool> = None;
+        if forced.is_none()
+            && let Some((s0, ag)) = resume.take()
+        {
+            forced = Some(s0);
+            resumed_against = Some(ag);
+            resumed_passes += 1;
+        }
         let want = Want { grid: &grid, fence: &fence, hard: &hard, r, climb: law.climb, tool, banned: &banned, ban: BAN };
         let mut found = if forced.is_some() { None } else { link::start(&want) };
         // No start in the asked direction is reached at the floor: one
@@ -348,6 +360,9 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                 found = Some(f);
                 against = true;
             }
+        }
+        if let Some(ag) = resumed_against {
+            against = ag;
         }
         let s = match found {
             _ if forced.is_some() => match forced {
@@ -497,6 +512,7 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
         // apart), walked under the limit; else its raw path up to its first
         // chord over the limit, and the pass ends there.
         let mut done = Barrier::default();
+        let mut short_end: Option<Start> = None;
         let mut got: Vec<(Vec<Point2>, Vec<f64>, Option<Link>)> = Vec::new();
         let mut from = tool;
         for (i, piece) in &parts {
@@ -555,6 +571,14 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
             };
             done.add(&pts);
             from = pts.last().copied().unwrap_or(from);
+            if last
+                && let [.., p0, p1] = pts[..]
+            {
+                let l = (p1.x - p0.x).hypot(p1.y - p0.y);
+                if l > 1e-9 {
+                    short_end = Some(Start { pose: Pose { p: p1, u: Point2::new((p1.x - p0.x) / l, (p1.y - p0.y) / l) }, straight: 0.0 });
+                }
+            }
             got.push((pts, loads, into));
             if last {
                 break;
@@ -659,6 +683,12 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
             let end = if k + 1 == n { raw.end } else { End::Wall };
             walks.push(Walk { pts, loads, end, against, loops: 0, spans: Vec::new() });
         }
+        if resume_on {
+            resume = short_end.map(|s0| (s0, against));
+        }
+    }
+    if resumed_passes > 0 {
+        notes.push(format!("{resumed_passes} passes were steered on from where a pass's walk read over the limit"));
     }
     if let Some(e) = refused.filter(|_| walks.is_empty()) {
         // Nothing could be cut at all: the plan is refused by that name.
