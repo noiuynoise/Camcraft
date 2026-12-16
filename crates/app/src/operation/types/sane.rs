@@ -170,7 +170,8 @@ impl OpParams {
                     corner_relief.validate().err().map(|e| e.to_string())
                 }
             }),
-            OpParams::SteeredAdaptive2D { tune, .. } => tune_refusal("Steered 2D Adaptive", tune, None, &crate::machining2d::CornerRelief::default()),
+            OpParams::SteeredAdaptive2D { tune, stock_to_leave, .. } => tune_refusal("Steered 2D Adaptive", tune, None, &crate::machining2d::CornerRelief::default())
+                .or_else(|| tune.smoothing_refusal(*stock_to_leave).map(|why| format!("Steered 2D Adaptive: {why}"))),
             // #3828: the entry word; #3360 x #2830: one helix per hole has
             // no ring order; #3828 x #2830: the helix is the hole's entry.
             OpParams::Bore { strategy, pass_start, entry, .. } => Self::bore_entry_refusal(*entry)

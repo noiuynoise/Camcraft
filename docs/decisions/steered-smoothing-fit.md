@@ -71,3 +71,28 @@ cut for 122 mm "in cut"). An arc now counts its own length
 **Known red on the base.** `adaptive3d::heavy::wedge_passes_do_not_stop_short`
 fails on `andrew-main` without this change (the same passes stop short by
 the same shares), so it is no evidence for or against this change.
+
+## #steered-smoothing-tolerance - The smoothing budget is an op setting, held to the stock to leave
+
+**Decided.** Steered 2D Adaptive carries `AdaptiveTune::smoothing` (project
+key `path_smoothing_tolerance`, the page's "Path smoothing tolerance"):
+unset is the fit's own 2.5 um, and every earlier file reads the same and
+keeps its digest. A value is refused outside 0.001 to 0.05 mm, and a value
+over 2.5 um is refused unless the op leaves four times it as stock
+(`AdaptiveTune::smoothing_refusal`), by name, when the op is checked.
+
+**Why.** The fit budget is a quarter of the chord tolerance because the
+plan is itself a tessellation; a smoothed walk may stand its whole budget
+nearer the wall. With stock to leave the roughing error is spent out of
+that stock, and the same quarter keeps it there. With none, the budget
+stays what the fit always had.
+
+**Measured (fixture G, 1626 moves at 2.5 um).** 1377 at 5 um, 1344 at
+10 um, 1395 at 20 um: the curves of a steered pass ease continuously, so a
+wider budget buys little past 5 um. The setting is for a control that
+needs the last tenth, not a second big lever.
+
+**Dropped.** Tying the lead fans' sagitta (`vlead::FAN_SAGITTA`, already
+2.5 um, about 12 chords for a 1 mm lead) to the setting, and posting the XY
+lead as one G2/G3: the leads are proved on their chords on the replayed
+grid, and both change what that proof reads.

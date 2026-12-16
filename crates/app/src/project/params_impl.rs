@@ -361,6 +361,7 @@ impl ParamsDto {
                 vertical_lead_in: tune.vlead_in,
                 vertical_lead_out: tune.vlead_out,
                 xy_lead_radius: tune.xy_lead,
+                path_smoothing_tolerance: tune.smoothing,
                 optimal_load_width: tune.load_width,
                 tilt: (*tilt).map(Into::into),
                 pass_start: (*pass_start).into(),
@@ -1917,6 +1918,7 @@ impl ParamsDto {
                 vertical_lead_in,
                 vertical_lead_out,
                 xy_lead_radius,
+                path_smoothing_tolerance,
                 optimal_load_width,
                 tilt,
                 pass_start,
@@ -1951,6 +1953,7 @@ impl ParamsDto {
                     vlead_out: *vertical_lead_out,
                     xy_lead: *xy_lead_radius,
                     load_width: *optimal_load_width,
+                    smoothing: *path_smoothing_tolerance,
                 },
                 tilt: (*tilt).map(Into::into),
                 pass_start: (*pass_start).into(),
@@ -3241,6 +3244,27 @@ mod vlead_file_law {
         assert!(s.contains("\"xy_lead_radius\":0.0"), "{s}");
         let back: ParamsDto = serde_json::from_str(&s).expect("read");
         assert!(matches!(back.to_params(), OpParams::SteeredAdaptive2D { tune, .. } if tune.xy_lead == Some(0.0)));
+    }
+
+    /// The smoothing tolerance: unset stays absent in the file (every
+    /// earlier file reads the same); set survives a round trip.
+    #[test]
+    fn the_file_carries_the_smoothing_tolerance_only_when_set() {
+        let with = |v: Option<f64>| {
+            let mut p = adaptive(None, None);
+            if let OpParams::SteeredAdaptive2D { tune, .. } = &mut p {
+                tune.smoothing = v;
+            }
+            p
+        };
+        let s = serde_json::to_string(&ParamsDto::from_params(&with(None))).expect("json");
+        assert!(!s.contains("path_smoothing_tolerance"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::SteeredAdaptive2D { tune, .. } if tune.smoothing.is_none()));
+        let s = serde_json::to_string(&ParamsDto::from_params(&with(Some(0.01)))).expect("json");
+        assert!(s.contains("\"path_smoothing_tolerance\":0.01"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::SteeredAdaptive2D { tune, .. } if tune.smoothing == Some(0.01)));
     }
 
     /// The optimal load width, on both 2D Adaptive kinds: absent in an
