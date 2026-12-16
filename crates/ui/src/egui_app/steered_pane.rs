@@ -26,6 +26,8 @@ pub(super) struct SteeredDraft<'a> {
     pub(super) tune: &'a mut camcraft_app::links::AdaptiveTune,
     pub(super) tilt: &'a mut Option<Tilt>,
     pub(super) pass_start: &'a mut camcraft_app::machining2d::PassStart,
+    /// The op's tool diameter (mm), over which the load reads as a length.
+    pub(super) tool_d: Option<f64>,
 }
 
 const TAG: &str = "steered";
@@ -44,7 +46,7 @@ pub(super) fn steered_pane(ui: &mut Ui, world: &flecs_ecs::prelude::World, op_ct
     } else if tab == SEC_PASSES {
         super::pass_start_row::pass_start_row(ui, TAG, d.pass_start);
         prop_row(ui, "Stock to leave", |ui| num(ui, u, d.stock_to_leave));
-        super::load_field::optimal_load_field(ui, d.optimal_load);
+        super::load_field::optimal_load_length_field(ui, u, d.optimal_load, d.tune, d.tool_d);
         hint(ui, "a path steered to hold the optimal load; it enters from the air on a vertical arc, or helixes into material, and meets each pass on an XY lead arc");
         super::adaptive_tune_rows::steered_passes_rows(ui, u, d.tune);
     } else if tab == SEC_LEADS {

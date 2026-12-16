@@ -121,6 +121,7 @@ pub(super) fn settle(entities: &mut [EntityDto], from: u32) -> Vec<String> {
             min_cutting_radius: None,
             microlift_height: None,
             link_feed: None,
+            optimal_load_width: None,
             blend_turns,
             blend_radius,
             // #1446: the Pocket's rest group is not carried (noted above):

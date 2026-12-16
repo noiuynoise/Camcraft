@@ -50,11 +50,23 @@ fn only_the_steered_op_sets_the_lead_law() {
     let mut p = crate::operation::seed_params(kind);
     let OpParams::SteeredAdaptive2D { optimal_load, .. } = &mut p else { panic!("not steered") };
     *optimal_load = 0.2;
-    let law = super::steered_lead_law(&p).map(|l| l.load);
+    let law = super::steered_lead_law(&p, 10.0).map(|l| l.load);
     assert!(law.is_some_and(|l| (l - 0.2 * (1.0 + crate::pathkernel::load::PLAN_TOL)).abs() < 1e-12), "{law:?}");
     let mut a = super::rest_op_tests::adaptive(None);
     if let OpParams::Adaptive2D { optimal_load, .. } = &mut a {
         *optimal_load = 0.2;
     }
-    assert!(super::steered_lead_law(&a).is_none());
+    assert!(super::steered_lead_law(&a, 10.0).is_none());
+}
+
+/// A load set as a width reads over the tool diameter in the lead law.
+#[test]
+fn the_steered_lead_law_reads_a_load_width_over_the_tool() {
+    let kind = crate::operation::KindInfo::ALL.iter().position(|k| k.ty == crate::operation::OpType::SteeredAdaptive2D).expect("registered");
+    let mut p = crate::operation::seed_params(kind);
+    let OpParams::SteeredAdaptive2D { optimal_load, tune, .. } = &mut p else { panic!("not steered") };
+    *optimal_load = 0.2;
+    tune.load_width = Some(1.0);
+    let law = super::steered_lead_law(&p, 8.0).map(|l| l.load);
+    assert!(law.is_some_and(|l| (l - 0.125 * (1.0 + crate::pathkernel::load::PLAN_TOL)).abs() < 1e-12), "{law:?}");
 }

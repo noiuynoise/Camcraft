@@ -44,11 +44,12 @@ pub fn tabulated(kind: ToolKind) -> bool {
 }
 
 /// The operation's adaptive load (ae/D) where it rides one: the
-/// constant-engagement ladders, whose radial width IS the load.
+/// constant-engagement ladders, whose radial width IS the load. `d` is the
+/// tool diameter (mm), over which a 2D Adaptive load set as a width reads.
 #[must_use]
-pub fn adaptive_load(p: &OpParams) -> Option<f64> {
+pub fn adaptive_load(p: &OpParams, d: f64) -> Option<f64> {
     match p {
-        OpParams::Adaptive2D { optimal_load, .. } | OpParams::SteeredAdaptive2D { optimal_load, .. } => Some(*optimal_load),
+        OpParams::Adaptive2D { optimal_load, tune, .. } | OpParams::SteeredAdaptive2D { optimal_load, tune, .. } => Some(tune.load(*optimal_load, d)),
         OpParams::Pocket { strategy: PocketStrategy::Adaptive, optimal_load, .. }
         | OpParams::Pocket3D { strategy: PocketStrategy::Adaptive, optimal_load, .. }
         | OpParams::MultiAxisRough { strategy: PocketStrategy::Adaptive, optimal_load, .. } => {
@@ -68,7 +69,7 @@ pub fn engagement(p: &OpParams, d: f64) -> Option<(f64, f64)> {
     if !(d.is_finite() && d > 0.0) {
         return None;
     }
-    if let Some(load) = adaptive_load(p) {
+    if let Some(load) = adaptive_load(p, d) {
         let ap = match p {
             OpParams::Adaptive2D { stepdown, .. } | OpParams::SteeredAdaptive2D { stepdown, .. }
             | OpParams::Pocket { stepdown, .. }
@@ -250,7 +251,7 @@ pub fn suggest(world: &World, name: &str) -> Result<Suggestion, String> {
         .ok_or_else(|| format!("tool {} states no tool material (HSS or carbide)", op.tool))?;
     let z = tool.flutes.ok_or_else(|| format!("tool {} states no flute count", op.tool))?;
     let (machine, default) = crate::cutting_limits::judged_machine(world, op.setup.as_deref());
-    let mut s = compute(&op.tool, &tool, z, tm, material, adaptive_load(&op.params), machine.as_ref())?;
+    let mut s = compute(&op.tool, &tool, z, tm, material, adaptive_load(&op.params, tool.diameter), machine.as_ref())?;
     if default {
         for n in &mut s.notes {
             *n = n.replace("the machine's", "the default machine's");

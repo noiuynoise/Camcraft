@@ -8,6 +8,8 @@ use camcraft_app::machining2d::PocketStrategy;
 
 const STEPOVER: &str = "Stepover";
 const LOAD: &str = "Optimal load (% of D)";
+/// 2D Adaptive enters the same load as a length beside its tool.
+const LOAD_LENGTH: &str = "Optimal load";
 
 fn passes_with(harness: &mut Harness<'static, ShellUi>, strategy: PocketStrategy) -> (usize, usize) {
     if let OpParams::Pocket { strategy: s, .. } = &mut harness.state_mut().state.op_ui.params {
@@ -41,7 +43,7 @@ fn the_pocket_passes_tab_shows_only_the_step_its_strategy_reads() {
     harness.state_mut().state.op_tab = passes;
     harness.run();
     assert_eq!(
-        (harness.query_all_by_label(STEPOVER).count(), harness.query_all_by_label(LOAD).count()),
+        (harness.query_all_by_label(STEPOVER).count(), harness.query_all_by_label(LOAD_LENGTH).count()),
         (0, 1),
         "2D Adaptive steps by the load, never the stepover"
     );

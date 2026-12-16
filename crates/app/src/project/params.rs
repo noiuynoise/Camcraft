@@ -294,6 +294,10 @@ pub enum ParamsDto {
         /// landing; absent is the cutting `feed` - no version step.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         link_feed: Option<f64>,
+        /// The optimal load as a width ae (mm); absent reads `optimal_load`
+        /// (ae/D), every earlier file - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        optimal_load_width: Option<f64>,
         /// #1733 arc turns: absent (written only when ON) is the sharp
         /// walk every earlier file held - no version step.
         #[serde(default, skip_serializing_if = "is_false")]
@@ -369,6 +373,10 @@ pub enum ParamsDto {
         /// XY lead radius (mm), in and out; absent is the default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         xy_lead_radius: Option<f64>,
+        /// The optimal load as a width ae (mm); absent reads `optimal_load`
+        /// (ae/D), every earlier file - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        optimal_load_width: Option<f64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tilt: Option<TiltDto>,
         #[serde(default, skip_serializing_if = "PassStartDto::is_auto")]

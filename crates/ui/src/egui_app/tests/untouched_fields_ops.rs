@@ -43,9 +43,10 @@ fn adaptive_optimal_load_left_untouched_keeps_the_draft() {
     h.state_mut().state.op_ui.params = params;
     h.state_mut().state.op_tab = super::super::op_tabs::SEC_PASSES;
     h.run_steps(3);
-    pin(&mut h, super::super::load_field::OPTIMAL_LOAD_LABEL);
-    let (OpParams::Adaptive2D { optimal_load, .. } | OpParams::SteeredAdaptive2D { optimal_load, .. }) = &h.state().state.op_ui.params else { panic!("2D Adaptive draft") };
+    pin(&mut h, super::super::load_field::OPTIMAL_LOAD_LENGTH_LABEL);
+    let (OpParams::Adaptive2D { optimal_load, tune, .. } | OpParams::SteeredAdaptive2D { optimal_load, tune, .. }) = &h.state().state.op_ui.params else { panic!("2D Adaptive draft") };
     assert_eq!(optimal_load.to_bits(), LOAD.to_bits(), "the load is not re-rounded");
+    assert_eq!(tune.load_width, None, "no width is stored without an edit");
 }
 
 /// The spindle speed as rpm and as surface speed: the surface speed shows

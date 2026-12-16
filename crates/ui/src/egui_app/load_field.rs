@@ -41,6 +41,51 @@ pub(super) fn optimal_load_field(ui: &mut Ui, load: &mut f64) {
     super::layout::hint(ui, LOAD_SETS_STEP);
 }
 
+/// The length form's label: the radial width ae in the document's unit.
+pub(super) const OPTIMAL_LOAD_LENGTH_LABEL: &str = "Optimal load";
+
+/// 2D Adaptive's Passes tab: the load entered and stored as a length, the
+/// radial width ae in the document's unit (`AdaptiveTune::load_width`).
+/// A file from before the width keeps its ratio `load` (ae/D) until the
+/// field is edited: it shows as `load x tool_d` and the first edit stores
+/// the width. As in [`optimal_load_field`], the draft is written only when
+/// the user moved the number (#5038). With neither a width nor a tool to
+/// convert through, the percent form edits the ratio.
+pub(super) fn optimal_load_length_field(
+    ui: &mut Ui,
+    u: camcraft_app::units::Unit,
+    load: &mut f64,
+    tune: &mut camcraft_app::links::AdaptiveTune,
+    tool_d: Option<f64>,
+) {
+    let d = tool_d.filter(|d| d.is_finite() && *d > 0.0);
+    let Some(mut ae) = tune.load_width.or(d.map(|d| *load * d)) else {
+        optimal_load_field(ui, load);
+        super::layout::hint(ui, "select a tool to enter the load as a length");
+        return;
+    };
+    let changed = super::layout::prop_row(ui, OPTIMAL_LOAD_LENGTH_LABEL, |ui| super::fields::num_changed(ui, u, &mut ae));
+    if changed {
+        tune.load_width = Some(ae);
+    }
+    if let Some(d) = d {
+        let ratio = tune.load(*load, d);
+        super::layout::hint(
+            ui,
+            &format!(
+                "radial width ae of the cut = {:.1}% of the {} {} tool - about {:.1}° of cutter contact (acos(1 - 2 ae/D)); at most half the diameter",
+                ratio * 100.0,
+                camcraft_app::units::len(d, u, 3),
+                u.suffix(),
+                degrees_of_load(ratio)
+            ),
+        );
+    } else {
+        super::layout::hint(ui, "radial width ae of the cut; at most half the tool diameter");
+    }
+    super::layout::hint(ui, LOAD_SETS_STEP);
+}
+
 /// Said under every Optimal load field (#1512): the load is the step, so
 /// the page shows no Stepover beside it.
 pub(super) const LOAD_SETS_STEP: &str =

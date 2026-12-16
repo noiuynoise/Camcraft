@@ -166,6 +166,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             corner_relief,
             tilt,
             Some(pass_start),
+            cx.tool_diameter,
         ),
         // Steered 2D Adaptive: its own page, with only the rows its plan reads.
         OpParams::SteeredAdaptive2D {
@@ -211,6 +212,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
                 tune,
                 tilt,
                 pass_start,
+                tool_d: cx.tool_diameter,
             },
         ),
         OpParams::Offset2D {
@@ -254,6 +256,7 @@ pub(super) fn fields(ui: &mut Ui, world: &World, params: &mut OpParams, cx: &mut
             corner_relief,
             tilt,
             Some(pass_start),
+            cx.tool_diameter,
         ),
         _ => {}
     }
