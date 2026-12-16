@@ -56,3 +56,47 @@ fn an_untouched_fine_stepdown_keeps_the_draft() {
     let OpParams::Adaptive3D { fine_stepdown, .. } = &h.state().state.op_ui.params else { panic!("3D Adaptive draft") };
     assert_eq!(fine_stepdown.to_bits(), FINE.to_bits(), "the fine stepdown is not re-rounded");
 }
+
+/// Evidence for the phase 3 review: the shell with a 3D Adaptive in the
+/// operation list, its Heights, Passes, Feeds and Geometry tabs. Opt-in: an
+/// ignored test that writes PNGs only when `CAMCRAFT_ADAPTIVE3D_SHOTS_OUT`
+/// names a folder.
+#[test]
+#[ignore = "evidence generator: opt-in with CAMCRAFT_ADAPTIVE3D_SHOTS_OUT"]
+fn render_adaptive3d_page_evidence() {
+    let _gpu = crate::headless_gpu::gpu_guard();
+    let Some(out) = std::env::var_os("CAMCRAFT_ADAPTIVE3D_SHOTS_OUT").map(std::path::PathBuf::from) else { return };
+    let _ = std::fs::create_dir_all(&out);
+    let mut h = Harness::builder().with_size(Vec2::new(1366.0, 860.0)).build_ui_state(frame, ShellUi::seeded());
+    h.run_steps(2);
+    let (tool, src) = {
+        let st = &h.state().state;
+        let e = model::find_by_name(&st.world, "Contour1").expect("the seed's op");
+        let op = model::operation_of(&st.world, &e).expect("op");
+        let model_src = match &op.src {
+            SrcRef::Selection(items) => items.first().map(|g| SrcRef::Entity(g.entity.clone())).unwrap_or_else(|| op.src.clone()),
+            other => other.clone(),
+        };
+        (op.tool.clone(), model_src)
+    };
+    let mut params = camcraft_app::operation::seed_params(kind(OpType::Adaptive3D));
+    if let OpParams::Adaptive3D { stepdown, fine_stepdown, stock_to_leave, axial_stock_to_leave, .. } = &mut params {
+        *stepdown = 10.0;
+        *fine_stepdown = 2.0;
+        *stock_to_leave = 0.3;
+        *axial_stock_to_leave = 0.15;
+    }
+    let name = "3D Adaptive1".to_owned();
+    let st = &mut h.state_mut().state;
+    st.pending.push_back(CommandKind::CreateOperation { name: name.clone(), tool, src, params });
+    st.pending.push_back(CommandKind::Select(Some(name.clone())));
+    st.ui_target = UiTarget::Operation(name);
+    h.run_steps(4);
+    for tab in ["Heights", "Passes", "Feeds", "Geometry", "Lead in / Lead out"] {
+        let at = super::super::op_tabs::SECTIONS.iter().position(|s| *s == tab).unwrap_or(0);
+        h.state_mut().state.op_tab = at;
+        h.run_steps(4);
+        let file = tab.to_ascii_lowercase().replace([' ', '/'], "_").replace("__", "_");
+        h.render().expect("render").save(out.join(format!("adaptive3d_{file}.png"))).expect("save image");
+    }
+}
