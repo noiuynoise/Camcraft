@@ -11,6 +11,13 @@
 //! due to become a setting or go once the comparison is in. With
 //! `CAMCRAFT_STEER_ARCFRONT_CHECK` set as well, the front checks its
 //! invariants after every cut and the plan notes the first failures.
+//!
+//! Study knobs (phase 3, why passes end), all off by default:
+//! `CAMCRAFT_STEER_STATS` builds the front beside the grid even with the
+//! switch off (cut only, never read for loads) so the counters can read it;
+//! `CAMCRAFT_STEER_FRONT_STARTS` (experiment B) takes the stock a cut
+//! clears, and so a step's fresh-stock test and a start's barren test, from
+//! the front, and refuses a start the front reads no load ahead of.
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
@@ -28,10 +35,20 @@ pub(in crate::machining2d) fn arcfront_on() -> bool {
     *ON.get_or_init(|| std::env::var("CAMCRAFT_STEER_ARCFRONT").is_ok_and(|v| !v.is_empty() && v != "0"))
 }
 
+/// Experiment B (see the module note).
+pub(in crate::machining2d) fn front_starts() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("CAMCRAFT_STEER_FRONT_STARTS").is_some())
+}
+
 /// The grid, and with the switch on the arc front beside it.
 pub(in crate::machining2d) struct Dual {
     pub grid: Grid,
     pub front: Option<ArcFront>,
+    /// The loads are read on the front (else the front, if any, is only cut).
+    pub loads_front: bool,
+    /// The cleared stock is the front's (experiment B).
+    pub cleared_front: bool,
     /// With the front on: the (grid, front) marks a mark names, by index.
     marks: RefCell<Vec<(usize, usize)>>,
     /// The front's failed invariant checks (the first few), and how many.
@@ -49,7 +66,7 @@ impl Dual {
             f.check = std::env::var_os("CAMCRAFT_STEER_ARCFRONT_CHECK").is_some();
             f
         });
-        Dual { grid, front, marks: RefCell::new(Vec::new()), faults: Vec::new(), fault_count: 0 }
+        Dual { grid, front, loads_front: false, cleared_front: false, marks: RefCell::new(Vec::new()), faults: Vec::new(), fault_count: 0 }
     }
 }
 
@@ -69,14 +86,16 @@ impl Stock for Dual {
     }
     #[inline]
     fn load_upto(&self, cutter: &Cutter, c: Point2, u: Point2, most: f64) -> f64 {
+        super::stats::with(|s| s.reads += 1);
         match &self.front {
-            Some(f) => f.load_upto_r(c, u, cutter.r, most),
-            None => self.grid.load_upto(cutter, c, u, most),
+            Some(f) if self.loads_front => f.load_upto_r(c, u, cutter.r, most),
+            _ => self.grid.load_upto(cutter, c, u, most),
         }
     }
     fn cut(&mut self, a: Point2, b: Point2, rad: f64) -> f64 {
+        let mut by_front = None;
         if let Some(f) = &mut self.front {
-            f.cut_rad(a, b, rad);
+            by_front = Some(f.cut_rad(a, b, rad));
             if let Some(e) = f.fault.take() {
                 self.fault_count += 1;
                 if self.faults.len() < 3 {
@@ -84,7 +103,11 @@ impl Stock for Dual {
                 }
             }
         }
-        self.grid.cut(a, b, rad)
+        let by_grid = self.grid.cut(a, b, rad);
+        match by_front {
+            Some(c) if self.cleared_front => c,
+            _ => by_grid,
+        }
     }
     fn clear(&self, a: Point2, b: Point2, rad: f64) -> bool {
         self.grid.clear(a, b, rad)

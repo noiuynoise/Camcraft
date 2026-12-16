@@ -9,7 +9,7 @@ use crate::geo2d::{Point2, Region};
 use super::super::zones::{Ask, Map};
 use super::barrier::{Barrier, first_crossing};
 use super::fence::Fence;
-use super::dual::{Dual, arcfront_on};
+use super::dual::{Dual, arcfront_on, front_starts};
 use super::grid::{Grid, cell_for};
 use super::link::{self, Entry, Feature, Link, LinkKind, Want};
 use super::loops;
@@ -154,6 +154,9 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     let turn = rho.map_or(FREE_TURN, |m| m + STEP * STEP / (8.0 * m) + RADIUS_TOL);
     // Under a minimum radius the walks are drawn to its arc tolerance.
     let dense = ask.tune.min_radius.map(crate::machining2d::min_turn::fine);
+    // Study knob (phase 3, experiment A): `CAMCRAFT_STEER_TARGET_DROP` (of D)
+    // steers under the asked load, the limit unchanged. Off by default.
+    let load = load - std::env::var("CAMCRAFT_STEER_TARGET_DROP").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
     let law = Law { r, target: load, limit: ask.limit, bite: ask.bite, turn, climb: ask.climb, step: STEP };
     if !(load.is_finite() && load > law.bite && load <= law.limit && turn.is_finite() && turn > 0.0) {
         return Err(format!("the steered plan needs a load over the bite and up to the limit, and a turn above 0 (load {load}, turn {turn})"));
@@ -161,7 +164,11 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     let hard = Fence::new(&map.legal)?;
     let inset = map.legal.offset_round(-INSET, 2.5e-4).map_err(|e| format!("inset: {e}"))?;
     let fence = Fence::new(&inset)?;
-    let mut grid = Dual::new(Grid::new(&map.reach, cell_for(TOL, 2.0 * r))?, &map.reach, r, arcfront_on());
+    let study = super::stats::on() || front_starts();
+    let mut grid = Dual::new(Grid::new(&map.reach, cell_for(TOL, 2.0 * r))?, &map.reach, r, arcfront_on() || study);
+    grid.loads_front = arcfront_on();
+    grid.cleared_front = front_starts();
+    let _ = super::stats::take();
     let cutter = Cutter::new(r, grid.cell());
     let cell = grid.cell();
     let initial = grid.standing().max(1);
@@ -393,6 +400,21 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                 }
             }
         };
+        // Study (phase 3): the most load ahead of the start, on the grid and
+        // on the front; under experiment B a start the front reads no bite
+        // ahead of is barren before it is steered.
+        let ahead = if study { ahead_of(&grid, &cutter, &s, r) } else { [0.0, 0.0] };
+        if front_starts() && went_in.is_none() && forced.is_none() && ahead[1] <= law.bite {
+            super::stats::with(|st| {
+                st.front_refused += 1;
+                if st.at_barren.len() < 12 {
+                    st.at_barren.push([ahead[0], ahead[1], -1.0, -1.0, 0.0, 0.0, -1.0]);
+                }
+            });
+            banned.push(s.pose.p);
+            (barren_row, barren) = (barren_row + 1, barren + 1);
+            continue;
+        }
         let mark_in = grid.mark();
         if let Some((_, (c, rad))) = went_in {
             grid.cut(c, c, rad);
@@ -403,11 +425,19 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
             None => (!walks.is_empty()).then(|| link::link(&grid, &hard, r, tool, s.pose.p)),
         };
         let before = grid.standing();
+        let before_front = grid.front.as_ref().map(|f| f.area());
         let mark = grid.mark();
         let entered = went_in.is_some();
         let law = Law { climb: law.climb != against, ..law };
         let mut st = Steer { grid: &mut grid, cutter: &cutter, fence: &fence, hard: &hard, law, barrier: Some(&barrier) };
         let raw = st.pass(&s);
+        let raw_n = raw.pts.len();
+        let raw_end = match raw.end {
+            End::OutOfCut => 0.0,
+            End::Full => 1.0,
+            End::Wall => 2.0,
+            End::Cap => 3.0,
+        };
         st.grid.undo(mark);
         // A start stands behind the last track: on its way in the pass
         // crosses it, and may graze a sliver left along it. Once it cuts
@@ -534,7 +564,44 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                 break;
             }
         }
-        let cleared = before.saturating_sub(grid.standing()) as f64 * cell * cell;
+        let got_n = got.len();
+        let got_pts: usize = got.iter().map(|g| g.0.len()).sum();
+        let cleared_grid = before.saturating_sub(grid.standing()) as f64 * cell * cell;
+        let cleared_front = before_front.zip(grid.front.as_ref()).map_or(-1.0, |(b, f)| b - f.area());
+        let cleared = if front_starts() { cleared_front } else { cleared_grid };
+        if study {
+            let barren_now = got.is_empty() || cleared < MIN_CLEAR;
+            super::stats::with(|st| {
+                st.starts += 1;
+                if barren_now {
+                    st.barren += 1;
+                    let kind = if raw_n <= 1 { 0 } else if got_n == 0 { 1 } else { 2 };
+                    if let Some(n) = st.barren_kind.get_mut(kind) {
+                        *n += 1;
+                    }
+                    let place = ((s.pose.p.x * 100.0).round() as i64, (s.pose.p.y * 100.0).round() as i64);
+                    if !st.barren_places.contains(&place) {
+                        st.barren_places.push(place);
+                    }
+                    if ahead[1] > law.bite {
+                        st.barren_bite_ahead += 1;
+                    }
+                    if st.at_barren.len() < 12 {
+                        st.at_barren.push([ahead[0], ahead[1], cleared_grid, cleared_front, raw_n as f64, got_n as f64, raw_end]);
+                    }
+                } else {
+                    st.kept += 1;
+                    st.kept_raw_pts += raw_n;
+                    st.kept_walk_pts += got_pts;
+                    st.kept_split += usize::from(split_any);
+                    st.kept_ahead[0] += ahead[0];
+                    st.kept_ahead[1] += ahead[1];
+                }
+                if cleared_front >= 0.0 && (cleared_grid < MIN_CLEAR) != (cleared_front < MIN_CLEAR) {
+                    st.disagree += 1;
+                }
+            });
+        }
         if got.is_empty() || cleared < MIN_CLEAR {
             grid.undo(mark_in);
             if let Some(p) = by_piece.and_then(|i| split_legal.as_ref().and_then(|ps| ps.get(i))) {
@@ -695,6 +762,13 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                 }
             }
         }
+    }
+    if super::stats::on() {
+        let line = super::stats::take().line();
+        // The study reads the counters of plans run deep inside other
+        // generators (the 3D levels) from here too.
+        eprintln!("steer study: area {:.1} mm2: {line}", area.area());
+        notes.push(line);
     }
     if grid.fault_count > 0 {
         notes.push(format!("ARC FRONT: {} failed invariant checks; first: {}", grid.fault_count, grid.faults.join(" | ")));
@@ -878,4 +952,22 @@ fn trimmed_heads(mut lp: loops::Loops, l: &[f64], clear: impl Fn(Point2) -> bool
         }
     }
     lp
+}
+
+/// The most load ahead of a start (2r + 1.5 mm along its heading, every
+/// quarter mm) read on the grid and on the front (0 without one): the
+/// study's reading of what a start meets (phase 3).
+fn ahead_of(d: &Dual, cutter: &Cutter, s: &Start, r: f64) -> [f64; 2] {
+    let u = s.pose.u;
+    let n = ((2.0 * r + 1.5) / 0.25).ceil() as usize;
+    let mut out = [0.0f64; 2];
+    for k in 1..=n {
+        let t = 0.25 * k as f64;
+        let p = Point2::new(s.pose.p.x + t * u.x, s.pose.p.y + t * u.y);
+        out[0] = out[0].max(d.grid.load_upto(cutter, p, u, f64::INFINITY));
+        if let Some(f) = &d.front {
+            out[1] = out[1].max(f.load_upto_r(p, u, cutter.r, f64::INFINITY));
+        }
+    }
+    out
 }

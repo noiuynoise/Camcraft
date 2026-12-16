@@ -472,7 +472,7 @@ fn small_tool_plate_report() {
         p.limit,
         x
     );
-    for n in p.notes.iter().filter(|n| n.contains("ARC FRONT") || n.contains("capped") || n.contains("no start")) {
+    for n in p.notes.iter().filter(|n| n.contains("ARC FRONT") || n.contains("capped") || n.contains("no start") || n.starts_with("STATS")) {
         println!("  {n}");
     }
 }

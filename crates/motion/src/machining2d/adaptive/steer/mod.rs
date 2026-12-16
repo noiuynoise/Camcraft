@@ -22,6 +22,7 @@ mod loops;
 pub(in crate::machining2d) mod overlap;
 pub(in crate::machining2d) mod path;
 pub(in crate::machining2d) mod plan;
+pub(in crate::machining2d) mod stats;
 pub(in crate::machining2d) mod stock;
 
 #[cfg(test)]
