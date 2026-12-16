@@ -546,6 +546,49 @@ fn over_link_in_stock_is_refused_with_the_proof() {
     assert!(matches!(&proved, Err(e) if e.contains("return onto item") && e.contains("feed link in stock")), "{:?}", proved.err());
 }
 
+/// A floor link whose footprint leaves the cut before it and runs into
+/// standing stock posts high with the proof, though the plan's 1 mm cells
+/// cannot see so thin a stand; one that keeps inside the cut stays at the
+/// floor. Walk 0 clears `|y| <= R` and walk 1 is not yet cut: a link that
+/// bows `h` off walk 0's line meets `h - SIDE_FILM` of stock.
+#[test]
+fn floor_link_into_standing_stock_goes_high_with_the_proof() {
+    let (_, stock, plan) = hand();
+    let leg = |a: Point2, b: Point2| Leg { a, za: 0.0, b, zb: 0.0 };
+    let bowed = |h: f64| {
+        let mut p = plan.clone();
+        let (a, m, b) = (Point2::new(5.0, 0.0), Point2::new(7.0, h), Point2::new(9.0, 0.0));
+        p.links[0].1.legs = vec![leg(a, m), leg(m, b)];
+        p
+    };
+    let via = |p: &Plan| match mapped_on(p, &stock, 1.0, Rule::Tail, Some(R)) {
+        Ok((_, vias, _)) => vias[1].clone(),
+        Err(e) => panic!("maps: {e}"),
+    };
+    assert!(matches!(via(&plan), Via::Floor(_)), "the hand link runs inside walk 0's cut");
+    assert!(matches!(via(&bowed(0.01)), Via::Floor(_)), "10 um off the line is inside the footprint's film");
+    assert_eq!(via(&bowed(0.05)), Via::FloorHigh, "50 um off the line runs through 32 um of stock");
+    // Without the proof (no tool radius to read by) the plan maps as the
+    // planner linked it.
+    let plain = mapped(&bowed(0.05), &stock, 1.0, Rule::Tail).map(|m| m.1[1].clone());
+    assert!(matches!(plain, Ok(Via::Floor(_))), "{plain:?}");
+}
+
+/// A floor link across a piece of stock no walk before it cut (a piece the
+/// plan could not enter) posts high with the proof.
+#[test]
+fn floor_link_over_an_uncut_piece_goes_high_with_the_proof() {
+    let (_, stock, mut plan) = hand();
+    // Walk 1 is reached the long way round, over stock walk 0 never cut.
+    let leg = |a: Point2, b: Point2| Leg { a, za: 0.0, b, zb: 0.0 };
+    let way = [Point2::new(5.0, 0.0), Point2::new(5.0, 20.0), Point2::new(9.0, 20.0), Point2::new(9.0, 0.0)];
+    plan.links[0].1.legs = way.windows(2).map(|w| leg(w[0], w[1])).collect();
+    match mapped_on(&plan, &stock, 1.0, Rule::Tail, Some(R)) {
+        Ok((_, vias, _)) => assert_eq!(vias[1], Via::FloorHigh),
+        Err(e) => panic!("maps: {e}"),
+    }
+}
+
 #[test]
 fn over_link_in_air_keeps_three_lifts_with_the_proof() {
     let (_, stock, plan) = hand();

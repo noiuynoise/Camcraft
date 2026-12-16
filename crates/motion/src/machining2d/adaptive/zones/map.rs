@@ -73,7 +73,10 @@ fn rect(lo: Point2, hi: Point2) -> Result<Region, ZoneError> {
 /// [`Map::new`], #6102.)
 pub fn pieces(reg: &Region) -> Result<Vec<Region>, ZoneError> {
     let (outers, holes): (Vec<&Loop>, Vec<&Loop>) = reg.loops().iter().partition(|l| l.area() > 0.0);
-    let shells = outers.iter().map(|o| Region::new(vec![(*o).clone()])).collect::<Result<Vec<_>, _>>()?;
+    // A shell of a boolean's output may touch itself at a vertex (a needle
+    // on a tessellated wall): read as sliced output, its even-odd pieces
+    // are its fill, not a refusal.
+    let shells = outers.iter().map(|o| Region::from_slices(vec![(*o).clone()])).collect::<Result<Vec<_>, _>>()?;
     let mut cut: Vec<Region> = vec![Region::empty(); shells.len()];
     // A hole goes to the smallest shell that holds all of it, by area: a
     // vertex of the hole may lie on its shell (T's diamond touches the
@@ -141,7 +144,10 @@ impl Map {
         let spiral_all = reach.intersect(&wide.offset(r)?)?;
         // The two follow a curved wall with differently rounded arc
         // polygons: their difference is mostly material slivers (#6102).
-        let rest = reach.difference(&spiral_all)?.without_outer_slivers(SLIVER)?;
+        // ... and needles pinched into a loop at its own vertices (a 3D
+        // Adaptive level on a STEP part, where the reach follows a
+        // tessellated slice).
+        let rest = reach.difference(&spiral_all)?.without_outer_slivers(SLIVER)?.without_pinched_slivers(SLIVER)?;
         let mut troch = Vec::new();
         for p in pieces(&rest)? {
             // A neck has its own centre lane: the tool passes through it.

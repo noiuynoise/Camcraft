@@ -294,3 +294,32 @@ fn dump_phase2() {
         panic!("{out}: {e}");
     }
 }
+
+/// A coarse level on a part whose stock is only a thin margin past it
+/// (a field report: a block with a tall slanted face, Top Z at the model
+/// top, a 3 mm margin of stock round it). Prints what each level did.
+#[test]
+#[ignore = "heavy: the real steered planner on a thin stock margin"]
+fn thin_margin_slanted_block_posts() {
+    use super::fixtures::{stacked, Ring};
+    for margin in [3.0, 1.0] {
+        let part = stacked(&[
+            Ring::new(0.0, (0.0, 90.0), (0.0, 60.0)),
+            Ring::new(10.0, (0.0, 90.0), (0.0, 60.0)),
+            Ring::new(38.1, (30.0, 90.0), (0.0, 60.0)),
+        ]);
+        let stock = rect((-margin, 90.0 + margin), (-margin, 60.0 + margin));
+        let boundary = ok(stock.offset(2.0 * super::run_tests::R));
+        let mut plan = |area: &Region, p: &PocketParams, s: &Region| steered(area, p, s);
+        let out = adaptive3d_with(&[&part], &boundary, &stock, &params(38.1, 6.35, 1.5875), &mut plan);
+        match out {
+            Ok(o) => {
+                println!("margin {margin}: ok, {} moves", o.path.moves.len());
+                for n in o.path.notes.iter().filter(|n| n.starts_with("3D adaptive")) {
+                    println!("  {n}");
+                }
+            }
+            Err(e) => panic!("margin {margin}: {e}"),
+        }
+    }
+}
