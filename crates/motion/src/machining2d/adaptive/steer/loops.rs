@@ -279,7 +279,7 @@ pub(super) fn run<S: Stock>(st: &mut Steer<S>, lane: &Lane) -> Result<Loops, Str
     // is clear of stock, from the lane's point on.
     let clear_at = |st: &Steer<S>, u: f64| -> Option<bool> {
         let (bot, hi) = lane.across(hard, u, most)?;
-        Some(st.grid.clear(lane.at(u, bot), lane.at(u, hi), r - st.grid.cell()))
+        Some(st.grid.clear(lane.at(u, bot), lane.at(u, hi), r - st.grid.margin()))
     };
     let mut back = 0.0;
     while clear_at(st, back) != Some(true) {
@@ -392,7 +392,7 @@ pub(super) fn run<S: Stock>(st: &mut Steer<S>, lane: &Lane) -> Result<Loops, Str
             way.extend(back_way(fe, th, fn_, 0.0, rho).into_iter().map(|(u, v)| lane.at(u, v)));
             let legal = way.iter().all(|&p| hard.depth(p).is_some());
             // The taper may touch the film; the side film is held past it below.
-            let clear = legal && way.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.cell()));
+            let clear = legal && way.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.margin()));
             let bend: Vec<Point2> = std::iter::once(pb).chain(way.iter().copied()).collect();
             if clear && min_radius(&bend) >= floor {
                 let m = st.grid.mark();

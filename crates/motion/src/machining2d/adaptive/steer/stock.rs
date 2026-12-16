@@ -7,10 +7,12 @@
 //! `undo`, `keep`, `clear`, `area`, `bytes`); ours.
 //!
 //! Some reads are still told in the grid's own terms (`cell`, `standing`,
-//! `squares`): the planner's arithmetic on them is kept as it was, so a plan
-//! is the same to the last bit. A model with no cells answers them by a
-//! nominal cell; the design's phase 4 moves those uses onto `area` and
-//! `depth`.
+//! `standing_safe`, `squares`, `square`): the planner's arithmetic on them is
+//! kept as it was, so a plan is the same to the last bit. They are
+//! grid-shaped and due to be replaced (the design's phase 4 moves their uses
+//! onto `area` and `depth`): add no new caller of them. A tolerance taken
+//! from the model's resolution goes through `margin` or `pitch`, never
+//! `cell`.
 
 use crate::geo2d::Point2;
 
@@ -33,9 +35,19 @@ pub(in crate::machining2d) struct Squares {
 
 /// A model of the standing stock: the stock less every capsule cut so far.
 pub(in crate::machining2d) trait Stock {
-    /// The model's resolution (mm): reads may be off by up to it, and the
-    /// planner keeps that much more room where it proves a disc clear.
+    /// Grid-shaped, due to be replaced: add no new caller. The model's
+    /// resolution (mm), the unit of [`Self::standing`] and the cell the
+    /// cutter's read is sized by.
     fn cell(&self) -> f64;
+
+    /// The room (mm) taken off a radius where a disc or capsule is proved
+    /// clear of stock: what the model may leave standing at a cut's very
+    /// edge, which a disc that only grazes it must not meet.
+    fn margin(&self) -> f64;
+
+    /// The most (mm) two load reads along a move may be apart and still
+    /// see all the stock it meets.
+    fn pitch(&self) -> f64;
 
     /// Does stock stand at `p`?
     fn at(&self, p: Point2) -> bool;
@@ -61,19 +73,23 @@ pub(in crate::machining2d) trait Stock {
     /// Keep every cut so far for good.
     fn keep(&mut self);
 
-    /// The stock standing, in units of `cell()` squared (exact: compared
+    /// Grid-shaped, due to be replaced: add no new caller. The stock
+    /// standing, in units of `cell()` squared (exact: compared
     /// and subtracted as counts).
     fn standing(&self) -> usize;
 
-    /// The stock that may stand (any stock at all, films thinner than the
+    /// Grid-shaped, due to be replaced: add no new caller. The stock that
+    /// may stand (any stock at all, films thinner than the
     /// resolution too), in the units of [`Self::standing`]; at least it.
     fn standing_safe(&self) -> usize;
 
-    /// The side (mm) of the squares [`Self::squares`] tells for `side`: a
+    /// Grid-shaped, due to be replaced: add no new caller. The side (mm) of
+    /// the squares [`Self::squares`] tells for `side`: a
     /// whole number of cells, as near `side` as may be.
     fn square(&self, side: f64) -> f64;
 
-    /// The stock standing per square of [`Self::square`]`(side)`, with `pad`
+    /// Grid-shaped, due to be replaced: add no new caller. The stock
+    /// standing per square of [`Self::square`]`(side)`, with `pad`
     /// squares more round the stock.
     fn squares(&self, side: f64, pad: usize) -> Squares;
 

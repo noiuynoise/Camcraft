@@ -95,7 +95,7 @@ pub(super) fn link(grid: &impl Stock, hard: &Fence, r: f64, a: Point2, b: Point2
         // A cell (or the feed-link film, where that is more) less than the
         // radius: the cells the passes' capsules left standing at their very
         // edge are not met by a disc that only grazes them.
-        (!hard.ray(a, u, len, 0.05), !grid.clear(a, b, r - grid.cell().min(SIDE_FILM)))
+        (!hard.ray(a, u, len, 0.05), !grid.clear(a, b, r - grid.margin().min(SIDE_FILM)))
     };
     if !by_part && !by_stock {
         Link { kind: LinkKind::Floor, legs: vec![Leg { a, za: 0.0, b, zb: 0.0 }], by_part, by_stock }

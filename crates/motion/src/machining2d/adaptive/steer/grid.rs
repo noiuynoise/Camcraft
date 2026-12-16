@@ -504,6 +504,16 @@ impl Stock for Grid {
         self.h
     }
 
+    /// A cell: a cell whose centre a cut missed may stand at its edge.
+    fn margin(&self) -> f64 {
+        self.h
+    }
+
+    /// A cell: the safe layer is read whole at that pitch.
+    fn pitch(&self) -> f64 {
+        self.h
+    }
+
     #[inline]
     fn at(&self, p: Point2) -> bool {
         self.at_bit(p)

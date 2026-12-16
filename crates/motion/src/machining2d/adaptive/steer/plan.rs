@@ -221,7 +221,7 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                     // Each loop's cut begins where it first cuts: the air
                     // before it joins the lifted way back before it (the
                     // first loop's, the link onto the walk, landing clear).
-                    let lp = trimmed_heads(lp, &l, |p| st.grid.clear(p, p, r - st.grid.cell()));
+                    let lp = trimmed_heads(lp, &l, |p| st.grid.clear(p, p, r - st.grid.margin()));
                     // Each loop starts on the edge run of the loop before and
                     // meets its cut there, before it bites: those chords (at
                     // most [`MOVE_CHORDS`], [`MOVE_LEN`] mm) join the lifted
@@ -460,7 +460,7 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
                 // feed-link film inside the radius, meets no standing stock.
                 // And the link, tool to start to there, crosses nothing of
                 // its own.
-                let air = h.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.cell().min(link::SIDE_FILM)))
+                let air = h.windows(2).all(|w| st.grid.clear(w[0], w[1], r - st.grid.margin().min(link::SIDE_FILM)))
                     && first_crossing(&[], &std::iter::once(tool).chain(h.iter().copied()).collect::<Vec<_>>()).is_none();
                 if air {
                     head = h;

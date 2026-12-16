@@ -169,12 +169,12 @@ impl Decider<'_> {
     }
 
     /// Does the cutter on the chord `p -> q` meet standing stock of at most
-    /// the load at every station (a step of at most the cell, heading along
-    /// the chord)?
+    /// the load at every station (a step of at most the stock's read pitch,
+    /// heading along the chord)?
     fn chord_load_ok(&self, g: &impl Stock, cutter: &Cutter, p: Point2, q: Point2) -> bool {
         let Some(u) = unit(p, q) else { return false };
         let len = (q.x - p.x).hypot(q.y - p.y);
-        let n = (len / self.cell).ceil().max(1.0);
+        let n = (len / g.pitch()).ceil().max(1.0);
         if !n.is_finite() || n > 1e6 {
             return false;
         }

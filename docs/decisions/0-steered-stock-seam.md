@@ -20,6 +20,25 @@ and could flip a threshold. Phase 4 of the design moves those uses onto
 `area` and `depth`. The trait also has `area` and `bytes`, as in the
 benchmark's interface.
 
+Those cell-counting methods and `cell()` are marked in the trait as
+grid-shaped and due to be replaced, and no new caller may use them.
+
+**Tolerances from the resolution have names.** Where the planner used the
+cell as a tolerance, it now asks the trait. The grid answers the cell for
+both, so nothing changes:
+
+- `margin()`, the room taken off a radius when a disc or capsule is proved
+  clear: `link::link` (`r - margin.min(SIDE_FILM)`), `loops::run` (lane
+  clearance and the way back, `r - margin`), `plan` trimmed heads
+  (`r - margin`) and the head-air check (`r - margin.min(SIDE_FILM)`).
+- `pitch()`, the most two load reads along a move may be apart:
+  `vlead_map::Decider::chord_load_ok` (XY lead engagement stations). The
+  replay grid is built at `Plan.cell`, so this equals the old `Decider.cell`.
+
+`cell()` is left for the grid-only uses: `Cutter::new(r, cell)`, the cleared
+area from cell counts (`plan`, `loops`), the film note, and `Plan.cell`
+for the adapter's replay grid.
+
 **Considered and dropped.** A `dyn Stock`: a virtual call on the hot load
 read, for no gain while one model is built at a time. An associated
 `Tally` type for exact measures: more surface than phase 2 needs.
