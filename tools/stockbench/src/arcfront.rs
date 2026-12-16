@@ -1,0 +1,1059 @@
+//! `arcfront`: the exact boundary of the standing stock, held as line segments and circular arcs.
+//!
+//! The stock is the initial outline minus the union of every swept capsule of radius r. Its boundary is made
+//! of three kinds of piece only: parts of outline edges (segments), parts of capsule sides (segments r from a
+//! cut chord) and parts of capsule end caps (arcs of radius r about a chord end). The front is a SOUP of such
+//! pieces, each knowing which side is stock; no loop structure is kept. Pieces are immutable: trimming one kills
+//! it and adds the parts that survive, so the undo journal only records adds and kills.
+//!
+//! Every stock-or-air decision is made by `depth` (signed distance to the nearest piece) at the MIDPOINT of an
+//! interval between crossings, never by counting crossings: a missed or doubled crossing can only split an
+//! interval in the wrong place. To keep midpoints away from boundaries a curve merely grazes, a curve is also
+//! split where it comes within `NEAR` of a piece without crossing it (tangencies, piece ends lying on it).
+//!
+//! `load` intersects the leading half-rim with the nearby pieces in closed form and sums r (sin t1 - sin t0)
+//! over the stock intervals. `cut` trims the old pieces inside the capsule and adds the parts of the capsule's
+//! outline that lie in old stock. Design: "Exact arc stock model design" (Claude Doc), phase 1.
+//!
+//! arg: the bucket side as a fraction of r (0: the default, 0.5).
+use crate::geo::{Point2, Region};
+use crate::Stock;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::f64::consts::{FRAC_PI_2, PI, TAU};
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// A point is removed by a cut only if it is closer than r - EPS_CUT to the chord (at most a 1e-9 mm skin stays).
+pub const EPS_CUT: f64 = 1e-9;
+/// A point reads as stock only if it is deeper than this (skins and coincident boundaries read as air).
+pub const EPS_READ: f64 = 1e-7;
+/// Pieces shorter than this are dropped.
+pub const EPS_LEN: f64 = 1e-6;
+/// A curve is also split where it passes within this of a piece it does not cross (see the module notes).
+/// Not a decision tolerance: an extra split never changes a result, it only keeps midpoints off near-misses.
+const NEAR: f64 = 1e-6;
+/// Rim intervals narrower than this (radians) are skipped.
+const MIN_RAD: f64 = 1e-12;
+/// Angle slack when deciding whether an angle lies on an arc.
+const ANG_TOL: f64 = 1e-12;
+/// Outline edges are split at build time into pieces of at most this many r (keeps re-filing a trimmed edge local).
+const MAX_EDGE_R: f64 = 8.0;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Small vector helpers.
+
+#[inline]
+fn add(a: Point2, b: Point2) -> Point2 {
+    Point2::new(a.x + b.x, a.y + b.y)
+}
+#[inline]
+fn sub(a: Point2, b: Point2) -> Point2 {
+    Point2::new(a.x - b.x, a.y - b.y)
+}
+#[inline]
+fn mul(a: Point2, s: f64) -> Point2 {
+    Point2::new(a.x * s, a.y * s)
+}
+#[inline]
+fn dot(a: Point2, b: Point2) -> f64 {
+    a.x * b.x + a.y * b.y
+}
+#[inline]
+fn cross(a: Point2, b: Point2) -> f64 {
+    a.x * b.y - a.y * b.x
+}
+#[inline]
+fn norm(a: Point2) -> f64 {
+    a.x.hypot(a.y)
+}
+#[inline]
+fn polar(c: Point2, r: f64, t: f64) -> Point2 {
+    let (s, co) = t.sin_cos();
+    Point2::new(c.x + r * co, c.y + r * s)
+}
+/// Distance from p to the segment a-b, and the parameter of the foot in [0, 1].
+#[inline]
+fn seg_dist(p: Point2, a: Point2, b: Point2) -> (f64, f64) {
+    let d = sub(b, a);
+    let l2 = dot(d, d);
+    let t = if l2 > 0.0 { (dot(sub(p, a), d) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    (norm(sub(p, add(a, mul(d, t)))), t)
+}
+/// Offset of angle `phi` along an arc starting at t0 with the given span, if it lies on the arc (with slack).
+#[inline]
+fn arc_param(t0: f64, span: f64, phi: f64) -> Option<f64> {
+    let l = (phi - t0).rem_euclid(TAU);
+    if l <= span + ANG_TOL {
+        Some(l.min(span))
+    } else if l >= TAU - ANG_TOL {
+        Some(0.0)
+    } else {
+        None
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Geometry of a piece.
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Geom {
+    Seg { a: Point2, b: Point2 },
+    /// Counter-clockwise from angle t0 to t1 (> t0) about c, radius r.
+    Arc { c: Point2, r: f64, t0: f64, t1: f64 },
+}
+
+impl Geom {
+    /// The natural parameter range end: 1 for a segment (t in [0, 1]), the span for an arc (offset from t0).
+    fn pend(&self) -> f64 {
+        match *self {
+            Geom::Seg { .. } => 1.0,
+            Geom::Arc { t0, t1, .. } => t1 - t0,
+        }
+    }
+    /// mm per unit of parameter.
+    fn scale(&self) -> f64 {
+        match *self {
+            Geom::Seg { a, b } => norm(sub(b, a)),
+            Geom::Arc { r, .. } => r,
+        }
+    }
+    fn at(&self, u: f64) -> Point2 {
+        match *self {
+            Geom::Seg { a, b } => add(a, mul(sub(b, a), u)),
+            Geom::Arc { c, r, t0, .. } => polar(c, r, t0 + u),
+        }
+    }
+    /// The part between parameters u0 and u1.
+    fn part(&self, u0: f64, u1: f64) -> Geom {
+        match *self {
+            Geom::Seg { .. } => Geom::Seg { a: if u0 == 0.0 { self.at(0.0) } else { self.at(u0) }, b: if u1 == 1.0 { self.at(1.0) } else { self.at(u1) } },
+            Geom::Arc { c, r, t0, t1 } => Geom::Arc { c, r, t0: t0 + u0, t1: if u1 == t1 - t0 { t1 } else { t0 + u1 } },
+        }
+    }
+    fn start(&self) -> Point2 {
+        self.at(0.0)
+    }
+    fn end(&self) -> Point2 {
+        match *self {
+            Geom::Seg { b, .. } => b,
+            Geom::Arc { c, r, t1, .. } => polar(c, r, t1),
+        }
+    }
+    /// Direction of travel at parameter u (unit).
+    fn tangent(&self, u: f64) -> Point2 {
+        match *self {
+            Geom::Seg { a, b } => {
+                let d = sub(b, a);
+                mul(d, 1.0 / norm(d))
+            }
+            Geom::Arc { t0, .. } => {
+                let (s, c) = (t0 + u).sin_cos();
+                Point2::new(-s, c)
+            }
+        }
+    }
+    fn bbox(&self) -> (Point2, Point2) {
+        match *self {
+            Geom::Seg { a, b } => (Point2::new(a.x.min(b.x), a.y.min(b.y)), Point2::new(a.x.max(b.x), a.y.max(b.y))),
+            Geom::Arc { c, r, t0, t1 } => {
+                let (p, q) = (polar(c, r, t0), polar(c, r, t1));
+                let (mut lo, mut hi) = (Point2::new(p.x.min(q.x), p.y.min(q.y)), Point2::new(p.x.max(q.x), p.y.max(q.y)));
+                for k in 0..4 {
+                    let ang = k as f64 * FRAC_PI_2;
+                    if arc_param(t0, t1 - t0, ang).is_some() {
+                        let e = polar(c, r, ang);
+                        lo = Point2::new(lo.x.min(e.x), lo.y.min(e.y));
+                        hi = Point2::new(hi.x.max(e.x), hi.y.max(e.y));
+                    }
+                }
+                (lo, hi)
+            }
+        }
+    }
+    /// Nearest point to p: (distance, parameter, end: 0 = interior, 1 = start, 2 = end).
+    fn nearest(&self, p: Point2) -> (f64, f64, u8) {
+        match *self {
+            Geom::Seg { a, b } => {
+                let (d, t) = seg_dist(p, a, b);
+                (d, t, if t <= 0.0 { 1 } else if t >= 1.0 { 2 } else { 0 })
+            }
+            Geom::Arc { c, r, t0, t1 } => {
+                let v = sub(p, c);
+                let h = norm(v);
+                let span = t1 - t0;
+                if h > 0.0 {
+                    let l = (v.y.atan2(v.x) - t0).rem_euclid(TAU);
+                    if l <= span {
+                        return ((h - r).abs(), l, 0);
+                    }
+                }
+                let (d0, d1) = (norm(sub(p, polar(c, r, t0))), norm(sub(p, polar(c, r, t1))));
+                if d0 <= d1 { (d0, 0.0, 1) } else { (d1, span, 2) }
+            }
+        }
+    }
+    /// Is p on the left of the direction of travel, judged at parameter u (the piece's own carrier)?
+    fn left_of(&self, p: Point2) -> bool {
+        match *self {
+            Geom::Seg { a, b } => cross(sub(b, a), sub(p, a)) > 0.0,
+            Geom::Arc { c, r, .. } => norm(sub(p, c)) < r,
+        }
+    }
+    /// Green's integral 0.5 * (x dy - y dx) along the direction of travel, about the origin o.
+    fn green(&self, o: Point2) -> f64 {
+        match *self {
+            Geom::Seg { a, b } => 0.5 * cross(sub(a, o), sub(b, o)),
+            Geom::Arc { c, r, t0, t1 } => {
+                let c = sub(c, o);
+                0.5 * (r * c.x * (t1.sin() - t0.sin()) - r * c.y * (t1.cos() - t0.cos()) + r * r * (t1 - t0))
+            }
+        }
+    }
+}
+
+/// Distance between a piece and the segment a-b (a == b: a point).
+fn dist_to_seg(g: &Geom, a: Point2, b: Point2) -> f64 {
+    match *g {
+        Geom::Seg { a: p, b: q } => {
+            let (d, e) = (sub(q, p), sub(b, a));
+            let den = cross(d, e);
+            if den != 0.0 {
+                let ap = sub(a, p);
+                let (t, s) = (cross(ap, e) / den, cross(ap, d) / den);
+                if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&s) {
+                    return 0.0;
+                }
+            }
+            seg_dist(p, a, b).0.min(seg_dist(q, a, b).0).min(seg_dist(a, p, q).0).min(seg_dist(b, p, q).0)
+        }
+        Geom::Arc { c, r, t0, t1 } => {
+            let span = t1 - t0;
+            let mut best = seg_dist(polar(c, r, t0), a, b).0.min(seg_dist(polar(c, r, t1), a, b).0);
+            best = best.min(g.nearest(a).0).min(g.nearest(b).0);
+            // The segment crossing the arc.
+            let d = sub(b, a);
+            let f = sub(a, c);
+            let (aa, bb, cc) = (dot(d, d), dot(f, d), dot(f, f) - r * r);
+            if aa > 0.0 {
+                let disc = bb * bb - aa * cc;
+                if disc >= 0.0 {
+                    let s = disc.sqrt();
+                    for t in [(-bb - s) / aa, (-bb + s) / aa] {
+                        if (0.0..=1.0).contains(&t) {
+                            let q = sub(add(a, mul(d, t)), c);
+                            if arc_param(t0, span, q.y.atan2(q.x)).is_some() {
+                                return 0.0;
+                            }
+                        }
+                    }
+                }
+                // Interior critical point: the foot of c on the segment, outside the circle.
+                let t = (-bb / aa).clamp(0.0, 1.0);
+                let q = sub(add(a, mul(d, t)), c);
+                let h = norm(q);
+                if h > r && arc_param(t0, span, q.y.atan2(q.x)).is_some() {
+                    best = best.min(h - r);
+                }
+            }
+            best
+        }
+    }
+}
+
+/// What a curve is split against: a finite segment, or a circle (whole, or an arc of it given as (t0, span)).
+#[derive(Clone, Copy)]
+enum Cutter {
+    Seg(Point2, Point2),
+    Circ(Point2, f64, Option<(f64, f64)>),
+}
+impl Cutter {
+    fn of(g: &Geom) -> Cutter {
+        match *g {
+            Geom::Seg { a, b } => Cutter::Seg(a, b),
+            Geom::Arc { c, r, t0, t1 } => Cutter::Circ(c, r, Some((t0, t1 - t0))),
+        }
+    }
+    fn ends(&self) -> Option<[Point2; 2]> {
+        match *self {
+            Cutter::Seg(a, b) => Some([a, b]),
+            Cutter::Circ(c, r, Some((t0, s))) => Some([polar(c, r, t0), polar(c, r, t0 + s)]),
+            Cutter::Circ(_, _, None) => None,
+        }
+    }
+    fn on_arc(&self, q: Point2) -> bool {
+        match *self {
+            Cutter::Circ(c, _, Some((t0, s))) => {
+                let v = sub(q, c);
+                arc_param(t0, s, v.y.atan2(v.x)).is_some()
+            }
+            _ => true,
+        }
+    }
+}
+
+/// Push the parameters of `g` where it crosses `k`, where it comes within NEAR of `k` without crossing, and the
+/// projections of `k`'s ends that lie within NEAR of `g`.
+fn splits(g: &Geom, k: &Cutter, out: &mut Vec<f64>) {
+    match *g {
+        Geom::Seg { a, b } => {
+            let d = sub(b, a);
+            let aa = dot(d, d);
+            if aa == 0.0 {
+                return;
+            }
+            match *k {
+                Cutter::Seg(p, q) => {
+                    let e = sub(q, p);
+                    let den = cross(d, e);
+                    if den != 0.0 {
+                        let ap = sub(p, a);
+                        let (t, s) = (cross(ap, e) / den, cross(ap, d) / den);
+                        if (-1e-12..=1.0 + 1e-12).contains(&t) && (-1e-12..=1.0 + 1e-12).contains(&s) {
+                            out.push(t.clamp(0.0, 1.0));
+                        }
+                    }
+                }
+                Cutter::Circ(c, r, _) => {
+                    let f = sub(a, c);
+                    let (bb, cc) = (dot(f, d), dot(f, f) - r * r);
+                    let disc = bb * bb - aa * cc;
+                    if disc >= 0.0 {
+                        let s = disc.sqrt();
+                        for t in [(-bb - s) / aa, (-bb + s) / aa] {
+                            if (0.0..=1.0).contains(&t) && k.on_arc(add(a, mul(d, t))) {
+                                out.push(t);
+                            }
+                        }
+                    }
+                    let t = -bb / aa;
+                    if (0.0..=1.0).contains(&t) {
+                        let q = add(a, mul(d, t));
+                        if (norm(sub(q, c)) - r).abs() < NEAR && k.on_arc(q) {
+                            out.push(t);
+                        }
+                    }
+                }
+            }
+            if let Some(ends) = k.ends() {
+                for q in ends {
+                    let (dd, t) = seg_dist(q, a, b);
+                    if dd < NEAR {
+                        out.push(t);
+                    }
+                }
+            }
+        }
+        Geom::Arc { c, r, t0, t1 } => {
+            let span = t1 - t0;
+            let push_pt = |q: Point2, out: &mut Vec<f64>| {
+                let v = sub(q, c);
+                if let Some(l) = arc_param(t0, span, v.y.atan2(v.x)) {
+                    out.push(l);
+                }
+            };
+            match *k {
+                Cutter::Seg(p, q) => {
+                    let e = sub(q, p);
+                    let aa = dot(e, e);
+                    if aa > 0.0 {
+                        let f = sub(p, c);
+                        let (bb, cc) = (dot(f, e), dot(f, f) - r * r);
+                        let disc = bb * bb - aa * cc;
+                        if disc >= 0.0 {
+                            let s = disc.sqrt();
+                            for t in [(-bb - s) / aa, (-bb + s) / aa] {
+                                if (-1e-12..=1.0 + 1e-12).contains(&t) {
+                                    push_pt(add(p, mul(e, t)), out);
+                                }
+                            }
+                        }
+                        let t = -bb / aa;
+                        if (0.0..=1.0).contains(&t) {
+                            let x = add(p, mul(e, t));
+                            let h = norm(sub(x, c));
+                            if (h - r).abs() < NEAR && h > 0.0 {
+                                push_pt(x, out);
+                            }
+                        }
+                    }
+                }
+                Cutter::Circ(c2, r2, _) => {
+                    let v = sub(c2, c);
+                    let d = norm(v);
+                    if d > 0.0 {
+                        let phi = v.y.atan2(v.x);
+                        let x = (d * d + r * r - r2 * r2) / (2.0 * d * r);
+                        if x.abs() <= 1.0 {
+                            let al = x.acos();
+                            for ang in [phi - al, phi + al] {
+                                let q = polar(c, r, ang);
+                                if k.on_arc(q) {
+                                    if let Some(l) = arc_param(t0, span, ang) {
+                                        out.push(l);
+                                    }
+                                }
+                            }
+                        }
+                        // Closest approaches lie on the line of centres.
+                        for ang in [phi, phi + PI] {
+                            let q = polar(c, r, ang);
+                            if (norm(sub(q, c2)) - r2).abs() < NEAR && k.on_arc(q) {
+                                if let Some(l) = arc_param(t0, span, ang) {
+                                    out.push(l);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(ends) = k.ends() {
+                for q in ends {
+                    if (norm(sub(q, c)) - r).abs() < NEAR {
+                        push_pt(q, out);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Sort and dedupe parameters, add 0 and `end`.
+fn breaks(v: &mut Vec<f64>, end: f64) {
+    v.push(0.0);
+    v.push(end);
+    for x in v.iter_mut() {
+        *x = x.clamp(0.0, end);
+    }
+    v.sort_by(f64::total_cmp);
+    v.dedup();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The model.
+
+#[derive(Clone, Copy, Debug)]
+pub struct Piece {
+    pub geom: Geom,
+    /// Which side the stock is on, walking the piece from start to end.
+    pub stock_left: bool,
+    pub alive: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Edit {
+    Added(u32),
+    Killed(u32),
+    /// Start of a cut: the state to restore.
+    Cut { last: Option<Point2>, area: f64 },
+}
+
+/// FxHash-style hasher for the bucket keys.
+#[derive(Default)]
+struct Fx(u64);
+impl Hasher for Fx {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+        }
+    }
+    fn write_i32(&mut self, i: i32) {
+        self.0 = (self.0.rotate_left(5) ^ (i as u32 as u64)).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
+type Buckets = HashMap<(i32, i32), Vec<u32>, BuildHasherDefault<Fx>>;
+
+pub struct ArcFront {
+    r: f64,
+    side: f64,
+    pieces: Vec<Piece>,
+    free: Vec<u32>,
+    index: Buckets,
+    /// Bucket range ever used (for the ray cast).
+    imax: i32,
+    journal: Vec<Edit>,
+    area: f64,
+    origin: Point2,
+    last_cut_end: Option<Point2>,
+    live: usize,
+    stamp: RefCell<Vec<u32>>,
+    tick: Cell<u32>,
+    scratch: RefCell<Vec<f64>>,
+    /// Debug: check invariants after each cut (on by default in debug builds).
+    pub check: bool,
+    /// Debug: pieces dropped for being shorter than EPS_LEN (their ends are exempt from the end-matching check).
+    pub dropped: usize,
+}
+
+/// One split-and-classify result: kills and adds, applied after all geometry is done.
+struct Plan {
+    kill: Vec<u32>,
+    add: Vec<Piece>,
+}
+
+impl ArcFront {
+    pub fn new(stock: &Region, r: f64, arg: f64) -> ArcFront {
+        let side = r * if arg > 0.0 { arg } else { 0.5 };
+        let origin = stock.bounds().map(|(lo, hi)| mul(add(lo, hi), 0.5)).unwrap_or(Point2::new(0.0, 0.0));
+        let mut m = ArcFront {
+            r,
+            side,
+            pieces: Vec::new(),
+            free: Vec::new(),
+            index: Buckets::default(),
+            imax: i32::MIN,
+            journal: Vec::new(),
+            area: 0.0,
+            origin,
+            last_cut_end: None,
+            live: 0,
+            stamp: RefCell::new(Vec::new()),
+            tick: Cell::new(0),
+            scratch: RefCell::new(Vec::new()),
+            check: cfg!(debug_assertions),
+            dropped: 0,
+        };
+        let loops = stock.loops();
+        for (i, l) in loops.iter().enumerate() {
+            let p = l.points();
+            if p.len() < 3 {
+                continue;
+            }
+            // Even nesting depth: an outer loop (stock inside); odd: a hole.
+            let depth = loops.iter().enumerate().filter(|(j, o)| *j != i && Region(vec![(*o).clone()]).contains(p[0])).count();
+            let stock_left = (l.area() > 0.0) == (depth % 2 == 0);
+            for k in 0..p.len() {
+                let (a, b) = (p[k], p[(k + 1) % p.len()]);
+                let len = norm(sub(b, a));
+                if len <= 0.0 {
+                    continue;
+                }
+                let n = (len / (MAX_EDGE_R * r)).ceil().max(1.0) as usize;
+                for j in 0..n {
+                    let pa = if j == 0 { a } else { add(a, mul(sub(b, a), j as f64 / n as f64)) };
+                    let pb = if j + 1 == n { b } else { add(a, mul(sub(b, a), (j + 1) as f64 / n as f64)) };
+                    let pc = Piece { geom: Geom::Seg { a: pa, b: pb }, stock_left, alive: true };
+                    m.area += m.green(&pc);
+                    m.insert(pc);
+                }
+            }
+        }
+        m
+    }
+
+    pub fn r(&self) -> f64 {
+        self.r
+    }
+    pub fn live_pieces(&self) -> usize {
+        self.live
+    }
+    pub fn pieces(&self) -> impl Iterator<Item = &Piece> {
+        self.pieces.iter().filter(|p| p.alive)
+    }
+
+    fn green(&self, p: &Piece) -> f64 {
+        let g = p.geom.green(self.origin);
+        if p.stock_left { g } else { -g }
+    }
+
+    // --- index -------------------------------------------------------------------------------------------------
+
+    #[inline]
+    fn cell(&self, v: f64) -> i32 {
+        (v / self.side).floor() as i32
+    }
+    fn cells_of(&self, g: &Geom, mut f: impl FnMut((i32, i32))) {
+        let (lo, hi) = g.bbox();
+        let reach = 0.70711 * self.side * (1.0 + 1e-9) + 1e-12;
+        for j in self.cell(lo.y)..=self.cell(hi.y) {
+            for i in self.cell(lo.x)..=self.cell(hi.x) {
+                let mid = Point2::new((i as f64 + 0.5) * self.side, (j as f64 + 0.5) * self.side);
+                if g.nearest(mid).0 <= reach {
+                    f((i, j));
+                }
+            }
+        }
+    }
+    fn file(&mut self, id: u32) {
+        let g = self.pieces[id as usize].geom;
+        let mut cells = Vec::new();
+        self.cells_of(&g, |c| cells.push(c));
+        for c in cells {
+            self.imax = self.imax.max(c.0);
+            self.index.entry(c).or_default().push(id);
+        }
+    }
+    fn unfile(&mut self, id: u32) {
+        let g = self.pieces[id as usize].geom;
+        let mut cells = Vec::new();
+        self.cells_of(&g, |c| cells.push(c));
+        for c in cells {
+            if let Some(v) = self.index.get_mut(&c) {
+                if let Some(k) = v.iter().position(|&x| x == id) {
+                    v.swap_remove(k);
+                }
+                if v.is_empty() {
+                    self.index.remove(&c);
+                }
+            }
+        }
+    }
+    fn insert(&mut self, p: Piece) -> u32 {
+        let id = if let Some(id) = self.free.pop() {
+            self.pieces[id as usize] = p;
+            id
+        } else {
+            self.pieces.push(p);
+            self.pieces.len() as u32 - 1
+        };
+        self.file(id);
+        self.live += 1;
+        id
+    }
+
+    /// Live pieces filed in the cells that `keep` accepts within the box lo..hi, once each.
+    fn collect(&self, lo: Point2, hi: Point2, out: &mut Vec<u32>, keep: impl Fn(i32, i32) -> bool) {
+        out.clear();
+        let tick = self.tick.get().wrapping_add(1);
+        self.tick.set(tick);
+        let mut stamp = self.stamp.borrow_mut();
+        if stamp.len() < self.pieces.len() {
+            stamp.resize(self.pieces.len(), 0);
+        }
+        if tick == 0 {
+            stamp.iter_mut().for_each(|s| *s = u32::MAX);
+        }
+        for j in self.cell(lo.y)..=self.cell(hi.y) {
+            for i in self.cell(lo.x)..=self.cell(hi.x) {
+                if !keep(i, j) {
+                    continue;
+                }
+                if let Some(v) = self.index.get(&(i, j)) {
+                    for &id in v {
+                        if stamp[id as usize] != tick {
+                            stamp[id as usize] = tick;
+                            out.push(id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // --- point classification ------------------------------------------------------------------------------------
+
+    /// Signed distance from p to the front, positive in stock. Exact within 4 r; beyond, +-4 r by a ray cast.
+    pub fn depth(&self, p: Point2) -> f64 {
+        let mut ids = Vec::new();
+        let mut rad = self.side;
+        loop {
+            self.collect(sub(p, Point2::new(rad, rad)), add(p, Point2::new(rad, rad)), &mut ids, |_, _| true);
+            if let Some(d) = self.nearest_signed(p, &ids, rad) {
+                return d;
+            }
+            if rad >= 4.0 * self.r {
+                return if self.ray_cast(p) { 4.0 * self.r } else { -4.0 * self.r };
+            }
+            rad *= 2.0;
+        }
+    }
+
+    /// The signed distance to the nearest of `ids`, if it is within `rad`.
+    fn nearest_signed(&self, p: Point2, ids: &[u32], rad: f64) -> Option<f64> {
+        let mut best = f64::INFINITY;
+        let mut near: [(u32, f64, f64, u8); 8] = [(0, 0.0, 0.0, 0); 8];
+        let mut n = 0;
+        for &id in ids {
+            let g = &self.pieces[id as usize].geom;
+            let (d, u, e) = g.nearest(p);
+            if d < best - 1e-12 {
+                best = d;
+                n = 0;
+            }
+            if d <= best + 1e-12 && n < near.len() {
+                near[n] = (id, d, u, e);
+                n += 1;
+            }
+        }
+        if best > rad {
+            return None;
+        }
+        if best == 0.0 {
+            return Some(0.0);
+        }
+        let near = &near[..n];
+        let ties = near.iter().filter(|t| t.1 <= best + 1e-12);
+        // An interior nearest point decides by its piece's side. At a shared end q, p lies in the normal cone of
+        // the corner, and the piece to judge by is the one p stands most squarely beside: the largest
+        // dot(inward tangent, unit(p - q)), i.e. the smallest angle between the direction into the piece and the
+        // direction to p. (The other piece sees p near its own extension, where its side test is ill-conditioned.)
+        let mut pick: Option<(u32, f64, f64)> = None; // (id, u, score)
+        for &(id, _, u, e) in ties {
+            let g = &self.pieces[id as usize].geom;
+            let score = if e == 0 {
+                f64::INFINITY
+            } else {
+                let q = g.at(u);
+                let w = sub(p, q);
+                let t = g.tangent(u);
+                let inward = if e == 1 { t } else { mul(t, -1.0) };
+                dot(inward, w) / norm(w)
+            };
+            if pick.is_none_or(|(_, _, s)| score > s) {
+                pick = Some((id, u, score));
+            }
+        }
+        let (id, u, score) = pick?;
+        let pc = &self.pieces[id as usize];
+        let left = if score == f64::INFINITY {
+            pc.geom.left_of(p)
+        } else {
+            cross(pc.geom.tangent(u), sub(p, pc.geom.at(u))) > 0.0
+        };
+        Some(if left == pc.stock_left { best } else { -best })
+    }
+
+    /// Winding of the front about p by a ray along +x through the index.
+    fn ray_cast(&self, p: Point2) -> bool {
+        let j = self.cell(p.y);
+        let mut ids = Vec::new();
+        let i0 = self.cell(p.x);
+        if self.imax < i0 {
+            return false;
+        }
+        self.collect(Point2::new(p.x, p.y), Point2::new((self.imax as f64 + 0.5) * self.side, p.y), &mut ids, |_, jj| jj == j);
+        let mut w = 0i32;
+        for &id in &ids {
+            let pc = &self.pieces[id as usize];
+            match pc.geom {
+                Geom::Seg { a, b } => {
+                    let (a, b) = if pc.stock_left { (a, b) } else { (b, a) };
+                    if (a.y <= p.y) != (b.y <= p.y) {
+                        let x = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
+                        if x > p.x {
+                            w += if b.y > a.y { 1 } else { -1 };
+                        }
+                    }
+                }
+                Geom::Arc { c, r, t0, t1 } => {
+                    let dy = p.y - c.y;
+                    if dy.abs() < r {
+                        let dx = (r * r - dy * dy).sqrt();
+                        for sx in [1.0, -1.0] {
+                            let x = c.x + sx * dx;
+                            if x > p.x && arc_param(t0, t1 - t0, dy.atan2(sx * dx)).is_some() {
+                                // CCW travel goes up on the right of the circle.
+                                let up = sx > 0.0;
+                                w += if up == pc.stock_left { 1 } else { -1 };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        w > 0
+    }
+
+    // --- load ------------------------------------------------------------------------------------------------------
+
+    /// The stock intervals of the leading half-rim at c heading u, as (s0, s1) with s = l / r in [-1, 1].
+    fn rim_stock(&self, c: Point2, u: Point2, mut each: impl FnMut(f64, f64) -> bool) {
+        let r = self.r;
+        let mut ids = Vec::new();
+        let half = 0.70711 * self.side + NEAR;
+        let side = self.side;
+        let (lo, hi) = (sub(c, Point2::new(r, r)), add(c, Point2::new(r, r)));
+        self.collect(lo, hi, &mut ids, |i, j| {
+            let m = Point2::new((i as f64 + 0.5) * side, (j as f64 + 0.5) * side);
+            let w = sub(m, c);
+            (norm(w) - r).abs() <= half && dot(w, u) >= -half
+        });
+        let t0 = u.y.atan2(u.x) - FRAC_PI_2;
+        let rim = Geom::Arc { c, r, t0, t1: t0 + PI };
+        if ids.is_empty() {
+            if self.depth(rim.at(FRAC_PI_2)) > EPS_READ {
+                each(-1.0, 1.0);
+            }
+            return;
+        }
+        let mut sp = self.scratch.borrow_mut();
+        sp.clear();
+        for &id in &ids {
+            splits(&rim, &Cutter::of(&self.pieces[id as usize].geom), &mut sp);
+        }
+        breaks(&mut sp, PI);
+        let v: Vec<f64> = sp.clone();
+        drop(sp);
+        for w in v.windows(2) {
+            let (l0, l1) = (w[0], w[1]);
+            if l1 - l0 < MIN_RAD {
+                continue;
+            }
+            if self.depth(rim.at(0.5 * (l0 + l1))) > EPS_READ && !each(-l0.cos(), -l1.cos()) {
+                return;
+            }
+        }
+    }
+
+    /// The load, stopping once it passes `most` (the planner's early exit).
+    pub fn load_upto(&self, c: Point2, u: Point2, most: f64) -> f64 {
+        let mut s = 0.0;
+        self.rim_stock(c, u, |s0, s1| {
+            s += s1 - s0;
+            0.5 * s <= most
+        });
+        0.5 * s
+    }
+
+    // --- cut -------------------------------------------------------------------------------------------------------
+
+    fn plan_cut(&self, a: Point2, b: Point2, chained: bool) -> Plan {
+        let r = self.r;
+        let len = norm(sub(b, a));
+        let mut cands: Vec<Piece> = Vec::with_capacity(4);
+        let mut bounds: Vec<Cutter> = Vec::with_capacity(4);
+        if len > 0.0 {
+            let e = mul(sub(b, a), 1.0 / len);
+            let n = Point2::new(-e.y, e.x);
+            let ang = e.y.atan2(e.x);
+            let (al, bl, ar, br) = (add(a, mul(n, r)), add(b, mul(n, r)), sub(a, mul(n, r)), sub(b, mul(n, r)));
+            cands.push(Piece { geom: Geom::Seg { a: al, b: bl }, stock_left: true, alive: true });
+            cands.push(Piece { geom: Geom::Seg { a: ar, b: br }, stock_left: false, alive: true });
+            cands.push(Piece { geom: Geom::Arc { c: b, r, t0: ang - FRAC_PI_2, t1: ang + FRAC_PI_2 }, stock_left: false, alive: true });
+            if !chained {
+                cands.push(Piece { geom: Geom::Arc { c: a, r, t0: ang + FRAC_PI_2, t1: ang + 3.0 * FRAC_PI_2 }, stock_left: false, alive: true });
+            }
+            bounds.extend([Cutter::Seg(al, bl), Cutter::Seg(ar, br), Cutter::Circ(a, r, None), Cutter::Circ(b, r, None)]);
+        } else {
+            cands.push(Piece { geom: Geom::Arc { c: a, r, t0: 0.0, t1: PI }, stock_left: false, alive: true });
+            cands.push(Piece { geom: Geom::Arc { c: a, r, t0: PI, t1: TAU }, stock_left: false, alive: true });
+            bounds.push(Cutter::Circ(a, r, None));
+        }
+        let pad = r + 2.0 * NEAR;
+        let lo = Point2::new(a.x.min(b.x) - pad, a.y.min(b.y) - pad);
+        let hi = Point2::new(a.x.max(b.x) + pad, a.y.max(b.y) + pad);
+        let mut near = Vec::new();
+        self.collect(lo, hi, &mut near, |_, _| true);
+        let mut plan = Plan { kill: Vec::new(), add: Vec::new() };
+        let mut sp = Vec::new();
+
+        // Trim the old pieces: drop the parts strictly inside the capsule.
+        let inside = |p: Point2| seg_dist(p, a, b).0 < r - EPS_CUT;
+        for &id in &near {
+            let pc = &self.pieces[id as usize];
+            if dist_to_seg(&pc.geom, a, b) >= r - EPS_CUT {
+                continue;
+            }
+            sp.clear();
+            for k in &bounds {
+                splits(&pc.geom, k, &mut sp);
+            }
+            let end = pc.geom.pend();
+            breaks(&mut sp, end);
+            let keep: Vec<bool> = sp.windows(2).map(|w| !inside(pc.geom.at(0.5 * (w[0] + w[1])))).collect();
+            if keep.iter().all(|&k| k) {
+                continue;
+            }
+            plan.kill.push(id);
+            Self::emit(&pc.geom, pc.stock_left, &sp, &keep, &mut plan.add, &mut 0);
+        }
+
+        // Trim the candidates: keep the parts in old stock.
+        for cd in &cands {
+            sp.clear();
+            for &id in &near {
+                splits(&cd.geom, &Cutter::of(&self.pieces[id as usize].geom), &mut sp);
+            }
+            breaks(&mut sp, cd.geom.pend());
+            let keep: Vec<bool> = sp.windows(2).map(|w| self.depth(cd.geom.at(0.5 * (w[0] + w[1]))) > EPS_CUT).collect();
+            Self::emit(&cd.geom, cd.stock_left, &sp, &keep, &mut plan.add, &mut 0);
+        }
+        plan
+    }
+
+    /// Add the kept runs of intervals as pieces (dropping any shorter than EPS_LEN).
+    fn emit(g: &Geom, stock_left: bool, br: &[f64], keep: &[bool], out: &mut Vec<Piece>, dropped: &mut usize) {
+        let scale = g.scale();
+        let mut k = 0;
+        while k < keep.len() {
+            if !keep[k] {
+                k += 1;
+                continue;
+            }
+            let s = k;
+            while k < keep.len() && keep[k] {
+                k += 1;
+            }
+            let (u0, u1) = (br[s], br[k]);
+            if (u1 - u0) * scale < EPS_LEN {
+                *dropped += 1;
+                continue;
+            }
+            out.push(Piece { geom: if u0 == 0.0 && u1 == g.pend() { *g } else { g.part(u0, u1) }, stock_left, alive: true });
+        }
+    }
+
+    fn apply(&mut self, plan: Plan) {
+        for id in plan.kill {
+            let pc = self.pieces[id as usize];
+            self.unfile(id);
+            self.pieces[id as usize].alive = false;
+            self.live -= 1;
+            self.area -= self.green(&pc);
+            self.journal.push(Edit::Killed(id));
+        }
+        for pc in plan.add {
+            self.area += self.green(&pc);
+            let id = self.insert(pc);
+            self.journal.push(Edit::Added(id));
+        }
+    }
+
+    // --- debug -----------------------------------------------------------------------------------------------------
+
+    /// The full Green's sum over the live pieces.
+    pub fn area_full(&self) -> f64 {
+        self.pieces.iter().filter(|p| p.alive).map(|p| self.green(p)).sum()
+    }
+
+    /// Invariants near the capsule a-b just cut: (no live piece's midpoint strictly inside the capsule, number of
+    /// piece ends within `reach` of the capsule that do not coincide with exactly one other end within 1e-6 mm).
+    pub fn invariants_near(&self, a: Point2, b: Point2, reach: f64) -> (usize, usize) {
+        let r = self.r;
+        let pad = r + reach;
+        let lo = Point2::new(a.x.min(b.x) - pad, a.y.min(b.y) - pad);
+        let hi = Point2::new(a.x.max(b.x) + pad, a.y.max(b.y) + pad);
+        let mut ids = Vec::new();
+        self.collect(lo, hi, &mut ids, |_, _| true);
+        let mut inside = 0;
+        let mut ends = Vec::new();
+        for &id in &ids {
+            let g = &self.pieces[id as usize].geom;
+            if seg_dist(g.at(0.5 * g.pend()), a, b).0 < r - EPS_CUT - 1e-9 {
+                inside += 1;
+            }
+            for q in [g.start(), g.end()] {
+                if seg_dist(q, a, b).0 <= r + reach * 0.5 {
+                    ends.push(q);
+                }
+            }
+        }
+        let mut all = Vec::new();
+        let mut buf = Vec::new();
+        for &q in &ends {
+            self.collect(sub(q, Point2::new(1e-6, 1e-6)), add(q, Point2::new(1e-6, 1e-6)), &mut buf, |_, _| true);
+            let mut n = 0;
+            for &id in &buf {
+                let g = &self.pieces[id as usize].geom;
+                for e in [g.start(), g.end()] {
+                    if norm(sub(e, q)) <= 1e-6 {
+                        n += 1;
+                    }
+                }
+            }
+            all.push(n);
+        }
+        // Each end counts itself: exactly one partner means 2.
+        (inside, all.iter().filter(|&&n| n != 2).count())
+    }
+}
+
+impl Stock for ArcFront {
+    fn name(&self) -> String {
+        format!("arcfront (exact segment/arc front, bucket {:.2} r)", self.side / self.r)
+    }
+    fn load(&self, c: Point2, u: Point2) -> f64 {
+        self.load_upto(c, u, f64::INFINITY)
+    }
+    fn cut(&mut self, a: Point2, b: Point2) {
+        self.journal.push(Edit::Cut { last: self.last_cut_end, area: self.area });
+        let chained = self.last_cut_end == Some(a);
+        if !(chained && a == b) {
+            let plan = self.plan_cut(a, b, chained);
+            self.apply(plan);
+        }
+        self.last_cut_end = Some(b);
+        if self.check {
+            let full = self.area_full();
+            assert!((full - self.area).abs() <= 1e-6 * (1.0 + full.abs()), "incremental area {} vs full {}", self.area, full);
+            let (inside, _) = self.invariants_near(a, b, 0.0);
+            assert!(inside == 0, "{inside} live pieces strictly inside the capsule just cut");
+        }
+    }
+    fn mark(&mut self) -> usize {
+        self.journal.len()
+    }
+    fn undo(&mut self, mark: usize) {
+        while self.journal.len() > mark {
+            match self.journal.pop() {
+                Some(Edit::Added(id)) => {
+                    self.unfile(id);
+                    self.pieces[id as usize].alive = false;
+                    self.live -= 1;
+                    self.free.push(id);
+                }
+                Some(Edit::Killed(id)) => {
+                    self.pieces[id as usize].alive = true;
+                    self.file(id);
+                    self.live += 1;
+                }
+                Some(Edit::Cut { last, area }) => {
+                    self.last_cut_end = last;
+                    self.area = area;
+                }
+                None => break,
+            }
+        }
+    }
+    fn keep(&mut self) {
+        for e in self.journal.drain(..) {
+            if let Edit::Killed(id) = e {
+                if !self.pieces[id as usize].alive {
+                    self.free.push(id);
+                }
+            }
+        }
+    }
+    /// Exact: a is not in stock and no piece comes closer than rad to the chord (within EPS_READ, as reads).
+    fn clear(&self, a: Point2, b: Point2, rad: f64) -> bool {
+        if self.depth(a) > EPS_READ {
+            return false;
+        }
+        let lo = Point2::new(a.x.min(b.x) - rad, a.y.min(b.y) - rad);
+        let hi = Point2::new(a.x.max(b.x) + rad, a.y.max(b.y) + rad);
+        let mut ids = Vec::new();
+        self.collect(lo, hi, &mut ids, |_, _| true);
+        ids.iter().all(|&id| dist_to_seg(&self.pieces[id as usize].geom, a, b) >= rad - EPS_READ)
+    }
+    fn area(&self) -> f64 {
+        self.area
+    }
+    fn bytes(&self) -> usize {
+        use std::mem::size_of;
+        self.pieces.capacity() * size_of::<Piece>()
+            + self.free.capacity() * 4
+            + self.index.capacity() * (size_of::<(i32, i32)>() + size_of::<Vec<u32>>() + 8)
+            + self.index.values().map(|v| v.capacity() * 4).sum::<usize>()
+            + self.journal.capacity() * size_of::<Edit>()
+            + self.stamp.borrow().capacity() * 4
+    }
+}
+
+impl ArcFront {
+    /// Debug: the rim's breaks, and the depth at each interval's midpoint.
+    pub fn explain(&self, c: Point2, u: Point2) -> Vec<(f64, f64, f64)> {
+        let r = self.r;
+        let t0 = u.y.atan2(u.x) - FRAC_PI_2;
+        let rim = Geom::Arc { c, r, t0, t1: t0 + PI };
+        let mut ids = Vec::new();
+        self.collect(sub(c, Point2::new(r, r)), add(c, Point2::new(r, r)), &mut ids, |_, _| true);
+        let mut sp = Vec::new();
+        for &id in &ids {
+            splits(&rim, &Cutter::of(&self.pieces[id as usize].geom), &mut sp);
+        }
+        breaks(&mut sp, PI);
+        sp.windows(2).map(|w| (w[0], w[1], self.depth(rim.at(0.5 * (w[0] + w[1]))))).collect()
+    }
+}
