@@ -63,7 +63,7 @@ for c in data["cases"]:
         for a, b in segs(p["moves"], "f"):
             ax.plot([a[0], b[0]], [a[2], b[2]], color=col, lw=0.6)
         ax.text(x1 + 6.5, p["z"], f"#{i}{'' if p['fine'] else ' C'}", fontsize=7, color=col, va="center")
-    ax.set_title(f"{name}: all cutting moves projected on XZ, coloured by pass order (C = coarse); part section at Y={ymid:g}")
+    ax.set_title(f"{name}: all cutting moves projected on XZ (every Y), coloured by pass order (C = coarse); part section at Y={ymid:g}")
     ax.set_xlabel("X (mm)"); ax.set_ylabel("Z (mm)"); ax.set_aspect("equal"); ax.set_xlim(x0 - 7, x1 + 12)
     fig.colorbar(cm.ScalarMappable(norm=norm, cmap="viridis"), ax=ax, label="pass #", shrink=0.7)
     fig.tight_layout(); fig.savefig(os.path.join(out, f"{name}_5_side.png"), dpi=110); plt.close(fig)

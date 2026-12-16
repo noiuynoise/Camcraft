@@ -16,6 +16,15 @@ use super::levels::schedule;
 use super::region::{area_at, keep_out, stock_with_part};
 use super::stock::{band_worth_cutting, carried, cleared, BAND_FLOOR_MM2};
 
+/// How many times a fine pass that stopped short is planned again on the
+/// stock it left.
+pub const FINE_RETRIES: usize = 2;
+
+/// A stop that leaves reachable stock (a straight vertical lead does not).
+fn stopped_short(s: &SteerStop) -> bool {
+    !matches!(s, SteerStop::LeadStraight { .. })
+}
+
 /// The parameters of a 3D Adaptive job.
 #[derive(Clone, Copy, Debug)]
 pub struct Adaptive3DParams {
@@ -139,6 +148,7 @@ pub fn adaptive3d_with(
     let mut air = true;
     let mut reports = Vec::new();
     let mut skipped = 0usize;
+    let mut replans = 0usize;
     let mut dropped: Vec<String> = Vec::new();
     let mut hits = Vec::new();
     // Pieces an upper coarse level should have cut and did not, with its Z.
@@ -187,9 +197,33 @@ pub fn adaptive3d_with(
             }
             Err(e) => return Err(refuse(format!("the coarse level at Z {z:.3}: {e}"))),
         };
-        let (cut, in_air) = out.path;
+        let (mut cut, in_air) = out.path;
+        let mut stops = out.stops;
         air &= in_air;
-        let swept = cleared(&cut, z, r)?;
+        let mut swept = cleared(&cut, z, r)?;
+        // A fine pass that stopped short is planned again on what it left:
+        // the planner starts afresh on a thin band where its first plan ran
+        // out of starts. The stock stays read from the posted moves.
+        let mut tries = 0;
+        while pass.fine && tries < FINE_RETRIES && stops.iter().any(stopped_short) {
+            let rest = stock_with_part(&base.difference(&swept)?, &keep)?;
+            if !band_worth_cutting(&area, &rest, r, leave)? {
+                break;
+            }
+            tries += 1;
+            replans += 1;
+            match plan(&area, &pp, &rest) {
+                Ok(again) => {
+                    let (more, more_air) = again.path;
+                    air &= more_air;
+                    swept = swept.union(&cleared(&more, z, r)?)?;
+                    cut = append(cut, more, lv.clearance_z);
+                    stops = again.stops;
+                }
+                Err(GenError::Cancelled) => return Err(GenError::Cancelled),
+                Err(_) => break,
+            }
+        }
         if !pass.fine {
             let piece = carried(&area, &given, &swept, r, leave)?;
             if !piece.is_empty() {
@@ -197,7 +231,7 @@ pub fn adaptive3d_with(
             }
         }
         slab = if slab.is_empty() { swept } else { slab.union(&swept)? };
-        reports.push(PassReport { z, slab_top: pass.slab_top, fine: pass.fine, stops: out.stops });
+        reports.push(PassReport { z, slab_top: pass.slab_top, fine: pass.fine, stops });
         path = append(path, cut, lv.clearance_z);
     }
 
@@ -205,6 +239,9 @@ pub fn adaptive3d_with(
         return Err(GenError::Empty("3D adaptive: no level has stock to remove".into()));
     }
     path.notes.extend(dropped);
+    if replans > 0 {
+        path.notes.push(format!("3D adaptive: fine passes that stopped short were planned again on what they left ({replans} more plan(s))"));
+    }
     if skipped > 0 {
         path.notes.push(format!("3D adaptive: {skipped} fine level(s) had no band worth cutting (a vertical wall) and were skipped"));
     }

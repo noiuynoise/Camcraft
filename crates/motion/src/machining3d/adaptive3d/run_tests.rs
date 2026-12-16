@@ -233,3 +233,25 @@ fn refusals_by_name() {
     p.fine_stepdown = -1.0;
     assert!(adaptive3d_with(&[&part], &stock, &stock, &p, &mut plan).is_err());
 }
+
+#[test]
+fn a_fine_pass_that_stops_short_is_planned_again_on_what_it_left() {
+    use crate::machining2d::SteerStop;
+    let part = wedge();
+    let stock = stock_for(&part);
+    let half = rect((-20.0, 80.0), (20.0, 60.0));
+    let mut calls: Vec<(f64, Region)> = Vec::new();
+    let mut plan = |area: &Region, p: &PocketParams, s: &Region| -> Result<SteeredOut, GenError> {
+        let first = (p.bottom_z - 12.5).abs() < 1e-9 && !calls.iter().any(|(z, _)| (z - 12.5).abs() < 1e-9);
+        calls.push((p.bottom_z, s.clone()));
+        let path = rings(area, s, p.bottom_z, R, 0.0, CLEAR, if first { Some(&half) } else { None })?;
+        let stops = if first { vec![SteerStop::Barren { rest_pct: 50.0 }] } else { Vec::new() };
+        Ok(SteeredOut { path: (path, true), stops })
+    };
+    let out = ok(adaptive3d_with(&[&part], &stock, &stock, &params(20.0, 10.0, 2.5), &mut plan));
+    let at: Vec<&Region> = calls.iter().filter(|(z, _)| (z - 12.5).abs() < 1e-9).map(|(_, s)| s).collect();
+    assert_eq!(at.len(), 2, "planned again once");
+    assert!(at[1].area() < at[0].area(), "the second plan gets only what the first left");
+    let p = out.passes.iter().find(|p| round(p.z) == 12.5);
+    assert!(p.is_some_and(|p| p.stops.is_empty()), "{p:?}");
+}

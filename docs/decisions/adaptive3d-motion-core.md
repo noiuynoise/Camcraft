@@ -51,5 +51,23 @@ have collided.
   reads `side.stock` before its stock argument; the outline there would
   make a fine pass read cleared area as uncut.
 
+- *A fine pass that stops short is planned again, up to `FINE_RETRIES`
+  (2) times, on what it left* (agreed with the design consultant). The
+  retry's stock is the as-machined remainder: the slab's stock minus the
+  posted sweep of every pass so far, plus the part. A remainder that fails
+  `band_worth_cutting` is not retried. The final attempt's stops go in the
+  pass report and the path notes count the extra plans. On the wedge this
+  turned the Z 7.5 Barren stop (28 % left, stair 3.125 mm) into a clean
+  pass.
+
+**Known gap (heavy lane).** On the 45 degree wedge (6 mm tool, coarse 10,
+fine 2.5) the fine passes at Z 15, 17.5 and 5 still stop as Unreached at
+0.5 %, 0.5 % and 2.6 % of their reach: slivers the band test does not
+retry. The measured stair holds its bound (at most one fine step plus two
+0.25 mm dexel cells, no gouged cell), so `wedge_stair_law` passes. The
+strict pin `wedge_passes_do_not_stop_short` is ignored as a known gap until
+the 2D planner is tuned for thin one-sided bands, which this work keeps out
+of scope.
+
 **Constants still to tune (phase 4):** `MIN_FINE_GAP` 0.1 of the fine step,
 `BAND_FLOOR_MM2` 1 mm², `CARRY_WIDTH_PER_D` 0.1 of the diameter.
