@@ -53,7 +53,7 @@ pub fn schedule(top: f64, bottom: f64, coarse: f64, fine: f64) -> Result<Vec<Pas
             let mut i = 1u32;
             loop {
                 let zf = zk + f64::from(i) * fine;
-                if !(zf < stop) {
+                if zf >= stop {
                     break;
                 }
                 out.push(Pass { z: zf, slab_top, fine: true });
