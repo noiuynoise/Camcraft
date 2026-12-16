@@ -15,7 +15,7 @@ use crate::machining3d::LevelSeam;
 
 use super::adaptive::steer::grid::Grid;
 use super::adaptive::steer::stock::Stock;
-use super::adaptive::steer::link::{GOUGE_TOL, LINK_FIT, Leg, Link, LinkKind};
+use super::adaptive::steer::link::{GOUGE_TOL, LINK_FIT, Leg, Link, LinkKind, SIDE_FILM};
 use super::adaptive::steer::plan::{Caps, Plan, Stop, plan};
 use super::adaptive::zones::Map;
 use super::adaptive::{Return, Travel, ZoneAsk, boundary_dist, first_crossing, lifts};
@@ -590,8 +590,12 @@ pub(in crate::machining2d) fn mapped_leads(
                 !t.iter().any(|&s| ramps.iter().any(|&r| hit(s, r) || (dec.is_some() && overlaps(s, r))) || clear_of.iter().any(|&f| near(s, f)))
             }
         };
-        let floor_rung = (kind == LinkKind::Floor).then(|| (0..rungs.len()).find(|&k| chord_free(k) && tail_free(k))).flatten();
-        let by_tail = kind == LinkKind::Floor && floor_rung.is_none() && (0..rungs.len()).any(chord_free);
+        // The planner reads a floor link on its grid, which cannot see stock
+        // thinner than a cell; the run is proved here on the exact stock,
+        // and one that meets stock goes high like an over link.
+        let in_stock = kind == LinkKind::Floor && proof.is_some_and(|r| floor_run_meets_stock(&p.reach, &items[..i], &helix, &poly, r));
+        let floor_rung = (kind == LinkKind::Floor && !in_stock).then(|| (0..rungs.len()).find(|&k| chord_free(k) && tail_free(k))).flatten();
+        let by_tail = kind == LinkKind::Floor && !in_stock && floor_rung.is_none() && (0..rungs.len()).any(chord_free);
         let (ret, via) = match (kind, floor_rung) {
             (LinkKind::Floor, Some(k)) => {
                 low.extend(run.iter().map(|&s| (s, k)));
@@ -879,6 +883,155 @@ fn plunge_of(l: &Link, s: Point2) -> Option<(Point2, f64)> {
 const RAMP_BACKS: [f64; 4] = [3.0, 1.5, 0.75, 0.25];
 /// The ramp's length (mm) when only a straight descent at the start is left.
 const STRAIGHT: f64 = 0.05;
+
+/// The exact proof of a floor run tells stock apart down to this (mm):
+/// a stand of stock thinner, or reaching less far into the run's
+/// footprint, is not counted. Half the gouge tolerance.
+const EXACT_RUN_TOL: f64 = 0.005;
+/// Most boxes the exact proof of one run looks at before it gives up and
+/// reads the run as in stock (the link then goes high): a count of work,
+/// never the clock.
+const EXACT_RUN_BOXES: usize = 4_000_000;
+
+/// Does stock of the plan's `reach` stand in the footprint of the floor run
+/// `poly` (the capsule of `r - SIDE_FILM` about it, as the feed-link check
+/// takes a link's footprint), once the items before it are cut at the
+/// tool's radius `r` with the discs of their helix or plunge entries
+/// (`helix`, by plan walk)? The leads' cuts are left out, so the stock
+/// reads large.
+///
+/// Read on exact distances, not on the planner's cells: the footprint is
+/// split into boxes until each lies wholly out of it, wholly cut, wholly
+/// out of the reach, or is under [`EXACT_RUN_TOL`] across; a box whose
+/// centre stands in uncut stock more than [`EXACT_RUN_TOL`] inside the
+/// footprint is stock. A failed boolean or a spent box budget reads as
+/// stock (fail closed: the link goes high).
+fn floor_run_meets_stock(reach: &Region, done: &[Item], helix: &[Option<(Point2, f64)>], poly: &[Point2], r: f64) -> bool {
+    let rc = r - SIDE_FILM;
+    if rc.is_nan() {
+        return true;
+    }
+    if rc <= 0.0 || poly.len() < 2 {
+        return false;
+    }
+    let Ok(cap) = Region::sweep(&[poly.to_vec()], rc) else { return true };
+    // The reach within the footprint: its edges are few, so a point is
+    // told inside and its distance to the edge read fast.
+    let Ok(standing) = reach.intersect(&cap) else { return true };
+    let Some((lo, hi)) = standing.bounds() else { return false };
+    let edges: Vec<Seg> = standing
+        .loops()
+        .iter()
+        .flat_map(|l| {
+            let pts = l.points();
+            (0..pts.len()).map(move |k| (pts[k], pts[(k + 1) % pts.len()]))
+        })
+        .collect();
+    // The cuts that may reach the footprint, bucketed by the tool's radius:
+    // a chord within the radius of a point is in its bucket or the eight
+    // round it. A disc of an entry is a chord of no length with its own
+    // radius.
+    let m = r + EXACT_RUN_TOL;
+    let near = |a: Point2, b: Point2| a.x.min(b.x) <= hi.x + m && a.x.max(b.x) >= lo.x - m && a.y.min(b.y) <= hi.y + m && a.y.max(b.y) >= lo.y - m;
+    let mut cuts: Vec<(Seg, f64)> = Vec::new();
+    for it in done {
+        if let [q] = it.pts.as_slice() {
+            cuts.push(((*q, *q), r));
+        }
+        cuts.extend(it.pts.windows(2).filter(|w| near(w[0], w[1])).map(|w| ((w[0], w[1]), r)));
+        if it.back.is_none()
+            && let Some(Some((c, rh))) = helix.get(it.origin.0)
+        {
+            cuts.push(((*c, *c), r + rh));
+        }
+    }
+    let side = r.max(1e-3);
+    let key = |p: Point2| ((p.x / side).floor() as i64, (p.y / side).floor() as i64);
+    let mut buckets: std::collections::HashMap<(i64, i64), Vec<usize>> = std::collections::HashMap::new();
+    for (k, &((a, b), rad)) in cuts.iter().enumerate() {
+        // A chord goes in every bucket its box (grown by its radius past
+        // the tool's) touches.
+        let g = rad - r;
+        let (k0, k1) = (key(Point2::new(a.x.min(b.x) - g, a.y.min(b.y) - g)), key(Point2::new(a.x.max(b.x) + g, a.y.max(b.y) + g)));
+        if (k1.0 - k0.0).saturating_mul(k1.1 - k0.1) > 10_000 {
+            return true;
+        }
+        for ix in k0.0..=k1.0 {
+            for iy in k0.1..=k1.1 {
+                buckets.entry((ix, iy)).or_default().push(k);
+            }
+        }
+    }
+    // How far inside the nearest cut `c` lies (> 0: cut), from the
+    // buckets about it: exact up to the tool's radius out of every cut.
+    let cut_depth = |c: Point2| {
+        let (bx, by) = key(c);
+        let mut best = f64::NEG_INFINITY;
+        for ix in bx - 1..=bx + 1 {
+            for iy in by - 1..=by + 1 {
+                for &k in buckets.get(&(ix, iy)).map_or(&[][..], Vec::as_slice) {
+                    let ((a, b), rad) = cuts[k];
+                    best = best.max(rad - seg_point_dist(c, a, b));
+                }
+            }
+        }
+        best
+    };
+    let run_depth = |c: Point2| rc - poly.windows(2).map(|w| seg_point_dist(c, w[0], w[1])).fold(f64::INFINITY, f64::min);
+    let edge_dist = |c: Point2| edges.iter().map(|&(a, b)| seg_point_dist(c, a, b)).fold(f64::INFINITY, f64::min);
+    // Square boxes (centre, half side), from ones of half the radius.
+    let h0 = 0.25 * r;
+    let (nx, ny) = (((hi.x - lo.x) / (2.0 * h0)).ceil().max(1.0), ((hi.y - lo.y) / (2.0 * h0)).ceil().max(1.0));
+    if !(nx * ny <= EXACT_RUN_BOXES as f64) {
+        return true;
+    }
+    let mut stack: Vec<(Point2, f64)> = Vec::new();
+    for ix in 0..nx as usize {
+        for iy in 0..ny as usize {
+            stack.push((Point2::new(lo.x + (2 * ix + 1) as f64 * h0, lo.y + (2 * iy + 1) as f64 * h0), h0));
+        }
+    }
+    let mut seen = 0usize;
+    while let Some((c, h)) = stack.pop() {
+        seen += 1;
+        if seen > EXACT_RUN_BOXES {
+            return true;
+        }
+        let d = h * std::f64::consts::SQRT_2;
+        let rd = run_depth(c);
+        if rd <= -d {
+            continue; // wholly out of the footprint
+        }
+        let cd = cut_depth(c);
+        if cd >= d {
+            continue; // wholly cut
+        }
+        let inside = standing.contains(c);
+        let ed = edge_dist(c);
+        if !inside && ed >= d {
+            continue; // wholly out of the reach
+        }
+        if inside && cd < 0.0 && rd > EXACT_RUN_TOL {
+            return true; // uncut stock, past the film, in the footprint
+        }
+        if d <= EXACT_RUN_TOL {
+            continue; // under the tolerance across
+        }
+        let q = 0.5 * h;
+        for (sx, sy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+            stack.push((Point2::new(c.x + sx * q, c.y + sy * q), q));
+        }
+    }
+    false
+}
+
+/// The distance from `p` to the segment `a -> b`.
+fn seg_point_dist(p: Point2, a: Point2, b: Point2) -> f64 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 > 0.0 { (((p.x - a.x) * dx + (p.y - a.y) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    (p.x - a.x - t * dx).hypot(p.y - a.y - t * dy)
+}
 
 /// Cut one item's path out of the replayed grid, at the tool's radius.
 fn cut_item(g: &mut impl Stock, pts: &[Point2], r: f64) {
