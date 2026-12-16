@@ -67,7 +67,7 @@ fn render_adaptive3d_page_evidence() {
     let _gpu = crate::headless_gpu::gpu_guard();
     let Some(out) = std::env::var_os("CAMCRAFT_ADAPTIVE3D_SHOTS_OUT").map(std::path::PathBuf::from) else { return };
     let _ = std::fs::create_dir_all(&out);
-    let mut h = Harness::builder().with_size(Vec2::new(1366.0, 860.0)).build_ui_state(frame, ShellUi::seeded());
+    let mut h = Harness::builder().with_size(Vec2::new(1500.0, 1180.0)).build_ui_state(frame, ShellUi::seeded());
     h.run_steps(2);
     let (tool, src) = {
         let st = &h.state().state;
