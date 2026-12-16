@@ -145,7 +145,7 @@ fn through(a: Point3, b: Point3, c: Point3, x: f64, y: f64) -> Option<f64> {
     let l2 = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / d;
     let l3 = 1.0 - l1 - l2;
     let e = -1e-9;
-    (l1 >= e && l2 >= e && l3 >= e).then(|| l1 * a.z + l2 * b.z + l3 * c.z)
+    (l1 >= e && l2 >= e && l3 >= e).then_some(l1 * a.z + l2 * b.z + l3 * c.z)
 }
 
 /// The levels the fixture asks, in cut order, worked out here on their own:
@@ -240,10 +240,10 @@ pub fn judge(path: &Toolpath, part: &Mesh, stock: (f64, f64, f64), a: &Asked) ->
     // Order: the cutting levels as they come, consecutive repeats folded.
     let mut order: Vec<f64> = Vec::new();
     for m in path.moves.iter().filter(|m| m.kind == MoveKind::Feed && (m.from.z - m.to.z).abs() < 1e-9) {
-        if let Some((l, _)) = lv.iter().find(|(l, _)| (l - m.to.z).abs() < 1e-3) {
-            if order.last().is_none_or(|o| (o - l).abs() > 1e-9) {
-                order.push(*l);
-            }
+        if let Some((l, _)) = lv.iter().find(|(l, _)| (l - m.to.z).abs() < 1e-3)
+            && order.last().is_none_or(|o| (o - l).abs() > 1e-9)
+        {
+            order.push(*l);
         }
     }
     let mut at = 0usize;
