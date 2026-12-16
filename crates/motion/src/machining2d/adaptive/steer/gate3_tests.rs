@@ -9,6 +9,7 @@ use super::super::raster::Raster;
 use super::super::{BITE_LOAD, GRID_PER_D};
 use super::super::air_zones_tests::rect;
 use super::grid::{Grid, cell_for};
+use super::stock::Stock;
 use super::overlap::Cutter;
 use super::path::min_radius;
 use crate::geo2d::{Loop, Point2, Region};
