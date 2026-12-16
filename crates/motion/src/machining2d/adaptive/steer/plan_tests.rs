@@ -438,3 +438,41 @@ fn a_piece_cut_off_from_air_is_entered_and_cleared() {
         assert!(p.rest_pct < 0.5 || p.stop.is_some(), "{id}: rest {} % with no stop: {:?}", p.rest_pct, p.notes);
     }
 }
+
+/// Phase 3 of the stock model design: a small tool (3 mm) on a large plate
+/// (`STEER_PLATE` mm square, default 60, with a 10 mm boss in the middle),
+/// planned and read exactly; set `CAMCRAFT_STEER_ARCFRONT` for the arc
+/// front's loads. Prints one line; asserts nothing.
+#[test]
+#[ignore = "heavy: a report for the stock model comparison, run in release"]
+fn small_tool_plate_report() {
+    let side: f64 = std::env::var("STEER_PLATE").ok().and_then(|v| v.parse().ok()).unwrap_or(60.0);
+    let r = 1.5;
+    let h = 0.5 * side;
+    let boss = rect(-5.0, -5.0, 5.0, 5.0);
+    let area = rect(-h - 20.0, -h - 20.0, h + 20.0, h + 20.0).difference(&boss).unwrap_or_else(|e| panic!("{e}"));
+    let stock = rect(-h, -h, h, h);
+    let a = Ask { r, step: crate::load::load_step(2.0 * r, LOAD), min_cut: 3.0 * r, helix_r: 1.0, ..ask_at(LOAD) };
+    let t0 = std::time::Instant::now();
+    let res = plan(&area, &stock, &a, LOAD, true, Caps::default());
+    let secs = t0.elapsed().as_secs_f64();
+    let p = match res {
+        Ok(p) => p,
+        Err(e) => panic!("refused after {secs:.1} s: {e}"),
+    };
+    let remove = stock.intersect(&area).unwrap_or_default();
+    let pts: Vec<Vec<Point2>> = p.walks.iter().map(|w| w.pts.clone()).collect();
+    let x = super::gate3_tests::exact_reading(&remove, &p.reach, r, &pts);
+    println!(
+        "plate {side} r {r}: arcfront {}, {} passes, rest {:.3} %, worst (planner) {:.4} limit {:.4}, exact {}, plan {secs:.1} s",
+        super::dual::arcfront_on(),
+        p.walks.len(),
+        p.rest_pct,
+        p.worst(),
+        p.limit,
+        x
+    );
+    for n in p.notes.iter().filter(|n| n.contains("ARC FRONT") || n.contains("capped") || n.contains("no start")) {
+        println!("  {n}");
+    }
+}
