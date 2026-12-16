@@ -36,9 +36,15 @@ const NEAR: f64 = 1e-6;
 const MIN_RAD: f64 = 1e-12;
 /// Angle slack when deciding whether an angle lies on an arc.
 const ANG_TOL: f64 = 1e-12;
-/// The room (mm) taken off a radius where a disc or capsule is proved clear (the planner seam's `margin()`): the
-/// read threshold, the thickest film this model reads as air.
-pub const MARGIN: f64 = EPS_READ;
+/// The planner's cut tolerance the grid's cell comes from (mm).
+pub const TOL: f64 = 0.02;
+/// The room (mm) taken off a radius where a disc or capsule is proved clear (the planner seam's `margin()`). A
+/// PLANNER tolerance, not a numerical one: links and loops prove discs clear along paths microns off what was cut,
+/// so it stays the grid's cell formula, TOL clamped to D/1000 ..= D/500, until plans are compared (phase 4).
+pub fn margin(r: f64) -> f64 {
+    let d = 2.0 * r;
+    TOL.clamp(d / 1000.0, d / 500.0)
+}
 /// The most (mm) two load reads along a move may be apart (the seam's `pitch()`). NOT exact: an exact front sees a
 /// film of any thickness, so no pitch guarantees that discrete reads along a move meet every film down to
 /// EPS_READ. This keeps the grid's own pitch at D = 10 mm (D/500) until the stations are replaced by a swept read.

@@ -113,7 +113,7 @@ and both come from the undo history.
 | `cut(a, b, rad) -> cleared` | `cut_rad(a, b, rad)`: any radius (bores r + rh), returns the area delta | yes |
 | `clear(a, b, rad)` | closed form, EPS_READ room | yes |
 | `at(p)` | `depth(p) > EPS_READ`, the read's own erosion | yes, vs eroded oracle |
-| `margin()` | `MARGIN = EPS_READ` | yes |
+| `margin()` | `margin(r)`: the grid's cell formula, TOL 0.02 clamped to D/1000 ..= D/500 (a planner tolerance; advisor) | as the grid |
 | `pitch()` | `PITCH = 0.02` mm, the grid's own D/500 at D = 10 | NO: an exact front reads films of any thickness, so no pitch guarantees discrete reads meet them all |
 | `mark/undo/keep`, `area`, `bytes` | as in the benchmark | yes |
 | `squares(side, pad)` | `square_areas(side, pad)`: exact area per square from the front, on demand | exact in mm2; the trait's u32 counts in cell units are grid-shaped |
