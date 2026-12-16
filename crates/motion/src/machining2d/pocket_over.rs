@@ -98,6 +98,7 @@ pub(super) fn pocket_over_opened(
     // #3744: Auto round a part picks Inside or Outside of the one ring
     // set here, so the rings, the links and the entry read one side.
     let asked = side.start;
+    let stock_footprint = side.stock.clone();
     let side = &super::ring_side::resolve(center, strategy, p.tool_diameter * 0.5, side)?;
     // The HSM plan may choose where its entry stands (`pocket_hsm`); a
     // proved hole seats it, or no hole is handed on (`adaptive_predrilled`).
@@ -177,6 +178,7 @@ pub(super) fn pocket_over_opened(
         p,
         PocketWalks {
             center,
+            entry_area: None,
             links_center: center,
             strategy,
             passes,
@@ -192,6 +194,7 @@ pub(super) fn pocket_over_opened(
             },
             air,
             seam: *seam,
+            stock_footprint,
         },
     )
     .map(|path| (path, opened))

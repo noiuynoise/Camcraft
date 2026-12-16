@@ -373,6 +373,7 @@ pub(super) fn stitch(mut a: Toolpath, mut b: Toolpath) -> Toolpath {
         r.last += base;
         a.roles.push(r);
     }
+    a.skipped = a.skipped.saturating_add(b.skipped);
     a
 }
 

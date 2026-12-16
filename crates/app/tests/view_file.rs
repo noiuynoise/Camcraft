@@ -9,7 +9,7 @@
 //! Provenance: our own tests, specced from #645's review ask.
 //!
 //! #2958: the line width and the anti-aliasing ride the same file.
-//! #4563: the UI scale rides it too.
+//! #4563: the UI scale rides it too. The mouse navigation preset as well.
 //!
 //! Gate map (M4.4): covers app::view.
 
@@ -63,6 +63,22 @@ fn the_display_mode_and_the_grid_round_trip_and_an_old_file_loads_the_defaults()
     assert_eq!(note, None, "an old file is not a complaint");
     assert_eq!(ViewPrefs::default().display, view::DEFAULT_DISPLAY);
     assert!(ViewPrefs::default().show_grid);
+}
+
+/// The mouse navigation preset rides the file as its id. An old file
+/// without the key loads CamCraft's own mapping and says nothing.
+#[test]
+fn the_navigation_preset_round_trips_and_an_old_file_loads_the_default() {
+    let d = dir("navigation");
+    let file = file_in(&d);
+    let chosen = ViewPrefs { navigation: "solidworks".into(), ..ViewPrefs::default() };
+    view::save(&file, &chosen).expect("save");
+    assert_eq!(view::load(&file), (chosen, None), "the choice reads back");
+    std::fs::write(&file, format!(r#"{{"format":"{FORMAT}","view":{{"show_grid":false}}}}"#)).expect("write the old file");
+    let (old, note) = view::load(&file);
+    assert_eq!(old.navigation, view::DEFAULT_NAVIGATION, "an old file loads the default preset");
+    assert_eq!(note, None, "an old file is not a complaint");
+    assert_eq!(ViewPrefs::default().navigation, "camcraft");
 }
 
 /// #2834: the ground shadow switch and the ambient occlusion switch ride the

@@ -128,7 +128,7 @@ fn the_picked_contour_stands_in_the_viewport_in_its_own_colour() {
     let before = marks(&h);
     take_chain(&mut h, "stock");
     let after = marks(&h);
-    let palette = crate::egui_app::colorvision::palette_of(&h.state().state.world);
+    let palette = crate::egui_app::colorvision::palette_of(&h.state().state.session_prefs);
     assert_ne!(palette.bound_open, palette.bound_include);
     assert_eq!(after.iter().filter(|m| m.rgb == palette.bound_open).count(), 4, "the four sides of the contour");
     assert_eq!(after.iter().filter(|m| m.rgb == palette.bound_include).count(), before.iter().filter(|m| m.rgb == palette.bound_include).count(), "the machined loops' arrows are unchanged");

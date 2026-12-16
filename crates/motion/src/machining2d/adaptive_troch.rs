@@ -27,12 +27,13 @@
 //! line, a lane that would leave most of the region standing and any
 //! loop outside the region are each refused by name. No vendor material.
 
-use crate::cl::{MoveKind, PathBuilder, Toolpath, lattice};
+use crate::cl::{PathBuilder, Toolpath, lattice};
 use crate::geo2d::{Point2, Region};
 use crate::geometry::Point3;
 
+pub(super) use super::adaptive_troch_check::confined;
 use super::adaptive_troch_check::{cleanup_engagement_note, plan_cleanup_checked};
-use super::adaptive_troch_clean::emit_cleanup;
+use super::adaptive_troch_clean::{cleanup_peck_count, emit_cleanup};
 use super::adaptive_troch_lanes::{PlannedLanes, plan_all_lanes, rest_share};
 use super::face::GenError;
 use super::pass_start::StartSide;
@@ -53,7 +54,7 @@ pub(super) const WALL_MARGIN: f64 = 0.01;
 
 /// A cutter-centre point this far (mm) outside the area is outside it
 /// (the path's own lattice and the area's offset quantisation).
-const CONFINE_TOL: f64 = 2e-3;
+pub(super) const CONFINE_TOL: f64 = 2e-3;
 
 /// The share of the region the lane may leave out of reach before the
 /// method is refused; under it the rest is said in the notes ...
@@ -239,8 +240,13 @@ fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketPa
     // #1559: over stock carried above the top of the cut, the first
     // level's entry starts at its plunge height and feeds down.
     let mut above = p.links.approach.entry_top(p.top_z);
+    if !clean.chains.is_empty() && let Some(&z0) = zs.first() {
+        cleanup_peck_count(above, z0, p.stepdown).map_err(renamed)?;
+    }
+    crate::progress::expect(zs.len().saturating_mul(planned.layouts.len())); // #6956: one step per layout of each level
     for (zi, &z) in zs.iter().enumerate() {
         for (li, lay) in planned.layouts.iter().enumerate() {
+            crate::cancel::check()?; // #6956: a cancelled job stops at the next layout
             let start = lay.entry;
             if zi > 0 || li > 0 {
                 let at = bld.at();
@@ -256,7 +262,7 @@ fn posted(region: &Region, center: &Region, planned: &PlannedLanes, p: &PocketPa
             emit_level(&mut bld, &lay.lay, &lay.tp, z, from, true, lay.open)
                 .map_err(|e| renamed(e).with_ghost_moves(bld.moves()))?;
         }
-        emit_cleanup(&mut bld, &clean.chains, p, z, above, hop);
+        emit_cleanup(&mut bld, &clean.chains, p, z, above, hop).map_err(|e| renamed(e).with_ghost_moves(bld.moves()))?;
         above = z;
     }
     let at = bld.at();
@@ -352,22 +358,6 @@ fn check_path(path: &Toolpath, center: &Region) -> Result<(), GenError> {
         .with_ghost(path));
     }
     Ok(())
-}
-
-/// The first cutter-centre point of a cutting move of `path` outside
-/// `center` (grown by [`CONFINE_TOL`]), if any.
-pub(super) fn confined(path: &Toolpath, center: &Region) -> Result<Option<Point3>, GenError> {
-    let grown = center.offset(CONFINE_TOL)?;
-    for m in path.moves.iter().filter(|m| m.kind != MoveKind::Rapid) {
-        for (a, b) in m.segments3(0.01) {
-            for q in [a, b] {
-                if !grown.contains(Point2::new(q.x, q.y)) {
-                    return Ok(Some(q));
-                }
-            }
-        }
-    }
-    Ok(None)
 }
 
 /// The slot planner's words under the method's name.

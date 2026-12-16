@@ -132,7 +132,7 @@ fn input_of(
         own.extend(super::keep_law::neighbour_parts(world, setup, params, src, true));
         own
     } else {
-        super::keep_law::parts_in_stock(world, setup, params, false)
+        super::keep_law::parts_in_stock(world, setup, params, false).0
     };
     let stock = super::stock_contour::facets(world, setup);
     let picked = super::stock_contour_pick::resolve(world, setup, params, loops, stock.as_deref())?;

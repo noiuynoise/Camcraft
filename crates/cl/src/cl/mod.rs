@@ -22,10 +22,12 @@
 //! path is a chain, no gaps); generators build through [`PathBuilder`],
 //! which maintains it by construction.
 
+mod arc_floor;
 mod comp;
 mod cycle;
 mod edge_break;
 mod edge_volume;
+mod edge_volume_joint;
 mod frame;
 mod jet;
 mod moves;
@@ -35,6 +37,8 @@ mod pose;
 mod role;
 mod rotary;
 mod rotary_unwind;
+pub mod sheet_report;
+pub mod sheet_report_write;
 pub mod text;
 pub mod transform;
 mod thread;
@@ -43,6 +47,7 @@ mod torch;
 mod torch_signal;
 mod touch;
 
+pub use arc_floor::{arc_under_floor, move_under_floor, short_arc_on_lattice, ARC_FLOOR_CHORD};
 pub use comp::{CompSide, CompSpan};
 pub use cycle::{Cycle, CycleKind};
 pub use edge_break::EdgeBreak;
@@ -69,3 +74,7 @@ mod tests;
 mod plane_tests;
 #[cfg(test)]
 mod role_tests;
+#[cfg(test)]
+mod arc_floor_tests;
+#[cfg(test)]
+mod arc_chord_tests;
