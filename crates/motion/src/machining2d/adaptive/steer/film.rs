@@ -296,12 +296,14 @@ pub(super) struct Verdict {
     pub secs_regions: f64,
 }
 
-pub(super) fn verdict(f: &ArcFront) -> Verdict {
+/// `regions`: also split the leftover into regions for the notes (the study
+/// only: it costs more than the opening).
+pub(super) fn verdict(f: &ArcFront, regions: bool) -> Verdict {
     let t0 = std::time::Instant::now();
     let (thick, reads) = opened(f);
     let secs_open = t0.elapsed().as_secs_f64();
     let t1 = std::time::Instant::now();
-    let (ps, open) = patches(f);
+    let (ps, open) = if regions { patches(f) } else { (Vec::new(), 0) };
     let secs_regions = t1.elapsed().as_secs_f64();
     let thick = thick.min(f.area().max(0.0));
     let mut v = Verdict { film_area: (f.area() - thick).max(0.0), thick_area: thick, reads, open_chains: open, secs_open, secs_regions, ..Verdict::default() };

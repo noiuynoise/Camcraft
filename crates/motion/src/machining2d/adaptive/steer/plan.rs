@@ -742,17 +742,19 @@ pub(in crate::machining2d) fn plan(area: &Region, stock: &Region, ask: &Ask, loa
     }
     // Change F (phase 3): leftover regions no thicker than the film
     // tolerance are film, named, and not counted as stock left.
-    let film = if film_on() { grid.front.as_ref().map(super::film::verdict) } else { None };
+    let film = if film_on() { grid.front.as_ref().map(|f| super::film::verdict(f, super::stats::on() || super::diag::dir().is_some())) } else { None };
     let counted_pct = match (&film, initial_front) {
         (Some(v), Some(a)) if a > 0.0 => 100.0 * v.thick_area / a,
         _ => rest_pct,
     };
     if let Some(v) = &film {
         notes.push(format!(
-            "FILM: {:.3} mm2 of the leftover is locally thicker than {} mm (opened by a disc that wide) and counts ({:.4} % of the reach); {:.3} mm2 is film and does not; {} regions, {:.1} mm long, the thickest {:.4} mm{}; the opening took {:.3} s ({} depth reads), the regions {:.3} s{}",
+            "FILM: {:.3} mm2 of the leftover is locally thicker than {} mm (opened by a disc that wide) and counts ({:.4} % of the reach); {:.3} mm2 is film and does not; {} regions, {:.1} mm long, the thickest {:.4} mm{}; the opening took {} depth reads{}{}",
             v.thick_area, super::film::FILM_TOL, counted_pct, v.film_area, v.regions, v.film_length, v.thickest,
             v.thickest_at.map_or(String::new(), |p| format!(" at ({:.2}, {:.2})", p.x, p.y)),
-            v.secs_open, v.reads, v.secs_regions,
+            v.reads,
+            // Times only for the study: a plan is the same twice.
+            if super::stats::on() { format!(" ({:.3} s; the regions {:.3} s)", v.secs_open, v.secs_regions) } else { String::new() },
             if v.open_chains > 0 { format!("; {} chains of the front did not close", v.open_chains) } else { String::new() }
         ));
         if stop == Some(Stop::Barren) && counted_pct < UNREACHED_PCT {
