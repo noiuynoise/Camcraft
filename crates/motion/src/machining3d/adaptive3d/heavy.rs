@@ -311,4 +311,7 @@ fn wedge_report() {
         let feeds = kept.iter().filter(|k| (k.z - p.z).abs() < 1e-9).flat_map(|k| k.path.moves.iter()).filter(|m| m.kind != MoveKind::Rapid).count();
         println!("  z {:6.2} fine {:5} feed moves {feeds:6} stops {:?}", p.z, p.fine, p.stops);
     }
+    for n in out.path.notes.iter().filter(|n| n.contains("3D adaptive")) {
+        println!("  note: {n}");
+    }
 }
