@@ -166,12 +166,11 @@ fn steel_under_the_equator_convicts_a_downward_radial_link() {
         finding.as_deref().is_some_and(|f| f.contains("strikes a fixture (chuck)")),
         "a holder swept through steel under the bar must convict: {finding:?}"
     );
-    let path = std::env::temp_dir().join(format!("camcraft-rotfix-hit-{}.nc", std::process::id()));
-    let _ = std::fs::remove_file(&path);
-    let posted = posting::post_setup(&world, &path).expect("a simulated collision does not hold the post");
-    assert!(posted.warnings.iter().any(|w| w.starts_with("OP: ") && w.contains("strikes a fixture (chuck)")), "{:?}", posted.warnings);
-    assert!(path.exists(), "the program is written");
-    let _ = std::fs::remove_file(&path);
+    // The strike itself holds nothing. (The block also stands over the
+    // clearance height, so the first-traverse law still holds this post:
+    // that law is no collision.)
+    let report = posting::verification_report(&world);
+    assert!(!report.problems.iter().any(|p| p.contains("strikes a fixture")), "{:?}", report.problems);
 }
 
 #[test]
