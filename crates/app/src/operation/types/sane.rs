@@ -171,6 +171,8 @@ impl OpParams {
                 }
             }),
             OpParams::SteeredAdaptive2D { tune, .. } => tune_refusal("Steered 2D Adaptive", tune, None, &crate::machining2d::CornerRelief::default()),
+            OpParams::Adaptive3D { tune, fine_stepdown, axial_stock_to_leave, .. } => adaptive3d_refusal(*fine_stepdown, *axial_stock_to_leave)
+                .or_else(|| tune_refusal("3D Adaptive", tune, None, &crate::machining2d::CornerRelief::default())),
             // #3828: the entry word; #3360 x #2830: one helix per hole has
             // no ring order; #3828 x #2830: the helix is the hole's entry.
             OpParams::Bore { strategy, pass_start, entry, .. } => Self::bore_entry_refusal(*entry)
@@ -455,6 +457,41 @@ impl OpParams {
                     && crate::load::load_in_door(*optimal_load)
                     && loops.is_sane()
                     && tune_refusal("Steered 2D Adaptive", tune, None, &crate::machining2d::CornerRelief::default()).is_none()
+            }
+            OpParams::Adaptive3D {
+                stepover,
+                stock_to_leave,
+                axial_stock_to_leave,
+                clearance_z,
+                retract_z,
+                top_z,
+                bottom_z,
+                stepdown,
+                fine_stepdown,
+                feed,
+                plunge_feed,
+                helix_radius,
+                optimal_load,
+                tune,
+                loops,
+                ..
+            } => {
+                pos(*stepover)
+                    && nneg(*stock_to_leave)
+                    && nneg(*axial_stock_to_leave)
+                    && clearance_z.is_sane()
+                    && retract_z.is_none_or(|r| r.is_sane())
+                    && top_z.is_sane()
+                    && bottom_z.is_sane()
+                    && pos(*stepdown)
+                    && nneg(*fine_stepdown)
+                    && pos(*feed)
+                    && pos(*plunge_feed)
+                    && pos(*helix_radius)
+                    && crate::load::load_in_door(*optimal_load)
+                    && loops.is_sane()
+                    && adaptive3d_refusal(*fine_stepdown, *axial_stock_to_leave).is_none()
+                    && tune_refusal("3D Adaptive", tune, None, &crate::machining2d::CornerRelief::default()).is_none()
             }
             OpParams::Offset2D {
                 stepover,
@@ -1643,6 +1680,9 @@ impl OpParams {
         if let OpParams::SteeredAdaptive2D { tune, .. } = self {
             return tune.lift_refusal(clearance - top).map(|why| format!("Steered 2D Adaptive: {why}"));
         }
+        if let OpParams::Adaptive3D { tune, .. } = self {
+            return tune.lift_refusal(clearance - top).map(|why| format!("3D Adaptive: {why}"));
+        }
         let (who, height) = match self {
             OpParams::TrochoidalSlot { ret: crate::machining2d::TrochoidReturn::Microlift { height }, .. } => {
                 ("the trochoidal slot's", *height)
@@ -1671,4 +1711,18 @@ fn tune_refusal(who: &str, t: &crate::links::AdaptiveTune, blend: Option<f64>, r
         .or_else(|| blend.and_then(|r| t.arc_under_min_radius("corner arc", r)))
         .or_else(|| (t.min_radius.is_some() && !relief.is_off()).then(|| "corner relief cuts a spur into each corner, which no minimum cutting radius allows - turn one of them off".into()))
         .map(|why| format!("{who}: {why}"))
+}
+
+/// 3D Adaptive's own edit-time refusals, by name: a fine stepdown or an
+/// axial stock to leave that is negative or not a number. A fine stepdown
+/// at or above the coarse stepdown is accepted and means no fine levels.
+/// The level count is judged at generate, where the heights are resolved.
+fn adaptive3d_refusal(fine_stepdown: f64, axial_stock_to_leave: f64) -> Option<String> {
+    if !(fine_stepdown.is_finite() && fine_stepdown >= 0.0) {
+        return Some(format!("3D Adaptive: the fine stepdown must be 0 or more (got {fine_stepdown}); 0 turns the fine levels off"));
+    }
+    if !(axial_stock_to_leave.is_finite() && axial_stock_to_leave >= 0.0) {
+        return Some(format!("3D Adaptive: the axial stock to leave must be 0 or more (got {axial_stock_to_leave})"));
+    }
+    None
 }

@@ -1132,6 +1132,7 @@ pub(crate) fn height_planes(state: &State) -> Vec<HeightPlane> {
         | operation::OpParams::Adaptive2D { top_z, bottom_z, .. } | operation::OpParams::SteeredAdaptive2D { top_z, bottom_z, .. }
         | operation::OpParams::Offset2D { top_z, bottom_z, .. }
         | operation::OpParams::Pocket3D { top_z, bottom_z, .. }
+        | operation::OpParams::Adaptive3D { top_z, bottom_z, .. }
         | operation::OpParams::Finish3D { top_z, bottom_z, .. }
         | operation::OpParams::Contour5D { top_z, bottom_z, .. }
         | operation::OpParams::Parallel5D { top_z, bottom_z, .. }

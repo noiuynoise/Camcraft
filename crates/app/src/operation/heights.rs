@@ -204,6 +204,7 @@ pub fn resolve_params_with(
         | OpParams::TrochoidalSlot { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::Trace { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::Pocket3D { clearance_z, retract_z, top_z, bottom_z, .. }
+        | OpParams::Adaptive3D { clearance_z, retract_z, top_z, bottom_z, .. }
         | OpParams::Finish3D { clearance_z, retract_z, top_z, bottom_z, .. }
         // The 5-axis kinds are the finish's height shape exactly: the
         // same four named heights, the same optional hop.

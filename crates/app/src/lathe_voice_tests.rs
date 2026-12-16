@@ -118,6 +118,7 @@ fn want(ty: OpType) -> Want {
         | OpType::Thread
         | OpType::Bore
         | OpType::Pocket3D
+        | OpType::Adaptive3D
         | OpType::Finish3D
         | OpType::Deburr
         | OpType::Contour5D

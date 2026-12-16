@@ -395,6 +395,11 @@ pub enum OpType {
     /// [`crate::machining2d::adaptive_op_steered`]). Appended: stored kind
     /// ids never move; the menu lists it in the 2D section by its row.
     SteeredAdaptive2D,
+    /// 3D Adaptive roughing: coarse Z levels cleared by the steered
+    /// planner, then fine levels cut bottom-up against the slope (see
+    /// [`crate::machining3d`]'s `adaptive3d`). Appended: stored kind ids
+    /// never move; the menu lists it in the 3D section by its row.
+    Adaptive3D,
 }
 
 impl core::fmt::Display for OpType {

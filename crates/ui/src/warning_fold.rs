@@ -100,6 +100,8 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             Warning::SteeredLeadStraight { .. } => (254, false),
             // The Steered plan's lead past the load law - blocking, one per move.
             Warning::LeadOverLoad { .. } => (255, false),
+            // 3D Adaptive: a level held off stock left above - advisory, own line.
+            Warning::Adaptive3DCarriedDown { .. } => (249, false),
             // A lathe holder's rub (#369) splits part from stock too.
             Warning::HolderHit { part, .. } => (212 + *part as u8, false),
         }
@@ -149,6 +151,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::SteeredStopped { at, .. }
             | Warning::SteeredLaneClosed { at, .. }
             | Warning::SteeredLeadStraight { at, .. }
+            | Warning::Adaptive3DCarriedDown { at, .. }
             | Warning::AreaLeftUncut { at, .. } => *at,
             | Warning::RestMaterialLeft { at, .. } => *at,
         }
@@ -156,7 +159,7 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
     let mut lines: Vec<(String, Option<usize>)> = Vec::new();
     let mut groups: Vec<((u8, bool), usize, usize)> = Vec::new();
     for w in warnings {
-        let own_line = matches!(w, Warning::AreaLeftUncut { .. } | Warning::CornerLeft { .. } | Warning::SteeredStopped { .. } | Warning::SteeredLaneClosed { .. } | Warning::SteeredLeadStraight { .. });
+        let own_line = matches!(w, Warning::AreaLeftUncut { .. } | Warning::CornerLeft { .. } | Warning::SteeredStopped { .. } | Warning::SteeredLaneClosed { .. } | Warning::SteeredLeadStraight { .. } | Warning::Adaptive3DCarriedDown { .. });
         match groups.iter_mut().find(|g| g.0 == key(w) && !own_line) {
             Some(g) => {
                 g.1 += 1;

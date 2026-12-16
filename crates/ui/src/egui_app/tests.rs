@@ -253,6 +253,7 @@ mod untouched_fields_setup;
 mod untouched_fields_tools;
 // #1509: 2D Adaptive's Method choice on the Passes tab.
 mod adaptive_method;
+mod adaptive3d_page;
 mod adaptive_loop_side;
 mod adaptive_stock_contour;
 mod pass_start;
