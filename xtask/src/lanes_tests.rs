@@ -284,3 +284,36 @@ fn batch_history_reads_newest_batch_or_falls_back_to_release() {
     assert_eq!(lanes::history_for(&root, "batch").0.get("fresh"), Some(&7));
     fs::remove_dir_all(root).expect("remove fixture");
 }
+
+#[test]
+fn quick_runs_a_step_that_compiles_its_own_package_alone() {
+    let steps = vec![
+        Step::new("app build (--no-run)", &["test", "-j", "16", "-p", "camcraft-app", "--no-run", "--test", "cmds", "--test", "post"], "app"),
+        Step::new("app suites: cmds", &["test", "-j", "16", "-p", "camcraft-app", "--no-fail-fast", "--test", "cmds", "--", "--test-threads=16"], "app"),
+        Step::new("app post (2 fn)", &["test", "-j", "16", "-p", "camcraft-app", "--test", "post", "--", "--test-threads=16", "--exact", "a", "b"], "app"),
+        // One step for the crate, so quick plans no build for it: it compiles camcraft-core itself.
+        Step::new("core suites: lib", &["test", "-j", "16", "-p", "camcraft-core", "--no-fail-fast", "--lib", "--", "--test-threads=16"], "core"),
+        Step::new("xtask unit tests", &["test", "-j", "16", "-p", "xtask", "--", "--test-threads=16"], ""),
+    ];
+    let mut sched = lanes::schedule(&steps, &none());
+    assert_eq!(sched.builds, [0]);
+    assert_eq!(sched.queue, [1, 2, 3, 4], "the plain schedule queues every suite");
+    lanes::unbuilt_alone(&mut sched, &steps);
+    assert_eq!(sched.queue, [1, 2], "steps of a built package share the lanes");
+    assert_eq!(sched.alone, [3, 4], "steps that compile their own package run alone, in plan order");
+}
+
+#[test]
+fn quick_batch_and_release_run_lanes_and_light_does_not() {
+    let root = std::env::temp_dir().join(format!("xtask-quick-lanes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("fixture dir");
+    for a in [vec!["init", "--quiet"], vec!["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "fixture"]] {
+        assert!(std::process::Command::new("git").args(a).current_dir(&root).status().expect("git fixture").success());
+    }
+    for (label, lanes) in [("quick", true), ("batch", true), ("release", true), ("light", false)] {
+        let run = crate::exec::Run::new(&root, label, true).expect("runner");
+        assert_eq!(run.lanes, lanes, "{label}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

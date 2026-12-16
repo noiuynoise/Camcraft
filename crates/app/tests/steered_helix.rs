@@ -18,6 +18,8 @@
 //!   VIEWER_OUT=/workspace/viewer-data cargo test --release --locked -p
 //!   camcraft-app --test steered_helix -- --ignored --nocapture dump
 //! Tool d 10 (EM-1000-4FL).
+//! Gate map: covers app::operation (generate, Steered arm),
+//! motion::machining2d (adaptive_steered), sim::verify (warning).
 //! Provenance: our own synthetic fixtures; no user part, no vendor material.
 
 mod acceptance;

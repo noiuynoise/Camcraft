@@ -14,6 +14,7 @@ use crate::geo2d::{Point2, Region};
 use crate::machining3d::LevelSeam;
 
 use super::adaptive::steer::grid::Grid;
+use super::adaptive::steer::stock::Stock;
 use super::adaptive::steer::link::{GOUGE_TOL, LINK_FIT, Leg, Link, LinkKind};
 use super::adaptive::steer::plan::{Caps, Plan, Stop, plan};
 use super::adaptive::zones::Map;
@@ -880,7 +881,7 @@ const RAMP_BACKS: [f64; 4] = [3.0, 1.5, 0.75, 0.25];
 const STRAIGHT: f64 = 0.05;
 
 /// Cut one item's path out of the replayed grid, at the tool's radius.
-fn cut_item(g: &mut Grid, pts: &[Point2], r: f64) {
+fn cut_item(g: &mut impl Stock, pts: &[Point2], r: f64) {
     if let Some(&p0) = pts.first() {
         g.cut(p0, p0, r);
     }
@@ -897,7 +898,7 @@ fn cut_item(g: &mut Grid, pts: &[Point2], r: f64) {
 /// takes it: `r - GOUGE_TOL - LINK_FIT`) stand in no stock; none: refused.
 /// Without a grid: the first direction, 3 lifts. A ramp that passes over a
 /// lift's foot of `feet` is not taken while another back-off is left.
-fn ramp_in(grid: Option<(&Grid, f64)>, b: Point2, dirs: &[Point2], lift: f64, feet: &[Point2]) -> Result<Point2, String> {
+fn ramp_in<S: Stock>(grid: Option<(&S, f64)>, b: Point2, dirs: &[Point2], lift: f64, feet: &[Point2]) -> Result<Point2, String> {
     let at = |d: Point2, f: f64| Point2::new(b.x + f * d.x, b.y + f * d.y);
     let Some(&first) = dirs.first() else { return Err("no heading to ramp in along".into()) };
     let Some((g, r)) = grid else { return Ok(at(first, 3.0 * lift)) };
