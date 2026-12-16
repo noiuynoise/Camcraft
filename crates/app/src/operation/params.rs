@@ -312,8 +312,7 @@ impl OpParams {
                 digest::write_pass_start(*pass_start, h);
                 digest_loops::write_loops(loops, h);
             }
-            OpParams::SteeredAdaptive2D { .. } => digest_loops::write_steered(self, world, setup, src, h),
-            OpParams::Adaptive3D { .. } => digest_adaptive3d::write_adaptive3d(self, world, setup, src, h),
+            OpParams::SteeredAdaptive2D { .. } | OpParams::Adaptive3D { .. } => digest_loops::write_steered(self, world, setup, src, h),
             OpParams::Offset2D { .. }
             | OpParams::Slot { .. }
             | OpParams::TrochoidalSlot { .. }
