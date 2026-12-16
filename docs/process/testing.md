@@ -35,7 +35,7 @@ tests are in `crates/ui/tests/`; they start the real app through
 
   | Tier | When | Target | Runs |
   |---|---|---|---|
-  | quick | each patch, by the agent or gate-runner | ≤ 5 min | only the test binaries that the diff touches, one step for each binary; debug; no heavy lanes |
+  | quick | each patch, by the agent or gate-runner | ≤ 5 min | only the test binaries that the diff touches, one step for each binary, in parallel lanes; debug; no heavy lanes |
   | batch | before a batch is committed; each push to `main` | ≤ 20 min | one build for each crate, then one step for each debug test binary that is not slow (kernel and ui included), in parallel lanes; clippy |
   | release | only at a cut | - | one step for each debug test binary and the `--ignored` heavy lanes in release |
 - **The light lane** (#2569, #6194). `cargo xtask gate light` runs the light

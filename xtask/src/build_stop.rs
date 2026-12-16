@@ -1,5 +1,6 @@
-//! What the gate does after a failed test build (#3601): a failed `--no-run` step stops a one-at-a-time plan,
-//! the later steps are listed as not run, and a metadata error of rustc gets one diagnostic block.
+//! What the gate does after a failed test build (#3601): a failed `--no-run` step stops a one-at-a-time plan
+//! or the lanes (`queue`), the later steps are listed as not run, and a metadata error of rustc gets one
+//! diagnostic block.
 //! Provenance: our own build tooling (#3601); the rustc error codes E0786 and E0460 from the public rustc error index.
 
 use crate::plan;

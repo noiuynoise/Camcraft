@@ -111,6 +111,35 @@ pub fn schedule(steps: &[Step], history: &HashMap<String, u64>) -> Schedule {
     out
 }
 
+/// The package of a debug cargo step of one package (`-p <pkg>`, no `--release`); `None` for anything else.
+fn debug_package(s: &Step) -> Option<&str> {
+    let a = &s.args;
+    let end = a.iter().position(|x| x == "--").unwrap_or(a.len());
+    let a = &a[..end];
+    if a.first().map(String::as_str) != Some("test") || a.iter().any(|x| x == "--release") {
+        return None;
+    }
+    let mut pkgs = a.windows(2).filter(|w| w[0] == "-p").map(|w| w[1].as_str());
+    let one = pkgs.next()?;
+    pkgs.next().is_none().then_some(one)
+}
+
+/// Moves each queued step that would compile its own package to `alone` (the quick tier): a debug step
+/// whose package has no debug `--no-run` build in the plan. Quick plans no build for a crate with one
+/// step (`quick::steps`), and `xtask unit tests` has none. Two lanes that compile wait on cargo's
+/// build-directory lock, and the waiting one writes nothing for the stall watchdog; alone, a step
+/// compiles with the whole budget and the queued steps find their builds ready.
+pub fn unbuilt_alone(sched: &mut Schedule, steps: &[Step]) {
+    let built: Vec<&str> = sched.builds.iter().filter_map(|&i| debug_package(&steps[i])).collect();
+    let (stay, go): (Vec<usize>, Vec<usize>) = sched
+        .queue
+        .iter()
+        .partition(|&&i| debug_package(&steps[i]).is_none_or(|p| built.contains(&p)));
+    sched.queue = stay;
+    sched.alone.extend(go);
+    sched.alone.sort_unstable(); // plan order, as `schedule` keeps it
+}
+
 /// Orders `queue` (indices into `steps`) longest-first by `history`, as `schedule` says. The executor
 /// calls it again when it has split long steps into shards (`shard_run`, #3431).
 pub fn order(queue: &mut [usize], steps: &[Step], history: &HashMap<String, u64>) {

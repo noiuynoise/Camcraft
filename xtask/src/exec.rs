@@ -18,7 +18,7 @@ pub(crate) mod gpu_report;
 pub struct Run {
     pub root: PathBuf,
     pub label: String,
-    /// Batch and release run parallel lanes (`queue`, #2727), as does a quick gate's batch fallback.
+    /// Quick, batch and release run parallel lanes (`queue`, #2727); light, heavy and one test run one step at a time.
     pub lanes: bool,
     pub dry: bool,
     /// The job budget of the whole run (#2057): the release queue's lanes share it, a step alone gets all of it.
@@ -157,7 +157,7 @@ impl Run {
             budget_note,
             root: root.to_path_buf(),
             label: label.into(),
-            lanes: matches!(label, "batch" | "release"),
+            lanes: matches!(label, "quick" | "batch" | "release"),
             dry,
             log_dir,
             clock: Instant::now(),
