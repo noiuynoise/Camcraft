@@ -312,7 +312,7 @@ fn holder_hits(w: &World) -> usize {
 }
 
 #[test]
-fn a_post_inside_the_face_mills_holder_band_is_a_named_collision_that_blocks_the_post() {
+fn a_post_inside_the_face_mills_holder_band_is_a_named_collision() {
     let profile = |w: &World| body_of(w, &model::find_by_name(w, FM).expect("tool")).and_then(|b| b.profile().cloned());
     let (w, _h) = shop();
     let p = profile(&w).expect("the assembly gives the face mill a judged holder profile");
@@ -326,19 +326,32 @@ fn a_post_inside_the_face_mills_holder_band_is_a_named_collision_that_blocks_the
     let (w, mut h) = shop();
     post_beside_the_face_mill(&w, &mut h, wide.r - 3.0, zb, zt);
     assert!(holder_hits(&w) > 0, "the holder band of the assembly strikes the post: {:?}", profile(&w));
-    let gate = camcraft_app::posting::verification_gate(&w);
-    let tag = format!("Face{FM}:");
+    // The gate's live walk names the holder; the gate shows it as the op's
+    // one advisory finding (a simulated collision does not hold the post).
+    let op = format!("Face{FM}");
+    let live = camcraft_app::posting::fixture_findings(&w).expect("judged");
     assert!(
-        gate.iter().any(|s| s.starts_with(&tag) && s.contains("holder") && s.contains("strikes a fixture")),
-        "the gate names the operation and the holder, so the post is blocked: {gate:?}"
+        live.hits.iter().any(|(o, x)| *o == op && matches!(x, Warning::FixtureHit { fixture_part: FixturePart::Holder, .. })),
+        "the gate's walk names the operation and the holder: {:?}",
+        live.hits
     );
+    let struck = |w: &World| {
+        let report = camcraft_app::posting::verification_report(w);
+        let named = report
+            .warnings
+            .iter()
+            .any(|x| x.kind == camcraft_app::posting::FIXTURE_COLLISIONS && x.op == op && x.message.contains("strikes a fixture"));
+        (named, report)
+    };
+    let (named, report) = struck(&w);
+    assert!(named, "the gate names the operation's collision: {report:?}");
 
     // Past the widest band: no part of the stack reaches the post.
     let (w, mut h) = shop();
     post_beside_the_face_mill(&w, &mut h, wide.r + 3.0, zb, zt);
     assert_eq!(holder_hits(&w), 0, "the post stands clear of the widest band");
-    let gate = camcraft_app::posting::verification_gate(&w);
-    assert!(!gate.iter().any(|s| s.starts_with(&tag) && s.contains("strikes a fixture")), "{gate:?}");
+    let (named, report) = struck(&w);
+    assert!(!named, "{report:?}");
 }
 
 fn reopened(text: &str) -> Result<World, String> {

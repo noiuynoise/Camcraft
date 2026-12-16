@@ -1279,9 +1279,10 @@ no neck slot.
 
 **Checks that hold the post:** a Z move while material stands in or over
 the cutter's head ("moves the undercut cutter in Z with material in or
-over its head"); the neck or the holder in material above the head ("shank/
-holder ... collides with the uncut stock"), which is what a missing or too
-narrow neck slot gives; the head or the neck inside the part.
+over its head"); the head inside the part. The neck or the holder in
+material above the head, which is what a missing or too narrow neck slot
+gives, is a simulated collision: it is shown as one "simulated collision
+check" warning for the operation and does not hold the post.
 
 **Common refusals:** "entry slot ... mm is too narrow for the ... mm cutter
 neck"; "undercut width ... mm is narrower than the ... mm cutter head";

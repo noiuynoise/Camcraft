@@ -75,7 +75,8 @@ fn a_folded_card_keeps_its_name_on_its_strip() {
     let props = strip_texts(&h, &Tab::Properties);
     assert!(props.iter().any(|t| t == "Properties"), "the strip names its card: {props:?}");
     assert!(props.iter().any(|t| t == "Contour1"), "and the open operation: {props:?}");
-    assert!(props.iter().any(|t| t.starts_with("\u{26A0} Post refused")), "and its state (#5488): {props:?}");
+    // The seed's collisions are advisory: its state is Review.
+    assert!(props.iter().any(|t| t.starts_with("\u{26A0} Review")), "and its state (#5488): {props:?}");
 }
 
 #[test]

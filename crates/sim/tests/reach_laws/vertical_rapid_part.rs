@@ -48,7 +48,7 @@ fn assert_canopy_hit(head: Head, from_z: f64, to_z: f64) {
         .filter(|w| matches!(w, Warning::RapidInPart { .. }))
         .collect();
     assert_eq!(rapid_hits, [&Warning::RapidInPart { at: 1 }], "{warnings:?}");
-    assert!(rapid_hits[0].blocks_post());
+    assert!(!rapid_hits[0].blocks_post(), "a simulated collision is advisory");
 }
 
 #[test]

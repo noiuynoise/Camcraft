@@ -6,13 +6,14 @@
 //! tests pin the law reading the stock's top under the dive
 //! (`verify::acquit_by_stock_top`): the dive over the low part passes, and
 //! the same dive with the boss under it - or the boss reaching into the
-//! tool's footprint by less than its radius - is still convicted and
-//! still blocks the post. Both a part-sourced and a stock-sourced Bore.
+//! tool's footprint by less than its radius - is still convicted (an
+//! advisory simulated collision: the program posts). Both a part-sourced
+//! and a stock-sourced Bore.
 //! The casting stays in the tree, marked raw stock only (#1094); a
 //! coarse casting's excess is read, and one whose source is deleted - its
 //! chord unknown (#1056) - is never acquitted: the stock copy carries
 //! the coarse chord since #1127, so the fidelity refusal blocks that post
-//! first, by name, and the rapid law blocks the exact twin (#1336).
+//! first, by name, and the rapid law names the exact twin (#1336).
 //!
 //! Provenance: our own fixtures (`ladder_entry_height.rs`'s blind hole
 //! under a stepped casting), specced from the Prime Directive and the
@@ -204,17 +205,12 @@ fn run_on(src: Src, boss: [f64; 4], c: Casting) -> ((usize, Point2, f64), Vec<Wa
 /// The boss well clear of the hole: x 18..28 (the hole's rim is at 8).
 const FAR: [f64; 4] = [18.0, 28.0, -5.0, 5.0];
 
-fn convicted_and_blocked(src: Src, boss: [f64; 4], what: &str) {
+/// The dive is named (an advisory simulated collision), and the program posts.
+fn convicted_and_posted(src: Src, boss: [f64; 4], what: &str) {
     let ((at, _, z), warns, posted) = run(src, boss);
     assert!(z < BOSS, "{src:?} {what}: the fixture must dive under the boss's top, not to Z {z}");
     assert!(warns.contains(&Warning::RapidInStock { at }), "{src:?} {what}: the dive went unnamed: {warns:?}");
-    match posted {
-        Ok(()) => panic!("{src:?} {what}: a program diving into the boss posted"),
-        Err(e) => assert!(
-            e.contains("post blocked") && e.contains(&format!("rapid move {at} ")),
-            "{src:?} {what}: refused, but not by the rapid law: {e}"
-        ),
-    }
+    assert!(posted.is_ok(), "{src:?} {what}: a rapid in stock does not hold the post: {posted:?}");
 }
 
 #[test]
@@ -233,7 +229,7 @@ fn a_dive_over_the_low_part_of_a_stepped_stock_passes_and_posts() {
 fn the_same_dive_with_the_boss_under_it_is_convicted() {
     // The boss stands over the whole hole.
     for src in [Src::Part, Src::Stock] {
-        convicted_and_blocked(src, [-12.0, 12.0, -12.0, 12.0], "boss over the hole");
+        convicted_and_posted(src, [-12.0, 12.0, -12.0, 12.0], "boss over the hole");
     }
 }
 
@@ -244,7 +240,7 @@ fn a_boss_reaching_into_the_tool_footprint_is_convicted() {
     for src in [Src::Part, Src::Stock] {
         let ((_, c, _), _, _) = run(src, FAR);
         let edge = c.x + R - 2.5;
-        convicted_and_blocked(src, [edge, edge + 10.0, c.y - 5.0, c.y + 5.0], "boss under the rim");
+        convicted_and_posted(src, [edge, edge + 10.0, c.y - 5.0, c.y + 5.0], "boss under the rim");
     }
 }
 
@@ -275,8 +271,8 @@ fn a_coarse_stock_whose_source_is_gone_is_never_acquitted() {
     // refusal that silences the sim's lines (#1056 point 3) - blocks the
     // post by the casting's name. The rapid law's conviction still rides
     // the op's warnings, and the same program without the coarse refusal
-    // (the exact casting, deleted) is blocked by the rapid law by name
-    // (#1336).
+    // (the exact casting, deleted) keeps it (#1336) as an advisory
+    // simulated collision: that program posts.
     for src in [Src::Part, Src::Stock] {
         let gone = Casting { coarse: Some(2.5), deleted: true, ..Casting::default() };
         let ((at, _, z), warns, posted) = run_on(src, FAR, gone);
@@ -292,17 +288,11 @@ fn a_coarse_stock_whose_source_is_gone_is_never_acquitted() {
             ),
         }
         // The same casting exact and deleted is unknown too: kept, and
-        // with no fidelity refusal ahead of it the rapid law blocks.
+        // with no fidelity refusal ahead of it the rapid law names it.
         let exact_gone = Casting { deleted: true, ..Casting::default() };
         let ((at, _, _), warns, posted) = run_on(src, FAR, exact_gone);
         assert!(warns.contains(&Warning::RapidInStock { at }), "{src:?}: {warns:?}");
-        match posted {
-            Ok(()) => panic!("{src:?}: a dive into an exact stock of unknown source posted"),
-            Err(e) => assert!(
-                e.contains("post blocked") && e.contains(&format!("rapid move {at} ")),
-                "{src:?}: not blocked by the rapid law: {e}"
-            ),
-        }
+        assert!(posted.is_ok(), "{src:?}: a rapid in stock does not hold the post: {posted:?}");
     }
 }
 

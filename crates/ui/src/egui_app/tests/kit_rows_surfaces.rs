@@ -37,6 +37,8 @@ fn calm(h: &H) -> (usize, bool) {
 fn the_post_operations_tab_lists_each_operation_as_a_kit_row() {
     let mut h = shell_harness();
     h.run_steps(2);
+    // A gouge on the seed's path holds the post (its collisions do not).
+    super::pane_fold::refuse_seed(&mut h);
     h.state_mut().state.pending.push_back(CommandKind::PostProgramDialog);
     h.run_steps(2);
     match h.state_mut().state.post_dialog.as_mut() {
@@ -49,7 +51,7 @@ fn the_post_operations_tab_lists_each_operation_as_a_kit_row() {
     }
     assert!(h.query_by_role_and_label(Role::Button, "Contour1").is_some(), "the seeded operation is a kit row");
     // The seeded operation's cells: no setup of its own, its kind, its path
-    // (#6123: the seed's shank hits hold the post, so it is not "Ready").
+    // (#6123: the gouge holds the post, so it is not "Ready").
     for cell in ["Default", "2D Contour", "Post refused"] {
         assert!(h.query_all_by_label(cell).next().is_some(), "the row reads {cell:?}");
     }

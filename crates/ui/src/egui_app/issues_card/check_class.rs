@@ -2,7 +2,9 @@
 //! exhaustive match over `Warning`, so a new warning kind does not compile
 //! until it is placed. Every kind that stops the post belongs to a row, or
 //! marks its operation as not judged; only the advisory kinds (those that
-//! never stop the post) belong to no row. A test pins that split against
+//! never stop the post) belong to no row. The simulated collisions
+//! (`Warning::is_collision`) are the exception: they never stop the post
+//! but keep their row. A test pins that split against
 //! `Warning::blocks_post` for every kind.
 //! Provenance: our own code over our own warning kinds; no HSMWorks
 //! material.
@@ -46,7 +48,9 @@ pub(crate) fn class(w: &Warning) -> CheckClass {
         | Warning::StockChamferGouge { .. }
         | Warning::AvoidHit { .. }
         | Warning::StockDeburrGouge { .. }
-        | Warning::UndercutLift { .. } => CheckClass::Collision,
+        | Warning::UndercutLift { .. }
+        // An operation's simulated collisions, folded into one finding.
+        | Warning::Collisions { .. } => CheckClass::Collision,
         Warning::FixtureHit { .. }
         | Warning::FirstTraverseLow { fixture: true, .. }
         | Warning::FirstTraverseUnderTable { .. } => CheckClass::Fixture,
@@ -135,6 +139,7 @@ pub(crate) fn every_kind() -> Vec<Warning> {
         Warning::RestUnformed { at: 0, mm: 0.4 },
         Warning::RestMaterialLeft { at: 0, area_mm2: 1.5 },
         Warning::EnvelopeUnjudged { at: 0, why: camcraft_app::verify::EnvelopeUnjudgedWhy::ScanRefused },
+        Warning::Collisions { at: 0, count: 3, part: false, stock: true, fixture: false },
     ]
 }
 
@@ -192,7 +197,8 @@ mod tests {
             Warning::SteeredLaneClosed { .. } => 42,
             Warning::SteeredLeadStraight { .. } => 43,
             Warning::LeadOverLoad { .. } => 44,
-            Warning::Adaptive3DCarriedDown { .. } => 45,
+            Warning::Collisions { .. } => 45,
+            Warning::Adaptive3DCarriedDown { .. } => 46,
         }
     }
 
@@ -213,11 +219,18 @@ mod tests {
         assert_eq!(seen, all, "every_kind lacks a sample of a warning kind");
     }
 
+    /// Every kind that stops the post belongs to a check. The simulated
+    /// collisions never stop the post, yet they keep their collision or
+    /// fixture row: shown there, never binding.
     #[test]
     fn every_warning_that_stops_the_post_belongs_to_a_check() {
         for w in every_kind() {
             let c = class(&w);
-            assert_eq!(c == CheckClass::Advisory, !w.blocks_post(), "{w:?} is {c:?}");
+            if w.is_collision() {
+                assert!(matches!(c, CheckClass::Collision | CheckClass::Fixture) && !w.blocks_post(), "{w:?} is {c:?}");
+            } else {
+                assert_eq!(c == CheckClass::Advisory, !w.blocks_post(), "{w:?} is {c:?}");
+            }
         }
     }
 

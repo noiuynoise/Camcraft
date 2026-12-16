@@ -71,9 +71,14 @@ fn add_thread(world: &World, history: &mut History) {
 fn a_tap_drill_paired_with_its_thread_mill_cuts_no_gouge_and_unpairs_on_delete() {
     // Unpaired: the Ø6.8 drill in the Ø6.647 wall is a gouge and a rapid
     // in the part - the full verdict (the #6125 report: 12 + 12 findings).
+    // The gouge holds the post; the rapid in the part is an advisory
+    // simulated collision, so it is read from the whole cache.
     let (world, mut history) = drilled(6.8, Point2::new(0.0, 0.0));
     let before = blocking_of(&world, "Drill1");
-    assert!(gouges(&before) && before.iter().any(|w| w.contains("rapid")), "unpaired: {before:?}");
+    let e = model::find_by_name(&world, "Drill1").expect("op");
+    let all = model::toolpath_of(&world, &e).expect("cached path").warnings;
+    assert!(gouges(&before), "unpaired: {before:?}");
+    assert!(all.iter().any(|w| w.is_collision() && !w.blocks_post() && w.to_string().contains("rapid")), "unpaired: {all:?}");
     // The thread op on the same axis pairs the drill: its stamp moves.
     add_thread(&world, &mut history);
     assert_eq!(status(&world, "Drill1"), OpStatus::Stale, "the pair is an input of the drill's stamp");

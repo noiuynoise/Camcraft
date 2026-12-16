@@ -53,11 +53,12 @@ fn lateral(axis: Option<[f64; 3]>) -> Move {
 }
 
 #[test]
-fn a_horizontal_pose_rapid_with_the_shank_through_a_boss_blocks_in_envelope() {
+fn a_horizontal_pose_rapid_with_the_shank_through_a_boss_is_named_in_envelope() {
     // Axis +Y: the shank runs from Y -20 to Y +30 at Z 10, through the boss.
+    // A simulated collision is advisory: named, never holding the post.
     let w = judge(vec![lateral(Some([0.0, 1.0, 0.0]))], Mode::Envelope);
     assert!(w.contains(&Warning::RapidInPart { at: 0 }), "{w:?}");
-    assert!(w.iter().any(Warning::blocks_post), "{w:?}");
+    assert!(!w.iter().any(Warning::blocks_post), "{w:?}");
 }
 
 #[test]
@@ -82,7 +83,7 @@ fn the_area_verdict_of_the_lateral_rapid_does_not_change() {
     // Control: law (b2) already convicts it in Mode::Area.
     let w = judge(vec![lateral(Some([0.0, 1.0, 0.0]))], Mode::Area);
     assert!(w.contains(&Warning::RapidInPart { at: 0 }), "{w:?}");
-    assert!(w.iter().any(Warning::blocks_post), "{w:?}");
+    assert!(!w.iter().any(Warning::blocks_post), "{w:?}");
 }
 
 #[test]

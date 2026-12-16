@@ -213,8 +213,15 @@ fn a_warned_move_names_the_jaw_it_strikes_and_not_the_clear_one() {
     assert!(s.unresolved.is_empty(), "every warned move resolves: {s:?}");
     assert!(!s.warned.is_empty());
     assert!(s.names("JawLo") && !s.names("JawHi"));
-    // The gate (refactored onto the same per-op law) still blocks.
-    assert!(posting::verification_gate(&world).iter().any(|pr| pr.contains("strikes a fixture")));
+    // The gate (refactored onto the same per-op law) still names it, as
+    // the op's one advisory finding.
+    let report = posting::verification_report(&world);
+    assert!(
+        report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS
+            && w.op == "Face1"
+            && w.message.contains("strikes a fixture (JawLo)")),
+        "{report:?}"
+    );
 }
 
 #[test]
@@ -363,9 +370,11 @@ fn a_supplied_spindle_housing_still_strikes_and_needs_no_coverage_line() {
     housing_setup(&world, &mut history, "Setup1", "FaceBig", 300.0, 60.0);
     let report = posting::verification_report(&world);
     assert!(
-        report.problems.iter().any(|p| p.starts_with("FaceBig:") && p.contains("strikes a fixture")),
-        "the housing strike still blocks: {:?}",
-        report.problems
+        report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS
+            && w.op == "FaceBig"
+            && w.message.contains("strikes a fixture")),
+        "the housing strike is still named: {report:?}"
     );
+    assert!(!report.problems.iter().any(|p| p.contains("strikes a fixture")), "and holds nothing: {:?}", report.problems);
     assert!(!report.not_judged.unwrap_or_default().contains("spindle housing"));
 }

@@ -134,7 +134,8 @@ fn a_deleted_operation_shows_no_state_word() {
 #[test]
 fn the_band_shows_one_state_word_and_one_sub_line() {
     let mut h = contour();
-    // The seed: post refused.
+    // Post refused: a gouge on the seed's path (its collisions do not hold the post).
+    super::pane_fold::refuse_seed(&mut h);
     let b = band(&h);
     assert_eq!(b.state, Word::PostRefused);
     assert_eq!(b.word, "Post refused");

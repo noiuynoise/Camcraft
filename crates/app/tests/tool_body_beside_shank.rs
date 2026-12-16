@@ -2,7 +2,8 @@
 //! must not widen the judged shank below the holder foot. Below the foot
 //! the reach preflight, verify, fixture checks, and post gate judge the
 //! stated shank diameter; from the foot upward the holder band still counts
-//! and holds the post when it meets stock, part, or fixtures.
+//! and is named (an advisory simulated collision) when it meets stock,
+//! part, or fixtures.
 //!
 //! Gate map (M4.4): covers tools::holder_profile, tools::neck,
 //! sim::verify::body_bands, sim::verify::probe, sim::verify::reach,
@@ -229,6 +230,14 @@ fn contour_wall_via_mcp(
     (ver, post, dir)
 }
 
+/// Whether `verify` names the operation's simulated collisions: one
+/// advisory `collisions` finding (a shank or holder hit never holds the post).
+fn names_collisions(ver: &Value) -> bool {
+    ver["findings"]
+        .as_array()
+        .is_some_and(|f| f.iter().any(|f| f["kind"] == json!("collisions") && f["blocks_post"] == json!(false)))
+}
+
 #[test]
 fn t31_holder_beside_shank_allows_3d_pocket_below_holder_foot_and_refuses_at_foot() {
     let holder = holder_cylinder(HOLDER_FOOT, 95.0, HOLDER_D * 0.5);
@@ -255,16 +264,13 @@ fn t31_verify_judges_shank_at_6_35_below_38_1_and_catches_real_holder_hit() {
     assert_eq!(ver_ok["findings"], json!([]), "no false shank_hit below 38.1 mm: {ver_ok}");
     assert!(post_ok.is_ok(), "clean program must post: {post_ok:?}");
 
-    // 42 mm tall part wall: >= 38.1 mm holder foot. The Ø35 holder collides with the wall.
+    // 42 mm tall part wall: >= 38.1 mm holder foot. The Ø35 holder collides with the wall:
+    // named as an advisory simulated collision, and the program posts.
     let (ver_hit, post_hit, dir_hit) = contour_wall_via_mcp("hit", t31_tool(), holder, 42.0, json!({}));
     let _ = std::fs::remove_dir_all(&dir_hit);
-    let findings = ver_hit["findings"].as_array().cloned().unwrap_or_default();
-    assert!(
-        findings.iter().any(|f| f["blocks_post"] == json!(true) && f["kind"] == json!("shank_hit")),
-        "42 mm wall reaches the 38.1 mm holder and must emit shank_hit: {ver_hit}"
-    );
-    assert_eq!(ver_hit["ok"], json!(false), "holder collision must hold verify: {ver_hit}");
-    assert!(post_hit.is_err(), "holder collision must hold post: {post_hit:?}");
+    assert!(names_collisions(&ver_hit), "42 mm wall reaches the 38.1 mm holder and must be named: {ver_hit}");
+    assert_eq!(ver_hit["ok"], json!(true), "a simulated collision does not hold verify: {ver_hit}");
+    assert!(post_hit.is_ok(), "a simulated collision does not hold the post: {post_hit:?}");
 }
 
 #[test]
@@ -336,13 +342,15 @@ fn issue_2180_cone_touching_only_shank_top_never_widens_shank() {
     let (ver_ok, post_ok, dir_ok) = contour_wall_via_mcp("2180-clear", t31_tool(), cone.clone(), 30.0, json!({}));
     let _ = std::fs::remove_dir_all(&dir_ok);
     assert_eq!(ver_ok["ok"], json!(true), "{ver_ok}");
+    assert!(!names_collisions(&ver_ok), "no false shank hit: {ver_ok}");
     assert!(post_ok.is_ok(), "{post_ok:?}");
 
-    // Contouring a 70 mm wall (> 65.278 mm shank top) hits the cone holder and holds the post.
+    // Contouring a 70 mm wall (> 65.278 mm shank top) hits the cone holder: named, advisory.
     let (ver_hit, post_hit, dir_hit) = contour_wall_via_mcp("2180-hit", t31_tool(), cone, 70.0, json!({}));
     let _ = std::fs::remove_dir_all(&dir_hit);
-    assert_eq!(ver_hit["ok"], json!(false), "{ver_hit}");
-    assert!(post_hit.is_err(), "{post_hit:?}");
+    assert!(names_collisions(&ver_hit), "{ver_hit}");
+    assert_eq!(ver_hit["ok"], json!(true), "{ver_hit}");
+    assert!(post_hit.is_ok(), "{post_hit:?}");
 }
 
 #[test]
@@ -361,11 +369,8 @@ fn holder_narrower_than_stated_shank_never_shrinks_shank_judgement() {
     // though the holder nose at 38.1..50 is only r 3.0.
     let (ver_hit, post_hit, dir_hit) = contour_wall_via_mcp("narrow-holder", tool, stepped, 42.0, json!({}));
     let _ = std::fs::remove_dir_all(&dir_hit);
-    let findings = ver_hit["findings"].as_array().cloned().unwrap_or_default();
-    assert!(
-        findings.iter().any(|f| f["blocks_post"] == json!(true) && f["kind"] == json!("shank_hit")),
-        "stated Ø10 shank must not shrink to the holder's r 3 nose: {ver_hit}"
-    );
-    assert_eq!(ver_hit["ok"], json!(false), "{ver_hit}");
-    assert!(post_hit.is_err(), "{post_hit:?}");
+    assert!(names_collisions(&ver_hit), "stated Ø10 shank must not shrink to the holder's r 3 nose: {ver_hit}");
+    // A simulated collision is advisory: verify is ok and the program posts.
+    assert_eq!(ver_hit["ok"], json!(true), "{ver_hit}");
+    assert!(post_hit.is_ok(), "{post_hit:?}");
 }

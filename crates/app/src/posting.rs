@@ -667,7 +667,7 @@ fn post_script_body_with(
 ) -> Result<Posted, String> {
     // The one mount, its records and the blocking checks (#2074: shared
     // with the MCP document preview, so the two cannot disagree).
-    let preview::Gated { mount, records, not_judged, setup: mount_setup } = preview::gate(world, cps, label, post, extra)?;
+    let preview::Gated { mount, records, not_judged, setup: mount_setup, collisions } = preview::gate(world, cps, label, post, extra)?;
     let machine = mount.machine;
     let stream = cnc::serialize(&records);
     let id = document_program_id_for_setups(world, 1, &mount.setups)?;
@@ -697,6 +697,7 @@ fn post_script_body_with(
         post,
         Some(cps),
     ));
+    warnings.extend(collisions);
     Ok(Posted {
         bundle_files: Vec::new(),
         controller_review: None,
@@ -958,7 +959,8 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
     // the post without staling a single stamp (the M2.3 machine-limits
     // precedent: what the room is made of is verified now, never baked
     // into a digest).
-    problems.extend(fixture_problems(world));
+    let fixtures = fixture_problems(world);
+    problems.extend(fixtures.problems);
     // #321: a carried setup's fixtures against the body it is entered
     // with - workholding modelled into material the program carries in.
     problems.extend(crate::fixture_carried::carried_fixture_problems(world));
@@ -1000,24 +1002,56 @@ pub fn verification_report_by(world: &World, voice: &dyn Fn(Option<&str>) -> pos
     .into_iter()
     .flatten()
     .fold(not_judged, |all, line| Some(all.map_or(line.clone(), |all| format!("{all}; {line}"))));
-    GateReport { problems, not_judged, warnings: plasma.warnings }
+    let mut warnings = plasma.warnings;
+    warnings.extend(fixtures.collisions);
+    GateReport { problems, not_judged, warnings }
 }
 
-/// The gate's fixture walk: one problem string per live collision,
-/// naming the op, the move, and the struck steel.
+/// The gate's advisory collision findings as the posted program's
+/// warnings, each "op: message".
+pub(crate) fn collision_warnings(warnings: &[GateWarning]) -> Vec<String> {
+    warnings.iter().filter(|w| w.kind == FIXTURE_COLLISIONS).map(|w| format!("{}: {}", w.op, w.message)).collect()
+}
+
+/// The stable kind of the gate's one fixture-collision finding per
+/// operation ([`fixture_problems`]).
+pub const FIXTURE_COLLISIONS: &str = "fixture_collisions";
+
+/// The fixture walk's two outputs: the operations it could not judge
+/// (blocking problems, never read as clear) and, per operation, its
+/// collisions folded into one advisory [`GateWarning`].
+struct FixtureClause {
+    problems: Vec<String>,
+    collisions: Vec<GateWarning>,
+}
+
+/// One operation's fixture collisions (each a message naming the move and
+/// the steel) as one finding: the count and the first.
+fn fixture_collision_warning(op: &str, messages: &[String]) -> Option<GateWarning> {
+    let first = messages.first()?;
+    let message = match messages.len() {
+        1 => format!("simulated fixture collision (shown once for the operation; it does not hold the post): {first}"),
+        n => format!("{n} simulated fixture collisions (shown once for the operation; they do not hold the post), the first: {first}"),
+    };
+    Some(GateWarning { op: op.to_owned(), kind: FIXTURE_COLLISIONS, message })
+}
+
+/// The gate's fixture walk: per operation, its live collisions (each
+/// naming the move and the struck steel) as ONE advisory finding - a
+/// simulated collision is shown, never binding - and the operations the
+/// walk could not judge as blocking problems.
 /// Ops that lost their tool or path mid-session are skipped here -
 /// `stream_records` refuses those by name before this ever releases
 /// metal; the gate's job is the steel, not the bookkeeping.
-fn fixture_problems(world: &World) -> Vec<String> {
+fn fixture_problems(world: &World) -> FixtureClause {
     let mut collisions = Vec::new();
-    let Ok(mut problems) = walk_fixtures(world, |name, op, path, boxes, meshes, hits| {
+    let Ok(problems) = walk_fixtures(world, |name, op, path, boxes, meshes, hits| {
         let messages = crate::fixture_struck::live_messages(world, op, path, op.setup.as_deref(), boxes, meshes, &hits);
-        collisions.extend(messages.into_iter().map(|message| format!("{name}: {message}")));
+        collisions.extend(fixture_collision_warning(name, &messages));
     }) else {
-        return Vec::new();
+        return FixtureClause { problems: Vec::new(), collisions: Vec::new() };
     };
-    problems.extend(collisions);
-    problems
+    FixtureClause { problems, collisions }
 }
 
 /// The fixture walk's verdict as data (#181), read by both the gate's

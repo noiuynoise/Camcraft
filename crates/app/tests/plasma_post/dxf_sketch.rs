@@ -248,7 +248,7 @@ fn open_sketch_chain_cuts_centerline_and_refuses_kerf_side_or_control_comp() {
 }
 
 #[test]
-fn sketch_only_fixture_safety_blocks_collision_and_roundtrips_chain_overrides() {
+fn sketch_only_fixture_safety_names_collision_and_roundtrips_chain_overrides() {
     use camcraft_app::geometry::cube;
     use camcraft_app::project::{params_from_json, params_to_json};
 
@@ -258,12 +258,17 @@ fn sketch_only_fixture_safety_blocks_collision_and_roundtrips_chain_overrides() 
     h.execute(&world, CreateOperation::new(&world, "PFix", TORCH, SrcRef::Selection(picks), OpParams::PlasmaProfile(stock_plasma_op())).expect("op"));
     h.execute(&world, GenerateOperation::new(&world, "PFix").expect("gen"));
 
-    // Place a clamp fixture across X=-5..15 Y=-5..15 Z=0..30 blocking rapid/cut path.
+    // Place a clamp fixture across X=-5..15 Y=-5..15 Z=0..30 across the rapid/cut path:
+    // named as the op's one advisory fixture finding (it does not hold the post).
     let clamp = cube(Point3::new(-5.0, -5.0, 0.0), Point3::new(15.0, 15.0, 30.0));
     h.execute(&world, ImportModel::from_mesh("clamp", clamp));
     h.execute(&world, TagFixture::new(&world, "clamp", None).expect("tag"));
-    let err = posting::post_setup(&world, &dir.join("blocked.nc")).expect_err("fixture strike must block posting");
-    assert!(err.contains("clamp"), "{err}");
+    let posted = posting::post_setup(&world, &dir.join("struck.nc")).expect("a simulated fixture collision does not hold the post");
+    assert!(
+        posted.warnings.iter().any(|w| w.starts_with("PFix: ") && w.contains("simulated fixture collision") && w.contains("clamp")),
+        "the fixture strike is named: {:?}",
+        posted.warnings
+    );
 
     // Round-trip PlasmaProfile chain_overrides in JSON.
     let op = OpParams::PlasmaProfile(PlasmaOp {

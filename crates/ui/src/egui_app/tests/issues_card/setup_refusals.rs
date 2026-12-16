@@ -6,7 +6,7 @@
 //! ui::egui_app::workspace (fold_state).
 //! Provenance: our own tests over our own UI; no HSMWorks material.
 
-use super::super::pane_fold::seeded;
+use super::super::pane_fold::{refuse_seed, seeded};
 use super::*;
 use crate::egui_app::workspace::fold_state;
 use crate::state::UiTarget;
@@ -25,6 +25,7 @@ fn collect(state: &State) -> Vec<rows::IssueRow> {
 #[test]
 fn the_properties_chip_has_the_word_and_no_reason() {
     let mut h = seeded();
+    refuse_seed(&mut h);
     h.state_mut().state.ui_target = UiTarget::Operation("Contour1".into());
     let chip = fold_state::properties_state(&h.state().state).expect("a chip");
     assert!(chip.text.starts_with("Post refused"), "{}", chip.text);
@@ -99,6 +100,7 @@ fn opening_a_document_clears_the_setup_rows() {
 #[test]
 fn a_refused_post_has_its_reason_in_the_card_and_not_on_the_status_line() {
     let mut h = seeded();
+    refuse_seed(&mut h);
     let path = std::env::temp_dir().join(format!("camcraft_ui_6185_refused_{}.nc", std::process::id()));
     h.state_mut().state.pending.push_back(CommandKind::PostProgramFile(path.clone()));
     h.run();

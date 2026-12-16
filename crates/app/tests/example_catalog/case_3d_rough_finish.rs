@@ -229,13 +229,15 @@ mod catalog_3d_rough_finish {
     }
 
     #[test]
-    fn finish_parallel_accepts_retract_17_over_cleared_stock_and_refuses_retract_15() {
+    fn finish_parallel_accepts_retract_17_over_cleared_stock_and_names_the_rapids_of_retract_15() {
         use camcraft_app::commands::{EditOperationParams, GenerateOperation, History};
         use camcraft_app::operation::{Height, OpParams};
         use camcraft_app::{model, posting, project, setup, world};
 
         let dir = repo("examples/catalog/3d/rough-finish");
-        for (pocket_bottom, rz, expect_post) in [(None, 17.0, true), (Some(16.0), 15.0, false)] {
+        // Retract 15 through Z16 standing stock: the rapids are named, but a
+        // simulated collision is advisory, so both programs post.
+        for (pocket_bottom, rz, expect_clean) in [(None, 17.0, true), (Some(16.0), 15.0, false)] {
             let w = world::new_world();
             project::load(&w, &dir.join("rough-finish.camproj")).expect("rough-finish project");
             let mut history = History::default();
@@ -262,13 +264,15 @@ mod catalog_3d_rough_finish {
             history.execute(&w, EditOperationParams::new(&w, "3D Finish Parallel", op.params).expect("edit"));
             history.execute(&w, GenerateOperation::new(&w, "3D Finish Parallel").expect("gen parallel"));
             history.execute(&w, GenerateOperation::new(&w, "3D Finish Waterline").expect("gen waterline"));
-            let res = posting::post_setup_unwritten(&w);
-            if expect_post {
-                assert!(res.is_ok(), "retract_z={rz} over <=Z16 stock should post: {res:?}");
+            let warns = model::toolpath_of(&w, &finish_e).expect("finish cached").warnings;
+            let through = warns.iter().any(camcraft_app::verify::Warning::is_collision);
+            if expect_clean {
+                assert!(!through, "retract_z={rz} over <=Z16 stock: {warns:?}");
             } else {
-                let err = res.expect_err("retract_z=15 through Z16 standing stock must be refused");
-                assert!(err.contains("stock") || err.contains("rapid"), "expected stock rapid refusal: {err}");
+                assert!(through, "retract_z=15 through Z16 standing stock must be named: {warns:?}");
             }
+            let res = posting::post_setup_unwritten(&w);
+            assert!(res.is_ok(), "retract_z={rz} should post: {res:?}");
         }
     }
 

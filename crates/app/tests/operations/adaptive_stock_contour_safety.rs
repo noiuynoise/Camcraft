@@ -1,6 +1,7 @@
 //! A picked stock contour is trusted for the stock (plan DA) and for nothing
-//! else: with a WRONG contour the part gouge law, the shank and holder laws
-//! and the fixtures still block the post, and the common case (a roughing's
+//! else: with a WRONG contour the part gouge law still blocks the post and the
+//! shank and holder laws and the fixtures still name their hits (a simulated
+//! collision is advisory: one finding per operation), and the common case (a roughing's
 //! outline picked inside a big setup stock, entered and linked in the air the
 //! user declared) posts without a stock verdict against the setup stock.
 //! Provenance: our own fixtures; no vendor material consulted.
@@ -79,9 +80,9 @@ fn a_wrong_contour_still_blocks_a_cut_into_the_part() {
     assert!(!dir.exists(), "nothing written");
 }
 
-/// A fixture planted in the band after the plan blocks by name, picked contour or not.
+/// A fixture planted in the band after the plan is named, picked contour or not.
 #[test]
-fn a_wrong_contour_still_blocks_a_fixture_in_the_way() {
+fn a_wrong_contour_still_names_a_fixture_in_the_way() {
     use crate::common::solid_part::{plate, rect};
     let mut j = job(&[("stock", true, CONTOUR)]);
     picked(&mut j, CONTOUR);
@@ -90,12 +91,16 @@ fn a_wrong_contour_still_blocks_a_fixture_in_the_way() {
     plate(&rect(23.0, -6.0, 36.0, 6.0), None, -1.0, H - 1.0, &mut tris);
     j.h.execute(&j.world, ImportModel::from_mesh("jaw", Mesh::from_facets(tris)));
     j.h.execute(&j.world, TagFixture::new(&j.world, "jaw", None).expect("tagged"));
-    let problems = blocking(&j.world);
-    assert!(problems.iter().any(|p| p.starts_with("A1:") && p.contains("strikes a fixture")), "{problems:?}");
+    let report = posting::verification_report(&j.world);
+    assert!(
+        report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "A1" && w.message.contains("strikes a fixture")),
+        "{report:?}"
+    );
+    assert!(report.problems.iter().all(|p| !p.contains("strikes a fixture")), "advisory, it holds nothing: {report:?}");
 }
 
 /// A short flute under a wide shank, and one under a wide holder, in the
-/// band beside a tall part: the shank or holder meets the part and blocks.
+/// band beside a tall part: the shank or holder meets the part and is named.
 fn deep_band(grind: impl Fn(&mut camcraft_app::tools::Tool)) -> Result<Vec<Warning>, String> {
     let mut j = job_with(&[("stock", true, CONTOUR)], 20.0, grind);
     j.pick("stock", StockSide::Left)?;
@@ -105,20 +110,20 @@ fn deep_band(grind: impl Fn(&mut camcraft_app::tools::Tool)) -> Result<Vec<Warni
 }
 
 #[test]
-fn a_wrong_contour_still_blocks_a_shank_in_the_part() {
+fn a_wrong_contour_still_names_a_shank_in_the_part() {
     let out = deep_band(|t| {
         t.flute_len = 3.0;
         t.shank_d = 16.0;
         t.shank_len = 60.0;
     });
     match out {
-        Ok(w) => assert!(w.iter().any(|w| matches!(w, Warning::ShankHit { part: true, .. }) && w.blocks_post()), "{w:?}"),
+        Ok(w) => assert!(w.iter().any(|w| matches!(w, Warning::ShankHit { part: true, .. }) && !w.blocks_post()), "{:?}", w.first()),
         Err(why) => assert!(why.contains("shank"), "refused by name: {why}"),
     }
 }
 
 #[test]
-fn a_wrong_contour_still_blocks_a_holder_in_the_part() {
+fn a_wrong_contour_still_names_a_holder_in_the_part() {
     let out = deep_band(|t| {
         t.flute_len = 3.0;
         t.shank_d = t.diameter;
@@ -128,7 +133,7 @@ fn a_wrong_contour_still_blocks_a_holder_in_the_part() {
     });
     match out {
         // The one finding names the stack: a holder meeting the part reads as ShankHit too.
-        Ok(w) => assert!(w.iter().any(|w| matches!(w, Warning::ShankHit { part: true, .. } | Warning::HolderHit { part: true, .. }) && w.blocks_post() && w.to_string().contains("holder")), "{:?}", w.first()),
+        Ok(w) => assert!(w.iter().any(|w| matches!(w, Warning::ShankHit { part: true, .. } | Warning::HolderHit { part: true, .. }) && !w.blocks_post() && w.to_string().contains("holder")), "{:?}", w.first()),
         Err(why) => assert!(why.contains("holder"), "refused by name: {why}"),
     }
 }

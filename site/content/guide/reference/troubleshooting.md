@@ -182,9 +182,22 @@ old wrong move can then never post silently.
 
 ## Verify warnings (collisions)
 
-These show on the operation page and in the viewport, and block the post.
+A simulated collision (the shank, holder or tool body, a rapid or a fixture
+meeting material) is advisory: it does not hold the post. The operation
+page, the viewport, the post dialog and MCP `verify` (kind `collisions`)
+show all of an operation's collisions as one warning:
 
-### `shank/holder at move <n> collides with the uncut stock` (or `... the part or an island`)
+### `simulated collision check: <n> <moves> where the tool assembly meets <the part, uncut stock or a fixture>, first at move <m> - shown once for the operation; it does not hold the post`
+
+**Means.** The collision laws found `<n>` moves where the tool assembly
+meets material; the first is move `<m>`. Select it in the viewport. The
+kinds below are the single findings behind that warning.
+
+**Fix.** Read the single findings below, then fix the operation and
+regenerate. Check the move in the NC simulation before you run the
+program.
+
+### `shank/holder at move <n> collides with the <uncut stock, or part or an island>`
 
 **Means.** The tool's shank or holder reaches into material at that move:
 the tool is too short for the depth, or the holder is too wide for the
@@ -231,9 +244,9 @@ judged (station budget spent)". That is not a pass.
 **Means.** The tool, its shank or its holder touches the finished part
 on a fast move. The move can be a lift or a drop, not only a traverse.
 This is not the stock message above: the clearance plane can be correct.
-The diagnostics show the part rapids in their own group, apart from the
-stock rapids, each with its move number. MCP `verify` reports the kind
-`rapid_in_part`. The finding blocks the post.
+The operation's one simulated collision warning counts it, and MCP
+`verify` counts it in the operation's one `collisions` finding. The
+finding does not hold the post.
 
 **Fix.** Select the named move in the viewport. Move the entry or the
 link away from the part, raise the retract or clearance height, or use a

@@ -30,9 +30,7 @@ fn mounted_reason(lines: &[String]) -> String {
 
 #[test]
 fn post_refusal_groups_92_consecutive_findings_of_one_kind() {
-    let warnings: Vec<_> = (48..=139)
-        .map(|at| Warning::ShankHit { at, part: false })
-        .collect();
+    let warnings: Vec<_> = (48..=139).map(|at| Warning::Gouge { at }).collect();
     let state = with_warnings(&[("Contour1", &warnings)]);
     let lines: Vec<_> = warnings
         .iter()
@@ -41,34 +39,30 @@ fn post_refusal_groups_92_consecutive_findings_of_one_kind() {
     let summary = from_reason(&state.world, &mounted_reason(&lines)).expect("matched findings");
     assert_eq!(
         summary.findings,
-        ["Contour1: shank/holder collides with uncut stock on moves 48-139 (92 moves)",]
+        ["Contour1: move 48 cuts past the finish surface — moves 48-139 (92 moves)",]
     );
 }
 
 #[test]
 fn post_refusal_groups_only_equivalent_findings_on_the_same_operation() {
+    let avoid = |at, short_mm| Warning::AvoidHit {
+        at,
+        item: 1,
+        part: camcraft_app::verify::FixturePart::Holder,
+        short_mm,
+    };
+    let lift = Warning::UndercutLift { at: 4 };
     let contour = [
-        Warning::ShankHit { at: 8, part: false },
-        Warning::ShankHit { at: 4, part: false },
-        Warning::ShankHit { at: 5, part: false },
-        Warning::ShankHit { at: 4, part: false },
-        Warning::ShankHit { at: 4, part: true },
-        Warning::HolderHit {
-            at: 4,
-            part: false,
-            short_mm: 0.5,
-        },
-        Warning::HolderHit {
-            at: 5,
-            part: false,
-            short_mm: 0.7,
-        },
+        Warning::Gouge { at: 8 },
+        Warning::Gouge { at: 4 },
+        Warning::Gouge { at: 5 },
+        Warning::Gouge { at: 4 },
+        lift,
+        avoid(4, 0.5),
+        avoid(5, 0.7),
         Warning::Crossing { moves: [4, 8] },
     ];
-    let finishing = [
-        Warning::ShankHit { at: 4, part: false },
-        Warning::ShankHit { at: 5, part: false },
-    ];
+    let finishing = [Warning::Gouge { at: 4 }, Warning::Gouge { at: 5 }];
     let name = "Contour2: finishing";
     let state = with_warnings(&[("Contour1", &contour), (name, &finishing)]);
     let lines = contour
@@ -81,17 +75,19 @@ fn post_refusal_groups_only_equivalent_findings_on_the_same_operation() {
     assert_eq!(
         summary.findings,
         [
-            "Contour1: shank/holder collides with uncut stock on moves 4-5, 8 (3 moves, 4 findings)",
-            "Contour1: shank/holder at move 4 collides with the part or an island",
-            "Contour1: holder body at move 4 rubs the uncut stock - 0.500 mm short of clearance",
-            "Contour1: holder body at move 5 rubs the uncut stock - 0.700 mm short of clearance",
-            "Contour1: feed moves 4 and 8 cross in XY at shared depth",
-            "Contour2: finishing: shank/holder collides with uncut stock on moves 4-5 (2 moves)",
-            "Post engine: unsupported setting",
+            "Contour1: move 8 cuts past the finish surface — moves 4-5, 8 (3 moves, 4 findings)".to_owned(),
+            format!("Contour1: {lift}"),
+            format!("Contour1: {}", avoid(4, 0.5)),
+            format!("Contour1: {}", avoid(5, 0.7)),
+            "Contour1: feed moves 4 and 8 cross in XY at shared depth".to_owned(),
+            "Contour2: finishing: move 4 cuts past the finish surface — moves 4-5 (2 moves)".to_owned(),
+            "Post engine: unsupported setting".to_owned(),
         ]
     );
 }
 
+/// Collisions never hold the post, so no body hit is reported: a short
+/// flute beside the blocking findings gives no cause.
 #[test]
 fn post_refusal_requires_a_reported_body_hit_to_use_the_flute_cause() {
     let flute = Warning::FluteShort {
@@ -99,26 +95,27 @@ fn post_refusal_requires_a_reported_body_hit_to_use_the_flute_cause() {
         flute_mm: 15.0,
         depth_mm: 32.0,
     };
+    let gouge = Warning::Gouge { at: 4 };
+    let earlier = Warning::UndercutLift { at: 3 };
     let shank = Warning::ShankHit { at: 4, part: false };
-    let earlier_hit = Warning::ShankHit { at: 3, part: false };
-    let rapid = Warning::RapidInStock { at: 4 };
     let state = with_warnings(&[
-        ("Contour1", &[flute, shank, earlier_hit, rapid]),
-        ("Contour2", &[shank]),
+        ("Contour1", &[flute, gouge, earlier, shank]),
+        ("Contour2", &[gouge]),
     ]);
     let report = mounted_reason(&[
-        format!("Contour1: {rapid}"),
-        format!("Contour1: {earlier_hit}"),
-        format!("Contour2: {shank}"),
+        format!("Contour1: {gouge}"),
+        format!("Contour1: {earlier}"),
+        format!("Contour2: {gouge}"),
     ]);
     let summary = from_reason(&state.world, &report).expect("the post reported three findings");
     assert!(summary.cause.is_none());
 }
 
-/// #5645: an enclosure reading of the shank is a body finding. It takes
-/// the flute cause and groups by move, as a shank hit does.
+/// #5645, since collisions are advisory: an enclosure reading of the shank
+/// never holds the post, so a report line that names one is no finding of
+/// the refusal. The report stays verbatim and takes no flute cause.
 #[test]
-fn post_refusal_reads_a_shank_enclosure_as_a_body_finding() {
+fn post_refusal_does_not_read_an_advisory_shank_enclosure() {
     let flute = Warning::FluteShort {
         at: 4,
         flute_mm: 15.0,
@@ -130,19 +127,15 @@ fn post_refusal_reads_a_shank_enclosure_as_a_body_finding() {
         over_mm: 1.5,
     };
     let first = enclosure(4);
+    assert!(!first.blocks_post(), "an enclosure reading is advisory");
     let state = with_warnings(&[("Contour1", &[flute, first, enclosure(5)])]);
     let report = mounted_reason(&[
         format!("Contour1: {first}"),
         format!("Contour1: {}", enclosure(5)),
     ]);
-    let summary = from_reason(&state.world, &report).expect("matched findings");
     assert!(
-        summary.cause.is_some_and(|cause| cause.contains("15 mm flute")),
-        "the flute cause explains the enclosure"
-    );
-    assert_eq!(
-        summary.findings,
-        [format!("Contour1: {first} — moves 4-5 (2 moves)")]
+        from_reason(&state.world, &report).is_none(),
+        "no cached blocking finding matches: the report stays verbatim"
     );
 }
 
@@ -155,15 +148,15 @@ fn post_refusal_keeps_compound_diagnostics_and_rejects_ambiguous_boundaries() {
         cells: 400,
         claims: 10,
     };
-    let shank = Warning::ShankHit { at: 4, part: false };
+    let lift = Warning::UndercutLift { at: 4 };
     let warnings = [
         chamfer,
         Warning::StockChamferGouge { at: 5 },
         deburr,
         Warning::StockDeburrGouge { at: 5 },
         rest,
-        shank,
-        Warning::ShankHit { at: 5, part: false },
+        lift,
+        Warning::UndercutLift { at: 5 },
     ];
     let state = with_warnings(&[("Contour1", &warnings)]);
     let lines = warnings
@@ -178,12 +171,12 @@ fn post_refusal_keeps_compound_diagnostics_and_rejects_ambiguous_boundaries() {
             format!("Contour1: {chamfer} — moves 4-5 (2 moves)"),
             format!("Contour1: {deburr} — moves 4-5 (2 moves)"),
             format!("Contour1: {rest}"),
-            "Contour1: shank/holder collides with uncut stock on moves 4-5 (2 moves)".to_owned(),
+            format!("Contour1: {lift} — moves 4-5 (2 moves)"),
         ]
     );
 
     let unknown = mounted_reason(&[
-        format!("Contour1: {shank}"),
+        format!("Contour1: {lift}"),
         "Post engine: one clause; another clause".to_owned(),
     ]);
     assert!(
@@ -191,9 +184,9 @@ fn post_refusal_keeps_compound_diagnostics_and_rejects_ambiguous_boundaries() {
         "unmatched compound text stays verbatim"
     );
 
-    let name = format!("Contour1: {shank}; finishing");
-    let state = with_warnings(&[("Contour1", &[shank]), (&name, &[shank])]);
-    let ambiguous = mounted_reason(&[format!("{name}: {shank}")]);
+    let name = format!("Contour1: {lift}; finishing");
+    let state = with_warnings(&[("Contour1", &[lift]), (&name, &[lift])]);
+    let ambiguous = mounted_reason(&[format!("{name}: {lift}")]);
     assert!(
         from_reason(&state.world, &ambiguous).is_none(),
         "an ambiguous report stays verbatim"

@@ -115,13 +115,19 @@ fn plant_post(world: &World, h: &mut History, zb: f64, height: f64, gap: f64) {
 }
 
 /// The CAM verdict: the generated op's cached `FixtureHit` move indices,
-/// and the gate's sentence for the op.
+/// and the gate's advisory fixture-collision lines ("op: message").
 fn cam(world: &World, h: &mut History) -> (Vec<usize>, Vec<String>) {
     h.execute(world, GenerateOperation::new(world, "Face1").expect("regenerate"));
     let op = model::find_by_name(world, "Face1").expect("Face1");
     let cache = model::toolpath_of(world, &op).expect("generated");
     let at = cache.warnings.iter().filter_map(|w| if let Warning::FixtureHit { at, .. } = w { Some(*at) } else { None }).collect();
-    (at, posting::verification_gate(world))
+    let gate = posting::verification_report(world)
+        .warnings
+        .into_iter()
+        .filter(|w| w.kind == posting::FIXTURE_COLLISIONS)
+        .map(|w| format!("{}: {}", w.op, w.message))
+        .collect();
+    (at, gate)
 }
 
 /// The op's own moves as an RS-274 program: one line per move, after [`HEADER`].

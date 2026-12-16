@@ -110,8 +110,10 @@ fn paths(state: &State) -> Paths {
         // One exhaustive classification (`check_class`): every warning that
         // stops the post fails a row or leaves its operation unjudged.
         // #6123: the live warnings, as the op word and the post read them.
+        // A simulated collision fails its row too, though it never stops
+        // the post: the row shows it, the post does not wait on it.
         let live = camcraft_app::operation::first_traverse_entity_warnings(w, &e);
-        let any = |c: CheckClass| live.iter().any(|x| x.blocks_post() && class(x) == c);
+        let any = |c: CheckClass| live.iter().any(|x| (x.blocks_post() || x.is_collision()) && class(x) == c);
         let (hit, fix, unjudged) = (any(CheckClass::Collision), any(CheckClass::Fixture), any(CheckClass::Unjudged));
         if !unjudged && !suppressed {
             p.current += 1;

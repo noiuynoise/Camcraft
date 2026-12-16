@@ -14,8 +14,8 @@
 //!   (`verify::stack_hits`), not lowered by the budget.
 //! - The retract out of a mark's kerf is judged too (second review):
 //!   only the pose the edge already stands in is excused, so a part
-//!   overhang the lift carries the holder into is a `RapidInStock` on
-//!   that lift.
+//!   overhang the lift carries the holder into is a `RapidInPart` on
+//!   that lift (an advisory simulated collision, as the shank's is).
 //!
 //! Provenance: our own fixtures (plain boxes) over the solid law and
 //! the column sim; no vendor material consulted.
@@ -268,7 +268,9 @@ fn a_shank_in_the_kerf_is_judged_against_the_part_as_it_stands() {
                 warns.iter().any(|w| matches!(w, Warning::ShankHit { part: true, .. })),
                 "{kind:?} rotated {rotated}: the shank is convicted on the part: {warns:?}"
             );
-            assert!(post(&world, &format!("shank-{kind:?}-{rotated}")).is_err(), "{kind:?} rotated {rotated}: a rubbing shank posted");
+            // A simulated collision is advisory: named, and the program posts.
+            post(&world, &format!("shank-{kind:?}-{rotated}"))
+                .unwrap_or_else(|e| panic!("{kind:?} rotated {rotated}: a rubbing shank does not hold the post: {e}"));
             // Within its flute the same tool marks clean and posts.
             let (world, mut h) = job(8.0, rotated);
             let (warns, _, _) = generated(&world, &mut h, STUB, cut(kind, 8.0, 6.5));
@@ -318,7 +320,7 @@ fn roofed() -> Mesh {
 }
 
 #[test]
-fn a_retract_into_an_overhang_of_the_part_is_convicted_on_the_lift_and_never_posts() {
+fn a_retract_into_an_overhang_of_the_part_is_convicted_on_the_lift() {
     // 0.3 mm deep on the 8 mm plate, clearance at Z 150 over the slab.
     // The holder's top stands under Z 100 on every cutting move, so
     // only a rapid can reach the slab: the lift out of the kerf carries
@@ -348,7 +350,12 @@ fn a_retract_into_an_overhang_of_the_part_is_convicted_on_the_lift_and_never_pos
                     "{kind:?} rotated {rotated}: the retract (move {at}) into the overhang is not convicted: {warns:?}"
                 );
             }
-            assert!(post(&world, &format!("roof-{kind:?}-{rotated}")).is_err(), "{kind:?} rotated {rotated}: a retract into the part posted");
+            // The retract is a simulated collision: advisory, so it never
+            // holds the post by its own finding (the program sim may still
+            // judge the unturned stock).
+            if let Err(e) = post(&world, &format!("roof-{kind:?}-{rotated}")) {
+                assert!(!e.contains("on rapid move"), "{kind:?} rotated {rotated}: the retract held the post: {e}");
+            }
             // The same cut and clearance with no slab: clean, and posts.
             let (world, mut h) = job(8.0, rotated);
             let (warns, _, _) = generated(&world, &mut h, TOOL, cut_under(kind, 8.0, 7.7, 150.0));

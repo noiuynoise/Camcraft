@@ -540,13 +540,13 @@ mod warning_fold_tests {
     }
 
     #[test]
-    fn a_run_folds_to_its_first_line_plus_count() {
+    fn a_run_of_collisions_reads_as_one_line_with_its_count() {
         let folded = fold_warnings(&shank_run(1131, 1146, false));
         assert_eq!(folded.len(), 1, "sixteen hits read as one line");
         assert_eq!(
             folded[0],
-            "warning: shank/holder at move 1131 collides with the uncut stock \
-             - repeated on 15 more moves (to 1146)"
+            "warning: simulated collision check: 16 moves where the tool assembly meets uncut stock, first at move 1131 \
+             - shown once for the operation; it does not hold the post"
         );
     }
 
@@ -554,7 +554,7 @@ mod warning_fold_tests {
     fn each_folded_line_carries_its_groups_first_move() {
         // #261: the line a click frames is the group's first hit, and
         // the unjudged note locates nothing.
-        let mut w = shank_run(84, 90, false);
+        let mut w = vec![Warning::Gouge { at: 84 }, Warning::Gouge { at: 90 }];
         w.push(Warning::Crossing { moves: [12, 40] });
         w.push(Warning::RestUnjudged { at: 0, cells: 1, claims: 1 });
         let at: Vec<Option<usize>> = super::fold_warnings_located(&w).into_iter().map(|(_, a)| a).collect();
@@ -562,12 +562,12 @@ mod warning_fold_tests {
     }
 
     #[test]
-    fn one_extra_repeat_reads_singular() {
-        let folded = fold_warnings(&shank_run(4, 5, false));
+    fn one_collision_reads_singular() {
+        let folded = fold_warnings(&shank_run(4, 4, false));
         assert_eq!(
             folded[0],
-            "warning: shank/holder at move 4 collides with the uncut stock \
-             - repeated on 1 more move (to 5)"
+            "warning: simulated collision check: 1 move where the tool assembly meets uncut stock, first at move 4 \
+             - shown once for the operation; it does not hold the post"
         );
     }
 
@@ -630,35 +630,31 @@ mod warning_fold_tests {
         }
     }
 
+    /// Every kind of simulated collision (shank on stock or part, rapids)
+    /// reads as ONE line for the operation, located at the lowest move,
+    /// standing where the first of them stood; nothing else is folded in.
     #[test]
-    fn flavors_group_apart_and_order_is_first_appearance() {
-        let mut w = shank_run(10, 12, false);
+    fn every_collision_kind_reads_as_one_line() {
+        let mut w = vec![Warning::Gouge { at: 2 }];
+        w.extend(shank_run(10, 12, false));
         w.push(Warning::ShankHit { at: 500, part: true });
         w.push(Warning::RapidInStock { at: 3 });
         w.push(Warning::RapidInPart { at: 4 });
-        w.push(Warning::ShankHit { at: 540, part: true });
-        w.push(Warning::RapidInPart { at: 6 });
-        let folded = fold_warnings(&w);
-        assert_eq!(folded.len(), 4);
-        assert!(
-            folded[0].starts_with("warning: shank/holder at move 10 collides with the uncut stock"),
-            "{folded:?}"
-        );
-        // The island flavor leads with its own first hit, its run's end rides
-        // the suffix, and the interleave does not reorder the kinds.
+        w.push(Warning::Crossing { moves: [20, 30] });
+        let located = super::fold_warnings_located(&w);
+        assert_eq!(located.len(), 3, "{located:?}");
+        assert!(located[0].0.contains("move 2 cuts past"), "{located:?}");
         assert_eq!(
-            folded[1],
-            "warning: shank/holder at move 500 collides with the part or an island \
-             - repeated on 1 more move (to 540)"
+            located[1],
+            (
+                "warning: simulated collision check: 6 moves where the tool assembly meets the part or uncut stock, first at \
+                 move 3 - shown once for the operation; it does not hold the post"
+                    .to_owned(),
+                Some(3)
+            )
         );
-        assert_eq!(
-            folded[2],
-            "warning: rapid move 3 travels through stock (below the clearance plane, or at it below the stock top)"
-        );
-        assert_eq!(folded[3], "warning: tool meets the part on rapid move 4 - repeated on 1 more move (to 6)");
-        let at: Vec<_> = super::fold_warnings_located(&w).into_iter().map(|(_, at)| at).collect();
-        assert_eq!(at, [Some(10), Some(500), Some(3), Some(4)]);
-        assert!(w[5].blocks_post(), "a part rapid remains a blocking warning");
+        assert_eq!(located[2].1, Some(20));
+        assert!(w.iter().filter(|w| w.is_collision()).all(|w| !w.blocks_post()), "a simulated collision never holds the post");
     }
 
     /// #5681: a face mill's plunge into stock (law d4) folds into its own
@@ -667,7 +663,7 @@ mod warning_fold_tests {
     fn center_cut_plunges_fold_into_their_own_blocking_group() {
         let w = [
             Warning::CenterCutPlunge { at: 5 },
-            Warning::RapidInStock { at: 6 },
+            Warning::NonFinite { at: 6 },
             Warning::CenterCutPlunge { at: 8 },
         ];
         assert!(w[0].blocks_post());

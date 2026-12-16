@@ -10,7 +10,7 @@
 //! stock really under it (`verify::acquit_by_stock_top`): the link over
 //! the low part passes and posts, and the same link across the boss, or
 //! with the boss under the tool's rim along the way, is still convicted
-//! and still blocks the post.
+//! (an advisory simulated collision: the program posts).
 //!
 //! Provenance: our own fixture (#1091's stepped casting,
 //! `stepped_stock_rapid.rs`), specced from the Prime Directive and the
@@ -156,25 +156,23 @@ fn a_link_over_the_low_part_of_a_stepped_stock_passes_and_posts() {
     assert!(posted.is_ok(), "{posted:?}");
 }
 
-fn convicted_and_blocked(boss: [f64; 4], what: &str) {
+/// The link is named (an advisory simulated collision), and the program posts.
+fn convicted_and_posted(boss: [f64; 4], what: &str) {
     let ((at, z), warns, posted) = run(boss);
     assert!(z < BOSS, "{what}: the link must run under the boss's top, not at Z {z}");
     assert!(warns.contains(&Warning::RapidInStock { at }), "{what}: the link went unnamed: {warns:?}");
-    match posted {
-        Ok(()) => panic!("{what}: a program linking through the boss posted"),
-        Err(e) => assert!(e.contains("post blocked"), "{what}: {e}"),
-    }
+    assert!(posted.is_ok(), "{what}: a rapid in stock does not hold the post: {posted:?}");
 }
 
 #[test]
 fn the_same_link_across_the_boss_is_convicted() {
     // The boss stands between the two holes, across the link's line.
-    convicted_and_blocked([-2.0, 2.0, -10.0, 0.0], "boss across the link");
+    convicted_and_posted([-2.0, 2.0, -10.0, 0.0], "boss across the link");
 }
 
 #[test]
 fn a_boss_under_the_tool_rim_along_the_link_is_convicted() {
     // The boss's edge 1 mm beside the link's centre line (the drill's
     // radius is 2), between the holes: under the rim, never the centre.
-    convicted_and_blocked([-2.0, 2.0, Y + 1.0, Y + 11.0], "boss under the rim");
+    convicted_and_posted([-2.0, 2.0, Y + 1.0, Y + 11.0], "boss under the rim");
 }

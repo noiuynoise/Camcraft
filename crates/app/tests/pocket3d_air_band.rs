@@ -1,7 +1,8 @@
 //! Issue #1950: the whole-model Adaptive 3D Pocket reaches 2r past the
 //! stock side, so its stock ring is cut from the air. Steel that stands
 //! in that air band (a clamp, a vise jaw) is in the cutter's reach now:
-//! the post gate must name the strike and block the post, never pass it.
+//! the post gate must name the strike (one advisory finding: a simulated
+//! collision does not hold the post), never pass it in silence.
 //!
 //! A tool that is not centre-cutting (an indexable face mill) takes the
 //! same air entry: on the Adaptive plan, and on rings (Offset rings,
@@ -102,16 +103,21 @@ const GAP: f64 = R + 1.0;
 /// side, and it is put there AFTER generation (a clamp slid in later).
 /// The Adaptive air band puts the centre up to r past the side, so its
 /// disc enters the steel. The post gate must name the strike, never
-/// pass it.
+/// pass it in silence.
 #[test]
-fn a_clamp_in_the_air_band_blocks_the_post() {
+fn a_clamp_in_the_air_band_is_named_at_the_post() {
     let (world, mut h) = world_with_part();
     generate(&world, &mut h, PocketStrategy::Adaptive, Entry3D::Plunge).expect("no steel yet: the op generates");
     add_steel(&world, &mut h, GAP);
-    let problems = posting::verification_gate(&world);
+    let struck = |world: &World| {
+        let report = posting::verification_report(world);
+        let named = report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "Rough" && w.message.contains("strikes a fixture"));
+        (named, report)
+    };
+    let (named, report) = struck(&world);
     assert!(
-        problems.iter().any(|p| p.contains("strikes a fixture")),
-        "the Adaptive air band reaches the steel {GAP} mm past the stock, so the post is blocked: {problems:?}"
+        named,
+        "the Adaptive air band reaches the steel {GAP} mm past the stock, so the gate names the strike: {report:?}"
     );
 
     // The contrast: the old band never reaches that far, so the same
@@ -119,11 +125,8 @@ fn a_clamp_in_the_air_band_blocks_the_post() {
     let (world, mut h) = world_with_part();
     add_steel(&world, &mut h, GAP);
     generate(&world, &mut h, PocketStrategy::OffsetRings, Entry3D::Plunge).expect("rings generate");
-    let problems = posting::verification_gate(&world);
-    assert!(
-        !problems.iter().any(|p| p.contains("strikes a fixture")),
-        "the old band stays clear of the steel: {problems:?}"
-    );
+    let (named, report) = struck(&world);
+    assert!(!named, "the old band stays clear of the steel: {report:?}");
 }
 
 /// The first line (round D): steel that stands in the air band when the

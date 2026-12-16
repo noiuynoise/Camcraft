@@ -6,8 +6,9 @@
 //!
 //! The fixture is a real collision, not a staged one: `EM-0400-2FL` is a
 //! Ø4 cutter with 12 mm of flute on a Ø6 shank, so contouring a 30 mm
-//! wall rubs the shank on the part below the flutes (`shank_hit`, which
-//! blocks the post). A 10 mm wall stays inside the flutes and is clean.
+//! wall rubs the shank on the part below the flutes. A simulated
+//! collision is advisory (one `collisions` finding per operation), so
+//! that job is ok too. A 10 mm wall stays inside the flutes and is clean.
 //!
 //! Gate map (M4.4): covers app::script::api, app::mcp::job, app::cli.
 
@@ -87,12 +88,6 @@ impl Client {
         assert!(!err, "{name} refused: {body}");
         body
     }
-
-    fn refused(&mut self, name: &str, args: Value) -> String {
-        let (err, body) = self.call(name, args);
-        assert!(err, "{name} should have refused, got {body}");
-        body.as_str().unwrap_or_default().to_owned()
-    }
 }
 
 /// A 40 x 40 box `wall` mm tall in matching box stock, contoured all the
@@ -111,32 +106,35 @@ fn contour_job(dir: &Path, wall: f64) -> Client {
     c
 }
 
-/// The #722 case: fresh op, passing gate, but every finding blocks the
-/// post - `ok` must say so and name the op, because the post refuses.
+/// The #722 fixture since every simulated collision is advisory: the
+/// shank's many hits are ONE `collisions` finding that does not hold the
+/// post, so `verify` is ok, names no op holding it, and the post writes.
 #[test]
-fn verify_is_not_ok_while_an_ops_own_warnings_hold_the_post() {
+fn verify_is_ok_when_an_ops_only_findings_are_advisory_collisions() {
     let dir = tmp_dir("held");
     let mut c = contour_job(&dir, WALL_PAST_THE_FLUTES_MM);
 
     let ver = c.ok("verify", json!({}));
     assert_eq!(ver["gate"]["ok"], json!(true), "the program gate itself passes: {ver}");
-    assert_eq!(ver["operations"][0]["status"], json!("unsafe"), "{ver}");
+    assert_eq!(ver["operations"][0]["status"], json!("ok"), "{ver}");
     let findings = ver["findings"].as_array().cloned().unwrap_or_default();
-    assert!(!findings.is_empty(), "the shank rubs the wall below the flutes: {ver}");
     // #3525: the cause first - the cut is deeper than the flute (advisory);
-    // every finding after it is a shank hit that holds the post.
+    // then the shank's hits on the wall below the flutes, folded into one.
+    assert_eq!(findings.len(), 2, "{ver}");
     assert_eq!(findings[0]["kind"], json!("flute_short"), "{ver}");
     assert_eq!(findings[0]["blocks_post"], json!(false), "{ver}");
-    assert!(findings.len() > 1, "{ver}");
-    assert!(findings[1..].iter().all(|f| f["blocks_post"] == json!(true) && f["kind"] == json!("shank_hit")), "{ver}");
-    assert_eq!(ver["ok"], json!(false), "a program the post refuses is not ok: {ver}");
-    assert_eq!(ver["held_by"], json!(["C1"]), "the reply names the op holding the post: {ver}");
+    assert_eq!(findings[1]["kind"], json!("collisions"), "{ver}");
+    assert_eq!(findings[1]["blocks_post"], json!(false), "{ver}");
+    assert!(findings[1]["message"].as_str().is_some_and(|m| m.contains("meets the part")), "{ver}");
+    assert_eq!(ver["ok"], json!(true), "advisory findings leave the program ok: {ver}");
+    assert_eq!(ver["held_by"], json!([]), "{ver}");
     // Asking about the op by name gives the same answer.
     let named = c.ok("verify", json!({ "name": "C1" }));
-    assert_eq!((named["ok"].clone(), named["held_by"].clone()), (json!(false), json!(["C1"])), "{named}");
+    assert_eq!((named["ok"].clone(), named["held_by"].clone()), (json!(true), json!([])), "{named}");
 
-    let why = c.refused("post", json!({ "post": "Fanuc", "output": dir.join("held.nc").display().to_string() }));
-    assert!(why.contains("warning(s)"), "the post refuses on the same warnings: {why}");
+    let nc = dir.join("held.nc");
+    let posted = c.ok("post", json!({ "post": "Fanuc", "output": nc.display().to_string() }));
+    assert!(posted["lines"].as_u64().is_some_and(|n| n > 0), "{posted}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -158,11 +156,11 @@ fn a_contour_inside_the_flutes_still_verifies_ok_and_posts() {
 }
 
 /// The batch lane reads the same flag: `camcraft-cli process` without
-/// `-o` exits 1 for the held job (it exited 0, "clean", before #722) and
-/// still exits 0 for the clean one.
+/// `-o` exits 0 for both jobs - the shank's hits on the tall wall are
+/// advisory simulated collisions, so that job is clean too.
 #[test]
-fn the_cli_process_lane_exits_one_for_a_job_its_warnings_hold() {
-    for (tag, wall, want) in [("cli-held", WALL_PAST_THE_FLUTES_MM, 1), ("cli-clean", WALL_INSIDE_THE_FLUTES_MM, 0)] {
+fn the_cli_process_lane_exits_zero_for_a_job_with_only_advisory_collisions() {
+    for (tag, wall) in [("cli-held", WALL_PAST_THE_FLUTES_MM), ("cli-clean", WALL_INSIDE_THE_FLUTES_MM)] {
         let dir = tmp_dir(tag);
         let mut c = contour_job(&dir, wall);
         let proj = dir.join("job.camproj");
@@ -173,10 +171,7 @@ fn the_cli_process_lane_exits_one_for_a_job_its_warnings_hold() {
             .output()
             .expect("the CLI binary runs");
         let stderr = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(out.status.code(), Some(want), "{tag}: {stderr}");
-        if want == 1 {
-            assert!(stderr.contains("not clean"), "{tag}: the CLI says why: {stderr}");
-        }
+        assert_eq!(out.status.code(), Some(0), "{tag}: {stderr}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

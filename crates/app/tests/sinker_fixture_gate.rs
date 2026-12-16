@@ -1,8 +1,9 @@
 //! #4773: the post gate's fixture walk against a sinker electrode. The
 //! fixture laws spin a coaxial stack; an electrode's stack must reach
 //! the farthest corner of its face, not half its X size. Steel under
-//! the long side of a 10 x 30 face - outside X/2, inside the face -
-//! blocks the post; steel past the corner reach stays clear.
+//! the long side of a 10 x 30 face - outside X/2, inside the face - is
+//! named at the post (advisory: a simulated collision does not hold it);
+//! steel past the corner reach stays clear.
 //!
 //! Gate map (#4773): covers app::posting (fixture_findings, the post
 //! gate), app::fixture_struck (op_hits) and tools::undercut
@@ -66,15 +67,16 @@ fn doc_with_steel(lo: [f64; 2], hi: [f64; 2]) -> (World, History) {
     (world, h)
 }
 
-fn post(world: &World, tag: &str) -> Result<String, String> {
+/// Post the program; `Ok` carries the post's warnings.
+fn post(world: &World, tag: &str) -> Result<Vec<String>, String> {
     let out = std::env::temp_dir().join(format!("camcraft-4773-{}-{tag}.nc", std::process::id()));
     let posted = posting::post_setup(world, &out);
     let _ = std::fs::remove_file(&out);
-    posted.map(|p| p.program)
+    posted.map(|p| p.warnings)
 }
 
 #[test]
-fn steel_under_the_long_side_of_the_face_blocks_the_post() {
+fn steel_under_the_long_side_of_the_face_is_named_at_the_post() {
     // X -2..2, Y 9..13: 9 mm from the axis at its nearest - outside X/2
     // (5 mm), well inside the 10 x 30 face the electrode pushes down.
     let (world, _h) = doc_with_steel([-2.0, 9.0], [2.0, 13.0]);
@@ -85,8 +87,8 @@ fn steel_under_the_long_side_of_the_face_blocks_the_post() {
         "the face meets the clamp: {:?}",
         gate.hits
     );
-    let err = post(&world, "hit").expect_err("a burn through a clamp never posts");
-    assert!(err.contains("Burn1"), "{err}");
+    let warned = post(&world, "hit").expect("a simulated fixture collision does not hold the post");
+    assert!(warned.iter().any(|w| w.starts_with("Burn1: ") && w.contains("strikes a fixture")), "{warned:?}");
 }
 
 #[test]
@@ -96,5 +98,6 @@ fn steel_past_the_corner_reach_stays_clear() {
     let (world, _h) = doc_with_steel([20.0, -2.0], [24.0, 2.0]);
     let gate = posting::fixture_findings(&world).expect("judged");
     assert!(gate.hits.is_empty() && gate.unjudged.is_empty(), "{gate:?}");
-    post(&world, "clear").expect("clear steel does not block the burn");
+    let warned = post(&world, "clear").expect("clear steel does not block the burn");
+    assert!(!warned.iter().any(|w| w.contains("strikes a fixture")), "{warned:?}");
 }

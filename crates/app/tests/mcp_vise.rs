@@ -127,11 +127,12 @@ fn rows(v: &Value) -> Vec<Value> {
 }
 
 /// #6123: a default 3D Pocket and 3D Finish of a block in a fitted 6 in
-/// vise lay moves that their own checks refuse. No operation then reports
-/// "ok": `generate`, `verify` and `get_job` say "unsafe" and count the
-/// warnings, and verify names it under `held_by`.
+/// vise lay moves into the vise. A simulated collision is advisory: each
+/// operation names its collisions as ONE finding that does not hold the
+/// post, so `generate`, `verify` and `get_job` say "ok" with no blocking
+/// warning, and verify holds nothing.
 #[test]
-fn an_operation_its_own_checks_refuse_in_a_vise_never_reports_ok() {
+fn an_operation_whose_collisions_in_a_vise_are_advisory_is_named_and_reports_ok() {
     let dir = std::env::temp_dir().join(format!("camcraft-mcp-unsafe-not-ok-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("temp dir");
     let stl = dir.join("block.stl");
@@ -147,10 +148,18 @@ fn an_operation_its_own_checks_refuse_in_a_vise_never_reports_ok() {
 
     let generated = rows(&c.ok("generate", json!({}))["generated"]);
     let verify = c.ok("verify", json!({}));
-    let held: Vec<String> = rows(&verify["held_by"]).iter().filter_map(|n| n.as_str().map(str::to_owned)).collect();
-    // The repro: without a held operation the test would prove nothing.
-    assert!(!held.is_empty(), "the default 3D ops in a vise hold the post: {verify}");
-    assert_eq!(verify["ok"], json!(false), "{verify}");
+    // The repro: without a collision the test would prove nothing.
+    let findings = rows(&verify["findings"]);
+    let collisions: Vec<&Value> = findings.iter().filter(|f| f["kind"] == json!("collisions")).collect();
+    assert_eq!(collisions.len(), 2, "one collision finding per operation: {verify}");
+    for op in ["Rough", "Finish"] {
+        let f = collisions.iter().find(|f| f["op"] == json!(op)).unwrap_or_else(|| panic!("{op} names its collisions: {verify}"));
+        assert_eq!(f["blocks_post"], json!(false), "{op}: {f}");
+        let message = f["message"].as_str().unwrap_or_default();
+        assert!(message.contains("a fixture") && message.contains("shown once for the operation"), "{op}: {f}");
+    }
+    assert_eq!(verify["held_by"], json!([]), "a simulated collision holds nothing: {verify}");
+    assert_eq!(verify["ok"], json!(true), "{verify}");
 
     let job = c.ok("get_job", json!({}));
     for (surface, list) in
@@ -159,12 +168,8 @@ fn an_operation_its_own_checks_refuse_in_a_vise_never_reports_ok() {
         assert_eq!(list.len(), 2, "{surface}: two operations: {list:?}");
         for row in &list {
             let name = row["name"].as_str().unwrap_or_default();
-            if held.iter().any(|h| h == name) {
-                assert_eq!(row["status"], json!("unsafe"), "{surface}: {name} is held by its own warnings: {row}");
-                assert!(row["blocking"].as_u64().unwrap_or(0) > 0, "{surface}: {name} counts its blocking warnings: {row}");
-            } else {
-                assert_eq!(row["status"], json!("ok"), "{surface}: {name} holds nothing: {row}");
-            }
+            assert_eq!(row["status"], json!("ok"), "{surface}: {name} holds nothing: {row}");
+            assert_eq!(row["blocking"], json!(0), "{surface}: {name} has no blocking warning: {row}");
         }
     }
     // The generate reply counts the warnings.

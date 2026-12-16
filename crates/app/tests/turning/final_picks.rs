@@ -259,7 +259,7 @@ fn part_picks_keep_the_flank_and_back_stock_on_either_piece() {
 }
 
 #[test]
-fn blade_and_crown_flank_hits_block_generation_and_live_posting() {
+fn blade_and_crown_flank_hits_block_generation_and_are_named_at_live_posting() {
     use camcraft_app::commands::{ImportModel, SetFixtureFixed, TagFixture};
     for ty in [OpType::Part, OpType::FormTurning] {
         let (w, mut h, p, tool) = fixture(ty);
@@ -280,13 +280,19 @@ fn blade_and_crown_flank_hits_block_generation_and_live_posting() {
         h.execute(&w, ImportModel::from_mesh("stop", cube));
         h.execute(&w, TagFixture::new(&w, "stop", None).unwrap());
         h.execute(&w, SetFixtureFixed::new(&w, "stop", true).unwrap());
+        // Steel placed after generation: the live gate names the pick's hit
+        // as the op's one advisory finding (it does not hold the post).
         let live = dir.path().join("new-fixture.nc");
-        let why = camcraft_app::posting::post_setup(&w, &live).unwrap_err();
+        let posted = camcraft_app::posting::post_setup(&w, &live).expect("a simulated fixture collision does not hold the post");
         assert!(
-            why.contains(ty.info().label) && why.contains("start point") && why.contains("stop"),
-            "{why}"
+            posted.warnings.iter().any(|why| why.contains("simulated fixture collision")
+                && why.contains(ty.info().label)
+                && why.contains("start point")
+                && why.contains("stop")),
+            "{:?}",
+            posted.warnings
         );
-        assert!(!live.exists());
+        assert!(live.exists());
         edit(&w, &mut h, &p, None, None);
         generate(&w, &mut h);
         camcraft_app::posting::post_setup(&w, &dir.path().join("automatic.nc"))

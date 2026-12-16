@@ -2,8 +2,9 @@
 //! generation is one row with its live percent and Cancel; Cancel stops it
 //! with the #4444 cancel flag and the old path stays; a waiting job's
 //! Cancel takes it out of the queue; the header and the folded pill show
-//! the running job. The seed's Contour1 is refused by the post, so its
-//! Jobs tab always has that standing row (`jobs_agree` walks the states).
+//! the running job. A gouge put on the seed's Contour1 makes the post
+//! refuse it, so its Jobs tab has that standing row (`jobs_agree` walks the
+//! states).
 //! Gate map: covers ui::egui_app::issues_card (jobs), ui::gen_worker (ended)
 //! and ui::egui_app::workspace (issues_fold).
 //! Provenance: our own tests over our own UI; no HSMWorks material.
@@ -11,7 +12,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 
-use super::super::pane_fold::{chip_texts, seeded};
+use super::super::pane_fold::{chip_texts, refuse_seed, seeded};
 use super::super::structural::painted;
 use super::*;
 use crate::egui_app::issues_card::jobs::{self, CANCEL, JobKind};
@@ -22,6 +23,7 @@ type Sender = mpsc::Sender<Result<camcraft_app::commands::GenerateOperation, cam
 /// Start a fake running job of Contour1 at 25 %, then open the Jobs tab.
 /// The sender keeps the job running while the test holds it.
 fn running_on_jobs_tab(h: &mut H) -> (std::sync::Arc<std::sync::atomic::AtomicBool>, Sender) {
+    refuse_seed(h);
     let (tx, rx) = mpsc::channel();
     h.state_mut().state.gen_jobs.run_with("Contour1", rx);
     let (flag, progress) = h.state().state.gen_jobs.running_handles().expect("a running job");
@@ -88,6 +90,7 @@ fn a_waiting_jobs_cancel_takes_it_out_of_the_queue_and_the_running_job_goes_on()
 #[test]
 fn the_header_and_the_folded_pill_show_the_running_job() {
     let mut h = seeded();
+    refuse_seed(&mut h);
     let (tx, rx) = mpsc::channel();
     h.state_mut().state.gen_jobs.run_with("Contour1", rx);
     let (_, progress) = h.state().state.gen_jobs.running_handles().expect("a running job");
@@ -174,6 +177,7 @@ fn the_jobs_cancel_of_a_running_batch_uses_the_batch_cancel() {
 fn a_narrow_pill_drops_the_job_and_keeps_the_failed_count() {
     let mut h = Harness::builder().with_size(Vec2::new(1024.0, 640.0)).build_ui_state(frame, ShellUi::seeded());
     h.run_steps(3);
+    refuse_seed(&mut h);
     let (tx, rx) = mpsc::channel();
     h.state_mut().state.gen_jobs.run_with("Contour1", rx);
     h.state_mut().state.pending.push_back(CommandKind::RenameOperation {

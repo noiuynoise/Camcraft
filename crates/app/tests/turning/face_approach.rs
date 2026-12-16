@@ -4,8 +4,8 @@
 //! turret parked), every pass's retract lifts Z off the face it just
 //! made before the radial G0 out, the meridian rapid law (#103) finds
 //! no rapid in stock on the facing, and a clearance plane set inside
-//! the bar is convicted by that law and blocks the post - the
-//! approach is judged, never trusted.
+//! the bar is convicted by that law (a simulated collision: named,
+//! advisory, the program posts) - the approach is judged, never trusted.
 //!
 //! Gate map (M4.4): covers motion::turning::face (approach and lift)
 //! through app::operation (the meridian rapid law on a facing) and
@@ -169,10 +169,10 @@ fn every_facing_retract_lifts_z_before_it_moves_out_in_x() {
 }
 
 #[test]
-fn a_clearance_plane_inside_the_bar_is_convicted_not_posted() {
+fn a_clearance_plane_inside_the_bar_is_convicted_and_advisory() {
     // The approach is a judged rapid: on a clearance plane at Z5 -
     // inside the bar - it would traverse through solid stock, and the
-    // meridian law names it and the post refuses.
+    // meridian law names it; a simulated collision does not hold the post.
     let (world, mut history) = bar_world();
     let warns = create(&world, &mut history, 5.0);
     assert!(warns.contains(&Warning::RapidInStock { at: 0 }), "the approach through the bar went unnamed: {warns:?}");
@@ -180,5 +180,6 @@ fn a_clearance_plane_inside_the_bar_is_convicted_not_posted() {
     let _ = std::fs::remove_file(&out);
     let posted = posting::post_setup(&world, &out);
     let _ = std::fs::remove_file(&out);
-    assert!(posted.is_err(), "an approach through the bar posted");
+    assert!(!Warning::RapidInStock { at: 0 }.blocks_post(), "a rapid in stock is advisory");
+    assert!(posted.is_ok(), "the named approach does not hold the post: {:?}", posted.err());
 }

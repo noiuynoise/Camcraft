@@ -233,14 +233,15 @@ fn a_ball_with_a_flute_under_its_radius_stops_where_its_body_meets_the_round_flo
     // The shank is as wide as the ball: a wider one is refused by the #1844 reach check.
     // #5448: the arc cuts only 2 x sqrt(3^2 - 2^2) = 4.47 mm wide at its 1 mm flute top, so the
     // stock between that and the 6 mm body stays at every level and the body meets it: the shank
-    // law holds those moves, and nothing else blocks.
+    // law names those moves (an advisory simulated collision), and nothing blocks.
     let (path, warnings) = slot_pocket(Tool { flute_len: 1.0, shank_d: 6.0, ..ball() });
-    let blocking: Vec<_> = warnings.iter().filter(|w| w.blocks_post()).collect();
-    assert!(!blocking.is_empty(), "the body meets the stock its arc leaves: {warnings:?}");
+    let hits: Vec<_> = warnings.iter().filter(|w| w.is_collision()).collect();
+    assert!(!hits.is_empty(), "the body meets the stock its arc leaves: {warnings:?}");
     assert!(
-        blocking.iter().all(|w| matches!(w, camcraft_app::verify::Warning::ShankHit { .. })),
-        "only the body's rub blocks: {warnings:?}"
+        hits.iter().all(|w| matches!(w, camcraft_app::verify::Warning::ShankHit { .. })),
+        "only the body's rub is named: {warnings:?}"
     );
+    assert!(!warnings.iter().any(|w| w.blocks_post()), "nothing blocks: {warnings:?}");
     let cut = |z: f64| path.moves.iter().filter(in_slot).any(|m| m.kind == MoveKind::Feed && (m.to.z - z).abs() < 1e-6);
     assert!(cut(15.5), "the short ball cuts the slot at Z15.5: {:?}", path.notes);
     let z15_5_bound = (3.1f64 * 3.1 - 0.6 * 0.6).sqrt() - 3.0;

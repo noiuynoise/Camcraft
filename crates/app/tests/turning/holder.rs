@@ -2,7 +2,8 @@
 //! turning tool frame, judged on every move against the revolved part
 //! and the stock standing at each instant. An offset OD holder that
 //! reaches the shoulder of a stepped part, and a boring bar too fat for
-//! its bore, are HolderHits that block the post; a holder clear of the
+//! its bore, are named HolderHits (a simulated collision: advisory, it
+//! does not hold the post); a holder clear of the
 //! work passes, a holder trailing where a rough cut passes, and a turning
 //! tool with no body is unchanged but for its "holder not judged" note.
 //!
@@ -106,17 +107,15 @@ fn holder_hits(warns: &[Warning]) -> Vec<(usize, bool, f64)> {
     }).collect()
 }
 
-fn refused_post(world: &World, tag: &str) -> String {
+/// Post the program: `Ok` carries its warnings, a refused post writes nothing.
+fn post_outcome(world: &World, tag: &str) -> Result<Vec<String>, String> {
     let out = std::env::temp_dir().join(format!("camcraft-holder-369-{tag}-{}.nc", std::process::id()));
     let _ = std::fs::remove_file(&out);
-    let r = posting::post_setup(world, &out);
+    let r = posting::post_setup(world, &out).map(|p| p.warnings);
     let wrote = out.exists();
     let _ = std::fs::remove_file(&out);
-    assert!(!wrote, "a refused post writes nothing");
-    match r {
-        Ok(_) => panic!("a holder rub posted"),
-        Err(e) => e,
-    }
+    assert_eq!(wrote, r.is_ok(), "a refused post writes nothing: {r:?}");
+    r
 }
 
 #[test]
@@ -141,9 +140,11 @@ fn an_offset_od_holder_reaching_the_shoulder_is_convicted_and_the_bare_insert_is
     let worst = hits.iter().map(|h| h.2).fold(0.0, f64::max);
     assert!((worst - (12.0 - 8.8)).abs() < 0.02, "shortfall {worst}");
     let first = hits[0].0;
-    let e = refused_post(&world, "od");
-    assert!(e.contains("post blocked") && e.contains(&format!("holder body at move {first} rubs the part")), "{e}");
-    assert!(e.contains("mm short of clearance"), "{e}");
+    let named = held.warnings.iter().find(|w| matches!(w, Warning::HolderHit { at, .. } if *at == first)).expect("the first hit");
+    let text = named.to_string();
+    assert!(text.contains(&format!("holder body at move {first} rubs the part")) && text.contains("mm short of clearance"), "{text}");
+    assert!(!named.blocks_post(), "a simulated collision is advisory");
+    post_outcome(&world, "od").expect("a holder rub does not hold the post");
 
     // Cleared, the op is the bare one again, note and all.
     history.execute(&world, SetToolBody::lathe(&world, INSERT, None).expect("clear"));
@@ -229,8 +230,11 @@ fn a_boring_bar_too_fat_for_its_bore_is_convicted_and_a_slim_one_passes() {
     let kinds: Vec<_> = hits.iter().map(|h| c.path.moves[h.0].kind).collect();
     assert!(kinds.contains(&camcraft_app::cl::MoveKind::Rapid), "the approach rapid is judged too: {kinds:?}");
     assert!(kinds.iter().any(|k| *k != camcraft_app::cl::MoveKind::Rapid), "and the ride: {kinds:?}");
-    let e = refused_post(&world, "bore");
-    assert!(e.contains("post blocked") && e.contains("holder body at move"), "{e}");
+    assert!(c.warnings.iter().filter(|w| matches!(w, Warning::HolderHit { .. })).all(|w| !w.blocks_post()), "advisory: {:?}", c.warnings);
+    // The rub holds nothing; any refusal left is another law's.
+    if let Err(e) = post_outcome(&world, "bore") {
+        assert!(!e.contains("holder body at move"), "a holder rub never holds the post: {e}");
+    }
 }
 
 #[test]

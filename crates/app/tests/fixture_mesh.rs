@@ -2,7 +2,8 @@
 //! clamping the stock with the face pass running between them. Its one
 //! world box covers the whole pass, so the box laws refused the post;
 //! the mesh law clears it, while the same vise as an open sheet keeps
-//! the box verdict and a jaw moved into the pass still blocks the post.
+//! the box verdict and a jaw moved into the pass is still named (a
+//! simulated fixture collision: one advisory finding, the program posts).
 //!
 //! Gate map (M4.4): covers app::fixture, sim::fixture, app::operation, app::posting, sim::verify.
 
@@ -104,8 +105,12 @@ fn plant(world: &flecs_ecs::prelude::World, history: &mut History, name: &str, t
     history.execute(world, TagFixture::new(world, name, None).expect("tagged"));
 }
 
-fn struck(problems: &[String]) -> bool {
-    problems.iter().any(|pr| pr.starts_with("Face1:") && pr.contains("strikes a fixture"))
+/// The gate names Face1's fixture strike as its one advisory finding and
+/// holds nothing for it.
+fn struck(world: &flecs_ecs::prelude::World) -> bool {
+    let report = posting::verification_report(world);
+    !report.problems.iter().any(|pr| pr.contains("strikes a fixture"))
+        && report.warnings.iter().any(|w| w.kind == posting::FIXTURE_COLLISIONS && w.op == "Face1" && w.message.contains("strikes a fixture"))
 }
 
 #[test]
@@ -139,17 +144,16 @@ fn the_same_vise_as_an_open_sheet_keeps_the_box_verdict() {
     let mut open = vise(&world, 3.0);
     open.truncate(open.len() - 2); // a jaw face missing: no inside to speak of
     plant(&world, &mut history, "Vise1", open);
-    assert!(struck(&posting::verification_gate(&world)), "an open mesh is judged by its box");
+    assert!(struck(&world), "an open mesh is judged by its box: {:?}", posting::verification_report(&world));
 }
 
 #[test]
-fn a_jaw_moved_into_the_pass_still_blocks_the_post() {
+fn a_jaw_moved_into_the_pass_is_still_named_and_posts() {
     let (world, mut history) = face_world();
     // -1 mm: the jaws stand 1 mm INSIDE the cutter's reach at each
     // side's outermost pass.
     plant(&world, &mut history, "Vise1", vise(&world, -1.0));
-    let problems = posting::verification_gate(&world);
-    assert!(struck(&problems), "the gate must name op and hit: {problems:?}");
+    assert!(struck(&world), "the gate must name op and hit: {:?}", posting::verification_report(&world));
     history.execute(&world, GenerateOperation::new(&world, "Face1").expect("regenerate"));
     let op = model::find_by_name(&world, "Face1").expect("Face1");
     let warns = model::toolpath_of(&world, &op).expect("generated").warnings;

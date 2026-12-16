@@ -286,8 +286,12 @@ fn a_tap_whose_shank_rides_into_the_hole_is_still_convicted() {
         picks: Default::default(),
     };
     let (world, _history) = world_with_op(2.5, "TAP-M6-SHANK", tool, params);
-    let warns = blocking_warnings(&world);
-    assert!(warns.iter().any(|w| w.contains("shank/holder at move")), "a shank rubbing the thread crests blocks the post: {warns:?}");
+    // The shank's rub is a simulated collision: named, and advisory.
+    let e = model::find_by_name(&world, "Op1").expect("op");
+    let all = model::toolpath_of(&world, &e).expect("cached path").warnings;
+    let rubs: Vec<_> = all.iter().filter(|w| w.to_string().contains("shank/holder at move")).collect();
+    assert!(!rubs.is_empty(), "a shank rubbing the thread crests is named: {all:?}");
+    assert!(!rubs.iter().any(|w| w.blocks_post()), "{rubs:?}");
 }
 
 #[test]

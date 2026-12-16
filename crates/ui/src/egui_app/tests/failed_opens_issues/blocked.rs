@@ -3,7 +3,7 @@
 //! reason is in the Issues card, once, and the link opens the card at the
 //! operation. Provenance: our own tests; no HSMWorks material involved.
 
-use super::super::pane_fold::{H, seeded};
+use super::super::pane_fold::{H, refuse_seed, seeded};
 use super::super::*;
 use super::{REASON, refuse_contour};
 use crate::egui_app::op_page;
@@ -103,7 +103,7 @@ fn a_deleted_tool_marks_the_row_and_the_page_blocked() {
     h.state_mut().state.pending.push_back(CommandKind::Undo);
     h.run();
     let (text, _) = marks(&h.state().state);
-    assert!(!text.contains("blocked") && text.contains("refused"), "the seed is refused, not blocked: {text}");
+    assert!(!text.contains("blocked") && text.contains("review"), "the seed is to review, not blocked: {text}");
     assert!(h.query_by_label_contains("Status: BLOCKED").is_none(), "undo clears the page");
 }
 
@@ -165,8 +165,9 @@ fn a_refused_generation_page_shows_failed_and_see_issues_once() {
 #[test]
 fn a_post_refused_page_has_no_refusal_line() {
     let mut h = seeded();
+    refuse_seed(&mut h);
     open_page(&mut h);
-    assert_eq!(state_of(&h).word, Word::PostRefused, "the seed is post refused");
+    assert_eq!(state_of(&h).word, Word::PostRefused, "the gouge is post refused");
     unfold_issues(&mut h);
     let texts = painted_texts(&h);
     assert!(texts.iter().any(|t| t == "Post refused"), "the word: {texts:?}");
@@ -179,8 +180,9 @@ fn a_post_refused_page_has_no_refusal_line() {
 
 #[test]
 fn a_post_refused_issues_row_still_carries_the_refusal() {
-    let h = seeded();
-    let line = state_of(&h).refusal_line().expect("the seed is refused");
+    let mut h = seeded();
+    refuse_seed(&mut h);
+    let line = state_of(&h).refusal_line().expect("the gouge is refused");
     assert!(line.contains(STOP), "{line}");
     assert!(issues_row(&h).contains(&line), "{}", issues_row(&h));
 }
@@ -188,5 +190,6 @@ fn a_post_refused_issues_row_still_carries_the_refusal() {
 #[test]
 fn see_issues_on_a_post_refused_page_opens_the_card_at_the_operation() {
     let mut h = seeded();
+    refuse_seed(&mut h);
     link_opens_the_card(&mut h);
 }

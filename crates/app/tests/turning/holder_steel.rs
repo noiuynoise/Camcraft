@@ -1,7 +1,8 @@
 //! Issue #1037 at the app level: a lathe holder body judged against the
 //! setup's workholding, not only the part and stock. An offset holder
-//! whose leg reaches a chuck jaw is a blocking finding naming the move,
-//! at generation and again at the post gate; the same holder short of
+//! whose leg reaches a chuck jaw is a finding naming the move, at
+//! generation and again at the post gate (a simulated collision:
+//! advisory, the post names it and goes out); the same holder short of
 //! the jaw passes and posts; a jaw declared standing steel is read in
 //! the machine frame (beside the tool's plane it is clear, where the
 //! same jaw spinning is struck); and a fixture with no readable geometry
@@ -99,9 +100,10 @@ fn steel_hits(world: &World) -> Vec<usize> {
     }).collect()
 }
 
-fn post(world: &World, tag: &str) -> Result<(), String> {
+/// Post the program; `Ok` carries the post's warnings.
+fn post(world: &World, tag: &str) -> Result<Vec<String>, String> {
     let out = std::env::temp_dir().join(format!("camcraft-holder-1037-{tag}-{}.nc", std::process::id()));
-    let r = posting::post_setup(world, &out).map(|_| ());
+    let r = posting::post_setup(world, &out).map(|p| p.warnings);
     let wrote = out.exists();
     let _ = std::fs::remove_file(&out);
     assert_eq!(wrote, r.is_ok(), "a refused post writes nothing: {r:?}");
@@ -109,7 +111,7 @@ fn post(world: &World, tag: &str) -> Result<(), String> {
 }
 
 #[test]
-fn an_offset_holder_reaching_a_chuck_jaw_blocks_naming_the_move() {
+fn an_offset_holder_reaching_a_chuck_jaw_is_named_by_the_move() {
     let (world, mut history) = chucked(IN_PLANE);
     // The leg's foot 15 below the tip: at the ride's foot (z 2) it
     // stands at z -13, 3 into the jaw, r 22.8 .. 30.8 over its r 12 .. 30.
@@ -119,8 +121,9 @@ fn an_offset_holder_reaching_a_chuck_jaw_blocks_naming_the_move() {
     assert!(!c.warnings.iter().any(|w| matches!(w, Warning::HolderHit { .. })), "the leg never meets the part: {:?}", c.warnings);
     let hits = steel_hits(&world);
     assert!(!hits.is_empty(), "the holder in the chuck jaw went unnamed: {:?}", c.warnings);
-    let e = post(&world, "jaw").expect_err("a holder in the chuck posted");
-    assert!(e.contains("post blocked") && e.contains(&format!("holder at move {} strikes a fixture", hits[0])), "{e}");
+    let warned = post(&world, "jaw").expect("a simulated collision does not hold the post");
+    let hit = format!("holder at move {} strikes a fixture", hits[0]);
+    assert!(warned.iter().any(|w| w.starts_with("F1: ") && w.contains(&hit)), "{warned:?}");
     // The post gate reads the steel as it stands now, by the same law:
     // the live fixture walk names the strike too.
     let live = posting::fixture_findings(&world).expect("a fixture walk");

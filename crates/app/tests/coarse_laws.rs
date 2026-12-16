@@ -302,9 +302,12 @@ fn a_rotary_contour_on_a_reduced_model_is_judged_and_past_the_bound_refused_by_n
     assert!(blocking(&world, "OP").is_empty(), "the tightened laws pass an honest program: {:?}", blocking(&world, "OP"));
     assert_eq!(fidelity_lines(&world), Vec::<String>::new());
     // The radial field law still convicts what is really wrong: a
-    // clearance plane inside the bar drives the hops through stock.
+    // clearance plane inside the bar drives the hops through stock (an
+    // advisory simulated collision; the low first traverse still holds).
     let low = rotary(Some(TIGHT), 10.0);
-    assert!(blocking(&low, "OP").iter().any(|w| matches!(w, Warning::RapidInStock { .. })), "{:?}", blocking(&low, "OP"));
+    let low_warnings = cache(&low, "OP").warnings;
+    assert!(low_warnings.iter().any(|w| matches!(w, Warning::RapidInStock { .. })), "{low_warnings:?}");
+    assert!(!blocking(&low, "OP").iter().any(|w| matches!(w, Warning::RapidInStock { .. })), "{:?}", blocking(&low, "OP"));
     assert_eq!(fidelity_lines(&rotary(Some(TOO_COARSE), 25.0)), vec![refusal("OP", "0.030")]);
     // #2996: the rotary field's allowance also guards the shank, so the
     // kind never takes the widening: a 0.019 mm model, which a mill kind
