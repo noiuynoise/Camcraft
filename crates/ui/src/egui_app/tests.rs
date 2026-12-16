@@ -266,6 +266,8 @@ mod trackpad_viewport;
 // and anti-aliasing of the Settings window.
 mod display_quality;
 mod settings_graphics;
+// The mouse navigation presets (Fusion, SolidWorks, ...).
+mod nav_presets;
 mod see_through;
 // #1198 b: move handles drag a body - one undo step per drag.
 mod body_drag;

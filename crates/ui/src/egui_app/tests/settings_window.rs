@@ -388,3 +388,6 @@ mod search;
 mod failures;
 #[path = "settings_window/kit_pages.rs"]
 mod kit_pages;
+// The Mouse navigation page.
+#[path = "settings_window/nav_page.rs"]
+mod nav_page;

@@ -1868,11 +1868,14 @@ pub struct State {
     /// View state only; the hint returns to mouse mode when it ends.
     pub trackpad_navigation: bool,
     /// The nav tool latched on the viewport's control ribbon: `None`
-    /// keeps the stock gestures (LMB bends into orbit, MMB orbits, RMB
-    /// pans); `Some` hands the next drag to that tool regardless of
+    /// keeps the stock gestures of the navigation preset (by default
+    /// LMB bends into orbit, MMB orbits, RMB pans); `Some` hands the next drag to that tool regardless of
     /// the mouse button (#1198's tool-mode buttons). View state like
     /// `drag` - not undoable, never saved.
     pub nav_tool: Option<DragMode>,
+    /// The mouse navigation preset's id (`nav_preset`): which button and
+    /// keys orbit, pan and zoom. Kept in the view file, never undoable.
+    pub navigation: String,
     /// #979: the live box-select rubber band (press point, current point),
     /// logical px. View state like `drag` - its release queues one command.
     pub pick_box: Option<[[f32; 2]; 2]>,
@@ -2573,6 +2576,7 @@ impl State {
             touch_navigation: false,
             trackpad_navigation: false,
             nav_tool: None,
+            navigation: camcraft_app::view::DEFAULT_NAVIGATION.to_owned(),
             pick_box: None,
             hover: None,
             hover_mesh: None,

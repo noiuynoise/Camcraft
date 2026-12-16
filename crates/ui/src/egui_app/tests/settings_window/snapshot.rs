@@ -19,6 +19,7 @@ pub(super) struct Values {
     shadow: bool,
     occlusion: bool,
     names: bool,
+    navigation: String,
     holders: bool,
     offline: bool,
     updates: bool,
@@ -38,6 +39,7 @@ pub(super) fn values(h: &H) -> Values {
         shadow: st.ground_shadow,
         occlusion: st.ambient_occlusion,
         names: st.show_gizmo_names,
+        navigation: st.navigation.clone(),
         holders: st.import_tool_holders,
         offline: st.ai_chat.offline_only,
         updates: st.check_for_updates,
@@ -97,6 +99,8 @@ fn change_every_page(h: &mut H, dir: &std::path::Path) {
     h.run_steps(2);
     h.get_by_label(moved::SHOW_ORIGIN_NAMES).click();
     h.run_steps(2);
+    tab(h, Section::Navigation);
+    pick(h, crate::egui_app::settings_navigation::PRESET, "SolidWorks");
     tab(h, Section::Tools);
     h.get_by_label(moved::IMPORT_HOLDERS).click();
     h.run_steps(2);
@@ -149,6 +153,7 @@ fn cancel_puts_every_setting_back_and_writes_nothing() {
         ("shadow", changed.shadow == before.shadow),
         ("occlusion", changed.occlusion == before.occlusion),
         ("names", changed.names == before.names),
+        ("navigation", changed.navigation == before.navigation),
         ("holders", changed.holders == before.holders),
         ("offline", changed.offline == before.offline),
         ("updates", changed.updates == before.updates),
