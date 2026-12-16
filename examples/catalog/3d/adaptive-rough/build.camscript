@@ -1,0 +1,67 @@
+// Example catalog case: 3d/adaptive-rough.
+// Builds adaptive-rough.camproj and posts adaptive-rough.nc headlessly through
+// CamCraft's undoable command verbs: a 3D Adaptive roughs the dome in coarse
+// levels, climbs back up each slab in fine levels, then a 3D Finish
+// (Parallel) finishes it with a ball mill.
+// Provenance: original example using CamCraft's public commands.
+// Run with CWD = this case directory:
+//   camcraft-cli script build.camscript
+
+cam.import("model/adaptive-rough.obj", "adaptive-rough");
+
+cam.call("set_stock", {
+  box: { dx: 36.0, dy: 36.0, dz: 20.0 }
+});
+
+cam.call("add_tool", { catalog: "EM-0600-4FL", holder: "none" });
+cam.call("add_tool", { catalog: "BN-0600", holder: "none" });
+
+cam.call("add_operation", {
+  kind: "3D Adaptive",
+  name: "3D Adaptive rough",
+  tool: "EM-0600-4FL",
+  source: "adaptive-rough",
+  params: {
+    stepover: 1.0,
+    stock_to_leave: 0.3,
+    axial_stock_to_leave: 0.2,
+    clearance_z: { reference: "top_of_stock", offset: 20.0 },
+    top_z: { reference: "top_of_stock", offset: 0.0 },
+    bottom_z: { reference: "fixed", offset: 6.0 },
+    stepdown: 7.0,
+    fine_stepdown: 1.75,
+    feed: 1200.0,
+    plunge_feed: 300.0,
+    climb: true,
+    entry: "helix",
+    helix_radius: 1.0,
+    optimal_load: 0.1464466094067262
+  }
+});
+
+cam.call("add_operation", {
+  kind: "3D Finish",
+  name: "3D Finish Parallel",
+  tool: "BN-0600",
+  source: "adaptive-rough",
+  params: {
+    pattern: "parallel",
+    stepover: 1.0,
+    tolerance: 0.05,
+    clearance_z: { reference: "top_of_stock", offset: 20.0 },
+    top_z: { reference: "top_of_model", offset: 0.0 },
+    bottom_z: { reference: "fixed", offset: 6.0 },
+    feed: 1500.0,
+    plunge_feed: 300.0,
+    climb: true
+  }
+});
+
+cam.generate();
+var verdict = cam.verify();
+if (!verdict.ok) {
+  throw new Error("catalog verify failed: " + JSON.stringify(verdict));
+}
+cam.save("adaptive-rough.camproj");
+cam.post({ to: "adaptive-rough.nc" });
+cam.report();

@@ -1,0 +1,3 @@
+kinds = ["3D Adaptive", "3D Finish"]
+machine = "3-axis mill"
+expect = "post"
