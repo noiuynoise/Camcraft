@@ -274,15 +274,27 @@ impl<S: Stock> Steer<'_, S> {
     fn push(&mut self, w: &mut Vec<At>, own: &mut Own, (pose, load, t): (Pose, f64, f64)) {
         let mark = self.grid.mark();
         let mut fresh = false;
+        let (mut cleared_t, mut need_t) = (0.0, 0.0);
+        // Read before the step cuts: what the cutter met arriving here.
+        let before = if super::stats::tracing() { Some(self.grid.loads_both(self.cutter, pose.p, pose.u)) } else { None };
         if let Some(a) = w.last() {
             own.push(w.len().saturating_sub(1), a.pose.p, pose.p);
             let cleared = self.grid.cut(a.pose.p, pose.p, self.law.r);
             let len = (pose.p.x - a.pose.p.x).hypot(pose.p.y - a.pose.p.y);
             fresh = cleared >= FRESH * self.law.bite * 2.0 * self.law.r * len;
+            (cleared_t, need_t) = (cleared, FRESH * self.law.bite * 2.0 * self.law.r * len);
         }
         super::stats::with(|s| s.steps += 1);
         own.run = if fresh && load > self.law.bite { own.run + 1 } else { 0 };
         own.on |= own.run >= ON_RUN;
+        if super::stats::tracing() {
+            let (g, f) = before.unwrap_or((f64::NAN, f64::NAN));
+            let d = self.barrier.map_or(f64::INFINITY, |b| b.nearest(pose.p));
+            eprintln!(
+                "TRACE {} x {:.4} y {:.4} t {:+.4} load {:.4} grid {:.4} front {:.4} fresh {} cleared {:.5} need {:.5} kept_walk {:.4} run {} on {}",
+                w.len(), pose.p.x, pose.p.y, t, load, g, f, u8::from(fresh), cleared_t, need_t, d, own.run, own.on
+            );
+        }
         w.push(At { pose, t, load, mark, fresh });
     }
 
@@ -291,6 +303,9 @@ impl<S: Stock> Steer<'_, S> {
             self.grid.undo(a.mark);
         }
         super::stats::with(|s| s.popped += w.len().saturating_sub(n.max(1)));
+        if super::stats::tracing() {
+            eprintln!("TRACE pop {} -> {}", w.len(), n.max(1));
+        }
         w.truncate(n.max(1));
         own.truncate(w.len().saturating_sub(1));
     }
@@ -337,6 +352,10 @@ impl<S: Stock> Steer<'_, S> {
     /// began at takes it back). Its air ends are trimmed.
     pub fn pass(&mut self, s: &Start) -> Pass {
         let law = self.law;
+        let traced = super::stats::begin_pass();
+        if traced {
+            eprintln!("TRACE pass {} from ({:.4}, {:.4}) heading ({:.4}, {:.4})", super::stats::pass_no(), s.pose.p.x, s.pose.p.y, s.pose.u.x, s.pose.u.y);
+        }
         let mark = self.grid.mark();
         let mut w: Vec<At> = vec![At { pose: s.pose, t: 0.0, load: 0.0, mark, fresh: false }];
         let mut own = Own::default();
@@ -399,6 +418,7 @@ impl<S: Stock> Steer<'_, S> {
         while w.len() > 1 && w.last().is_some_and(|a| a.load <= law.bite || !a.fresh) {
             w.pop();
         }
+        super::stats::end_pass();
         let heading = w.last().map(|a| a.pose.u);
         Pass { pts: w.iter().map(|a| a.pose.p).collect(), loads: w.iter().skip(1).map(|a| a.load).collect(), end, back, heading }
     }
@@ -424,6 +444,11 @@ impl<S: Stock> Steer<'_, S> {
                 self.hard.depth(q)?;
                 worst = worst.max(self.cutter.overlap(self.grid, q, u));
                 if worst > limit {
+                    if limit.is_finite() && super::stats::starts_listed() {
+                        let ci = pts.windows(2).position(|w| w[0] == a && w[1] == b).unwrap_or(usize::MAX);
+                        let (g, f) = self.grid.loads_both(self.cutter, q, u);
+                        eprintln!("WALKFAIL pass {} chord {ci} of {} at ({:.4}, {:.4}) load {worst:.4} grid {g:.4} front {f:.4} limit {limit:.4}", super::stats::pass_no(), pts.len().saturating_sub(1), q.x, q.y);
+                    }
                     if limit.is_finite() {
                         super::stats::with(|s| {
                             s.walk_fails += 1;

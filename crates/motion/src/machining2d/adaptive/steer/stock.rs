@@ -57,6 +57,12 @@ pub(in crate::machining2d) trait Stock {
     /// too). Read only.
     fn load_upto(&self, cutter: &Cutter, c: Point2, u: Point2, most: f64) -> f64;
 
+    /// The study's trace (phase 3): the load at `c` along `u` on the grid and
+    /// on the arc front beside it (NaN where there is none). Read only.
+    fn loads_both(&self, cutter: &Cutter, c: Point2, u: Point2) -> (f64, f64) {
+        (self.load_upto(cutter, c, u, f64::INFINITY), f64::NAN)
+    }
+
     /// Cut the capsule of radius `rad` about `a -> b`; the area (mm2) of
     /// stock it cleared.
     fn cut(&mut self, a: Point2, b: Point2, rad: f64) -> f64;

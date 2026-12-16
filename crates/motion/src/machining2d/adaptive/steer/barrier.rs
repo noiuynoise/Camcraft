@@ -51,6 +51,20 @@ impl Barrier {
     }
 
     /// Does the chord `ab` cross a kept chord? A non-finite end does.
+    /// The study's trace (phase 3): the distance (mm) from `p` to the
+    /// nearest kept chord, by brute force (infinite with none).
+    pub fn nearest(&self, p: Point2) -> f64 {
+        self.segs
+            .iter()
+            .map(|&(a, b)| {
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let ll = dx * dx + dy * dy;
+                let t = if ll > 0.0 { (((p.x - a.x) * dx + (p.y - a.y) * dy) / ll).clamp(0.0, 1.0) } else { 0.0 };
+                (p.x - a.x - t * dx).hypot(p.y - a.y - t * dy)
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
     pub fn crosses(&self, a: Point2, b: Point2) -> bool {
         if !(finite(a) && finite(b)) {
             return true;
