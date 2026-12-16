@@ -250,12 +250,15 @@ fn case(name: &str, part: &[Triangle], top: f64, island: Option<(f64, Region)>) 
     })
 }
 
+/// A picture case: name, part, Top Z, and the forced island (Z, region).
+type Case = (&'static str, Vec<Triangle>, f64, Option<(f64, Region)>);
+
 #[test]
 #[ignore = "heavy: picture data with the real planner; set ADAPTIVE3D_PLOT_JSON"]
 fn dump_phase2() {
     let Ok(out) = std::env::var("ADAPTIVE3D_PLOT_JSON") else { return };
     let only = std::env::var("ADAPTIVE3D_ONLY").unwrap_or_default();
-    let all: Vec<(&str, Vec<Triangle>, f64, Option<(f64, Region)>)> = vec![
+    let all: Vec<Case> = vec![
         ("wedge", wedge(), 20.0, None),
         ("pyramid", pyramid(), 28.0, None),
         ("mushroom", mushroom(), 22.0, None),
