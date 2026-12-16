@@ -376,6 +376,11 @@ fn post_each(
             mount_post,
             Some(&cps),
         ));
+        // The advisory collision findings of this mount's own operations.
+        let own = super::collision_warnings(&report.warnings);
+        warnings.extend(own.into_iter().filter(|w| {
+            w.split_once(": ").and_then(|(op, _)| model::find_by_name(world, op)).is_some_and(|e| member(world, &e, &mount.setups))
+        }));
         files.push(PostedMount {
             path,
             mount,

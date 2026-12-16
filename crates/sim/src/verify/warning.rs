@@ -290,6 +290,13 @@ pub enum Warning {
     /// material near move `at` where no pass held the optimal load.
     /// Advisory: a finishing pass takes it; does not hold the post.
     RestMaterialLeft { at: usize, area_mm2: f64 },
+    /// Every simulated collision of one operation as ONE finding
+    /// ([`super::fold_collisions`]): `count` findings of the collision
+    /// laws (shank, holder, swing sweep, rapids into stock or part,
+    /// fixtures), the first at move `at`; `part`, `stock` and `fixture`
+    /// say what was met. Advisory (the fork's decision): shown once,
+    /// never holds the post.
+    Collisions { at: usize, count: usize, part: bool, stock: bool, fixture: bool },
 }
 
 impl Warning {
@@ -299,7 +306,9 @@ impl Warning {
     /// reach (#3525), the plunge depth (#3679), a piece left uncut
     /// (#6102), a corner left by a minimum radius and the two readings of the
     /// Steered plan's stop - which name a risk
-    /// the collision laws alone decide.
+    /// the collision laws alone decide. The collision laws' own findings
+    /// ([`Warning::is_collision`]) are advisory too: a simulated
+    /// collision is shown, never binding.
     #[must_use]
     pub fn blocks_post(&self) -> bool {
         !matches!(self, Warning::Scallop { .. }
@@ -321,7 +330,29 @@ impl Warning {
                 | Warning::SteeredStopped { .. }
                 | Warning::SteeredLaneClosed { .. }
                 | Warning::SteeredLeadStraight { .. }
-                | Warning::RestMaterialLeft { .. })
+                | Warning::RestMaterialLeft { .. }
+                | Warning::Collisions { .. })
+            && !self.is_collision()
+    }
+
+    /// A finding of the simulated collision laws: the shank, holder and
+    /// swing-sweep bands, a rapid through stock or into the part, or a
+    /// fixture hit. Each is advisory and an operation shows them folded
+    /// into one [`Warning::Collisions`]; a gouge, a protected-face
+    /// violation and every not-judged reading are not collisions here.
+    #[must_use]
+    pub fn is_collision(&self) -> bool {
+        matches!(
+            self,
+            Warning::ShankHit { .. }
+                | Warning::ShankEnclosure { .. }
+                | Warning::SweepHit { .. }
+                | Warning::HolderHit { .. }
+                | Warning::RapidInStock { .. }
+                | Warning::RapidInPart { .. }
+                | Warning::FixtureHit { .. }
+                | Warning::Collisions { .. }
+        )
     }
 
     /// The envelope report's unjudged hidden half, as the warning that

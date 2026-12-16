@@ -8,8 +8,8 @@
 //! The generation status (`OpStatus`) says whether the path is current
 //! with its inputs. It does not say whether the post takes it. The post
 //! refuses an operation in the program (not suppressed) when one of its
-//! live warnings blocks the post (a gouge, a fixture hit, a rapid into
-//! the part), or while it carries `needs_review` notes. Such a current
+//! live warnings blocks the post (a gouge, an unjudged path; a simulated
+//! collision is advisory), or while it carries `needs_review` notes. Such a current
 //! operation reads "unsafe" or "needs_review", never "ok".
 
 use super::{GenStamp, OpStatus};
@@ -40,7 +40,8 @@ impl PostHold {
 /// Read the hold of one operation from the world.
 #[must_use]
 pub fn post_hold(world: &World, entity: &Entity) -> PostHold {
-    let warns = super::first_traverse_entity_warnings(world, entity);
+    // An operation's simulated collisions count as one warning.
+    let warns = crate::verify::fold_collisions(super::first_traverse_entity_warnings(world, entity));
     PostHold {
         warnings: warns.len(),
         blocking: warns.iter().filter(|w| w.blocks_post()).count(),

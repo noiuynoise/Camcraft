@@ -247,8 +247,10 @@ pub(super) fn verify(env: &mut Env, a: &Map<String, Value>) -> Result<Value, Str
         // #5855: a suppressed operation is not in the program, so its
         // warnings are shown and block no post.
         let absent = crate::active_program::is_suppressed(&env.world, &e);
+        // Every simulated collision of the op is one finding (its count
+        // and first move), never one per move.
         findings.extend(
-            operation::first_traverse_entity_warnings(&env.world, &e)
+            crate::verify::fold_collisions(operation::first_traverse_entity_warnings(&env.world, &e))
                 .iter()
                 .map(|w| {
                     let mut f = finding(&label, w);

@@ -22,6 +22,9 @@ pub(super) struct Gated {
     pub records: Vec<cnc::Record>,
     pub not_judged: Option<String>,
     pub setup: Option<String>,
+    /// The gate's advisory collision findings, one per operation, as the
+    /// posted program's warnings ("op: message").
+    pub collisions: Vec<String>,
 }
 
 /// The gate of a single-file post through the script `cps` (`label`
@@ -77,7 +80,8 @@ pub(super) fn gate(
     if !report.problems.is_empty() {
         return Err(format!("post blocked - {}", report.problems.join("; ")));
     }
-    Ok(Gated { mount, records, not_judged: report.not_judged, setup })
+    let collisions = super::collision_warnings(&report.warnings);
+    Ok(Gated { mount, records, not_judged: report.not_judged, setup, collisions })
 }
 
 /// #7054: the setups that disagree on the program-wide post options,

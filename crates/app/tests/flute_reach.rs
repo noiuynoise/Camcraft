@@ -4,14 +4,14 @@
 //! EM-0800-4FL (10 mm over an 8 mm cutter) enters the cut. The first
 //! warning and the first note name that cause - the tool, its flute length
 //! and the depth below the stock top - before the shank and rapid
-//! findings. The finding is advisory (the #3525 decision): the post stays
-//! blocked by the shank findings. A 25 mm flute gets no such finding. A
+//! findings. The finding is advisory (the #3525 decision), and so are the
+//! shank findings (a simulated collision never holds the post). A 25 mm flute gets no such finding. A
 //! same-diameter shank deeper than its flute, in levels its flutes reach
 //! (stepdown 10), runs in the column the level above cut: it gets the
 //! note alone, no warning, and that program posts. #5448: the same tool
 //! in ONE level (stepdown 25) has no level above it, so its shank runs in
-//! 10.5 mm of solid stock over the flutes, and the shank law holds the
-//! post. A floor pass under walls that stand above the setup's stock: the
+//! 10.5 mm of solid stock over the flutes, and the shank law names it
+//! (advisory: the program posts). A floor pass under walls that stand above the setup's stock: the
 //! shank law reads the stock's top under the tool (a made-up tray), not
 //! the part's highest point.
 //!
@@ -185,9 +185,11 @@ fn named_first(flute: f64) -> (Toolpath, Vec<Warning>) {
     assert!(first_shank.is_some(), "the shank still collides: {all:?}");
     assert!(first_rapid.is_none_or(|i| i > 0) && first_shank.is_some_and(|i| i > 0), "{all:?}");
     assert_eq!(warns.iter().filter(|w| matches!(w, Warning::FluteShort { .. })).count(), 1, "{all:?}");
-    // The post stays blocked, by the shank findings.
-    let err = camcraft_app::posting::post_setup_unwritten(&world).expect_err("the post must be held");
-    assert!(err.contains("shank/holder at move"), "the shank findings hold the post: {err}");
+    // A simulated collision is advisory: the shank findings are shown, the
+    // program posts.
+    assert!(!warns.iter().any(|w| w.is_collision() && w.blocks_post()), "{all:?}");
+    let posted = camcraft_app::posting::post_setup_unwritten(&world);
+    assert!(posted.is_ok(), "the shank findings do not hold the post: {posted:?}");
     (path, warns)
 }
 
@@ -222,10 +224,11 @@ fn a_same_diameter_shank_past_the_flute_is_an_advisory_note() {
 
 /// #5448: the same-diameter shank in ONE level. The 20.5 mm cut is one
 /// pass, so no level above clears the shank's column: above the 10 mm
-/// flute it runs in solid stock, the shank law names it on stock, the
-/// flute's cause comes first, and the program does not post.
+/// flute it runs in solid stock, the shank law names it on stock and the
+/// flute's cause comes first. The collision is advisory: the program
+/// posts, the finding shown.
 #[test]
-fn a_same_diameter_shank_in_solid_stock_holds_the_post() {
+fn a_same_diameter_shank_in_solid_stock_is_named_and_posts() {
     let (world, _, warns, _) = job_at(25.0, |t| {
         t.flute_len = 10.0;
         t.shank_d = t.diameter;
@@ -233,9 +236,9 @@ fn a_same_diameter_shank_in_solid_stock_holds_the_post() {
     let all = texts(&warns);
     assert!(warns.iter().any(|w| matches!(w, Warning::ShankHit { part: false, .. })), "the shank in stock: {all:?}");
     assert!(matches!(warns.first(), Some(Warning::FluteShort { .. })), "the cause first: {all:?}");
-    assert!(warns.iter().any(Warning::blocks_post), "{all:?}");
+    assert!(!warns.iter().any(Warning::blocks_post), "a simulated collision is advisory: {all:?}");
     let posted = camcraft_app::posting::post_setup_unwritten(&world);
-    assert!(posted.is_err(), "a shank in solid stock holds the post: {posted:?}");
+    assert!(posted.is_ok(), "a shank in solid stock is shown, not binding: {posted:?}");
 }
 
 /// A made-up tray as one closed, outward shell: an 80 x 80 block, Z -10

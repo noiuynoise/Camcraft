@@ -255,6 +255,21 @@ impl core::fmt::Display for Warning {
                 "rest Adaptive leaves {area_mm2:.2} mm2 of rest material near move {at} where no pass holds the optimal \
                  load: a finishing pass takes it (the post is not held)"
             ),
+            Warning::Collisions { at, count, part, stock, fixture } => {
+                let met: Vec<&str> =
+                    [(*part, "the part"), (*stock, "uncut stock"), (*fixture, "a fixture")].into_iter().filter_map(|(on, what)| on.then_some(what)).collect();
+                let met = match met.as_slice() {
+                    [] => "material".to_owned(),
+                    [one] => (*one).to_owned(),
+                    [head @ .., last] => format!("{} or {last}", head.join(", ")),
+                };
+                let moves = if *count == 1 { "move" } else { "moves" };
+                write!(
+                    f,
+                    "simulated collision check: {count} {moves} where the tool assembly meets {met}, first at move {at} - \
+                     shown once for the operation; it does not hold the post"
+                )
+            }
         }
     }
 }
