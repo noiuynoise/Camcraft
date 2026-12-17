@@ -58,6 +58,13 @@ pub struct Adaptive3DDto {
     /// The optimal load as a width ae (mm); absent reads `optimal_load` (ae/D).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub optimal_load_width: Option<f64>,
+    /// The smoothing tolerance of the posted cutting walk (mm): the most
+    /// the smoothing may change the width of cut; absent is 0.05 mm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_smoothing_tolerance: Option<f64>,
+    /// Path smoothing off: written only as `false`; absent smooths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_smoothing: Option<bool>,
     #[serde(default, skip_serializing_if = "PassStartDto::is_auto")]
     pub pass_start: PassStartDto,
     /// The machined side of each picked loop (empty until area filters exist).
@@ -132,6 +139,8 @@ impl Adaptive3DDto {
             vertical_lead_out: tune.vlead_out,
             xy_lead_radius: tune.xy_lead,
             optimal_load_width: tune.load_width,
+            path_smoothing_tolerance: tune.smoothing,
+            path_smoothing: tune.smoothing_off.then_some(false),
             pass_start: (*pass_start).into(),
             loop_sides: loop_sides_dto(loops),
             stock_contour: stock_contour_dto(loops),
@@ -169,8 +178,8 @@ impl Adaptive3DDto {
                 vlead_out: self.vertical_lead_out,
                 xy_lead: self.xy_lead_radius,
                 load_width: self.optimal_load_width,
-                smoothing: None,
-                smoothing_off: false,
+                smoothing: self.path_smoothing_tolerance,
+                smoothing_off: self.path_smoothing == Some(false),
             },
             pass_start: self.pass_start.into(),
             loops: loops_of(&self.loop_sides, &self.stock_contour),

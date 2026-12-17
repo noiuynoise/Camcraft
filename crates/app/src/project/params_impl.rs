@@ -3282,6 +3282,23 @@ mod vlead_file_law {
         assert!(matches!(back.to_params(), OpParams::SteeredAdaptive2D { tune, .. } if tune.smoothing_off));
     }
 
+    /// 3D Adaptive carries the same two smoothing keys, each only when set.
+    #[test]
+    fn the_3d_adaptive_file_carries_the_smoothing_settings_only_when_set() {
+        let kind = crate::operation::KindInfo::ALL.iter().position(|k| k.ty == crate::operation::OpType::Adaptive3D).unwrap_or(0);
+        let mut p = crate::operation::seed_params(kind);
+        let s = serde_json::to_string(&ParamsDto::from_params(&p)).expect("json");
+        assert!(matches!(p, OpParams::Adaptive3D { .. }) && !s.contains("path_smoothing"), "{s}");
+        if let OpParams::Adaptive3D { tune, .. } = &mut p {
+            tune.smoothing = Some(0.1);
+            tune.smoothing_off = true;
+        }
+        let s = serde_json::to_string(&ParamsDto::from_params(&p)).expect("json");
+        assert!(s.contains("\"path_smoothing_tolerance\":0.1") && s.contains("\"path_smoothing\":false"), "{s}");
+        let back: ParamsDto = serde_json::from_str(&s).expect("read");
+        assert!(matches!(back.to_params(), OpParams::Adaptive3D { tune, .. } if tune.smoothing == Some(0.1) && tune.smoothing_off));
+    }
+
     /// The optimal load width, on both 2D Adaptive kinds: absent in an
     /// earlier file, set survives a round trip.
     #[test]

@@ -108,7 +108,8 @@ the same shares), so it is no evidence for or against this change.
 
 ## #steered-smoothing-tolerance - Smoothing is an op setting: on or off, and a tolerance
 
-**Decided** (maintainer, 2026-12-16). Steered 2D Adaptive carries two
+**Decided** (maintainer, 2026-12-16). Steered 2D Adaptive and 3D Adaptive
+(which runs the steered plan per level, and shares the page rows) carry two
 settings:
 
 - `AdaptiveTune::smoothing_off` (project key `path_smoothing`, written only
