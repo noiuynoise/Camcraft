@@ -29,6 +29,10 @@ pub(super) struct Piece {
     /// loop directly inside another is an island there; on a model the
     /// part itself says what stands.
     pub(super) drawing: Option<String>,
+    /// The height of the picks that make this loop (their highest Z, in
+    /// the setup), where the viewport stands its side arrows; `None` where
+    /// it is not read (a drawing's loops stand on the region plane).
+    pub(super) z: Option<f64>,
 }
 
 /// What the loops clear, before the part standing in it is taken out.
@@ -176,7 +180,7 @@ mod law {
     }
 
     fn piece(label: &str, side: LoopSide, x: f64, h: f64) -> Piece {
-        Piece { label: label.into(), side, area: square(x, h), drawing: None }
+        Piece { label: label.into(), side, area: square(x, h), drawing: None, z: None }
     }
 
     fn drawn(label: &str, side: LoopSide, x: f64, h: f64) -> Piece {
