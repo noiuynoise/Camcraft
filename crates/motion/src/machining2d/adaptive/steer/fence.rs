@@ -13,6 +13,10 @@ const MAX_FENCE_CELLS: f64 = 64e6;
 /// Distances are told up to this many squares.
 const FAR: usize = 24;
 
+/// The refusal of a legal region with no area: no centre of the tool fits
+/// anywhere in the area. The op reads it back to name the widest piece.
+pub(in crate::machining2d) const NO_LEGAL_CENTRE: &str = "there is no legal cutter centre";
+
 pub(super) struct Fence {
     x0: f64,
     y0: f64,
@@ -27,7 +31,7 @@ pub(super) struct Fence {
 
 impl Fence {
     pub fn new(legal: &Region) -> Result<Fence, String> {
-        let Some((lo, hi)) = legal.bounds() else { return Err("there is no legal cutter centre".into()) };
+        let Some((lo, hi)) = legal.bounds() else { return Err(NO_LEGAL_CENTRE.into()) };
         let (x0, y0) = (lo.x - SIDE, lo.y - SIDE);
         let (fx, fy) = ((hi.x - x0) / SIDE, (hi.y - y0) / SIDE);
         if !(fx.is_finite() && fy.is_finite()) {

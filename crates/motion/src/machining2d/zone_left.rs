@@ -69,6 +69,14 @@ impl LeftPiece {
     }
 }
 
+/// The connected pieces of `reg`, each outer loop with its holes. A
+/// boolean's output loop may touch itself at a vertex (a sliver pinched
+/// off a tessellated wall); `zones::pieces` reads such a loop by its
+/// even-odd fill, where `Region::new` would refuse it as crossing itself.
+fn pieces(reg: &Region, what: &str) -> Result<Vec<Region>, GenError> {
+    super::adaptive::zones::pieces(reg).map_err(|e| GenError::Invalid(format!("measuring {what}: {e}")))
+}
+
 /// The notes of each connected piece of `region` on `stock` that no
 /// cutter position of the zone plan's legal centres `open` touches.
 /// Corner residue of a piece that is cut is not a piece left: only a
@@ -77,7 +85,7 @@ pub(super) fn left_uncut(region: &Region, stock: &Region, open: &Region, p: &Poc
     let geo = |e: GeoError| GenError::Invalid(format!("measuring the pieces left uncut: {e}"));
     let reach = open.offset(0.5 * p.tool_diameter).map_err(geo)?;
     let mut said = Vec::new();
-    for piece in super::pocket_hsm::components(&region.intersect(stock).map_err(geo)?)? {
+    for piece in pieces(&region.intersect(stock).map_err(geo)?, "the pieces left uncut")? {
         if piece.intersect(&reach).map_err(geo)?.area().abs() > TOUCH_AREA {
             continue;
         }
@@ -113,11 +121,11 @@ pub(super) fn corners_left(region: &Region, stock: &Region, open: &Region, walks
     let want = region.intersect(stock).and_then(|w| w.difference(&walls)).map_err(geo)?;
     let (reach, swept) = (open.offset(r).map_err(geo)?, Region::sweep(walks, r + FILM).map_err(geo)?);
     let (mut total, mut places, mut most) = (0.0, 0usize, (0.0, Point2::default()));
-    for piece in super::pocket_hsm::components(&want)? {
+    for piece in pieces(&want, "the corners left")? {
         if piece.intersect(&reach).map_err(geo)?.area().abs() <= TOUCH_AREA {
             continue;
         }
-        for left in super::pocket_hsm::components(&piece.difference(&swept).map_err(geo)?)? {
+        for left in pieces(&piece.difference(&swept).map_err(geo)?, "the corners left")? {
             let (a, Some((lo, hi))) = (left.area().abs(), left.bounds()) else { continue };
             total += a;
             places += usize::from(a >= CORNER_AREA);

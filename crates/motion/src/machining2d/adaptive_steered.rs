@@ -13,6 +13,7 @@ use crate::entry::{Entry3D, dive_room};
 use crate::geo2d::{Point2, Region};
 use crate::machining3d::LevelSeam;
 
+use super::adaptive::steer::fence::NO_LEGAL_CENTRE;
 use super::adaptive::steer::grid::Grid;
 use super::adaptive::steer::stock::Stock;
 use super::adaptive::steer::link::{GOUGE_TOL, LINK_FIT, Leg, Link, LinkKind, SIDE_FILM};
@@ -141,6 +142,13 @@ pub fn adaptive_op_steered(
         // the entry the op set, never the plunge it was planned as.
         if matches!(pz.entry, Entry3D::Ramp | Entry3D::Arc) && e.contains("entry refused") {
             refuse(ramp_not_built(pz.entry))
+        } else if e == NO_LEGAL_CENTRE {
+            // No centre of the tool fits anywhere in the area: name its
+            // widest piece against the tool, as every pocket kind does.
+            match region.intersect(stock) {
+                Ok(remove) => super::pocket_seat::narrower_than_tool(&remove, &pz, None),
+                Err(g) => refuse(format!("{e} (the area on the stock could not be measured: {g})")),
+            }
         } else {
             refuse(e)
         }
