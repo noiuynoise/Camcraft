@@ -113,13 +113,17 @@ pub fn gate_problems(world: &World) -> Vec<String> {
 /// whose own floor is below the sim's, or one judged against a coarse
 /// stock the parts do not show) - else [`verdict_tol`].
 pub fn program_tol(world: &World) -> Result<f64, String> {
-    if let Ok(ops) = crate::posting::program_ops(world) {
-        for (name, e) in &ops {
-            if let Some(why) =
-                model::operation_of(world, e).and_then(|op| op_problem(world, name, &op))
-            {
-                return Err(why);
-            }
+    match crate::posting::program_ops(world) {
+        Ok(ops) => program_tol_in(world, &ops),
+        Err(_) => verdict_tol(world),
+    }
+}
+
+/// [`program_tol`] over a given op list.
+pub(crate) fn program_tol_in(world: &World, ops: &[(String, flecs_ecs::prelude::Entity)]) -> Result<f64, String> {
+    for (name, e) in ops {
+        if let Some(why) = model::operation_of(world, e).and_then(|op| op_problem(world, name, &op)) {
+            return Err(why);
         }
     }
     verdict_tol(world)

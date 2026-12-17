@@ -75,7 +75,11 @@ pub(super) fn render_stock(env: &mut Env, a: &Map<String, Value>) -> Result<Valu
         Some(other) => return Err(format!("\"toolpath\" must be a boolean, got {other}")),
     };
     let w = &env.world;
-    let sim = crate::stock_sim::simulate_document(w).map_err(|e| format!("no stock simulation to render: {e}"))?;
+    // An op that never generated, failed or went stale is left out of the
+    // picture and named in `skipped`, so partial progress can be seen; the
+    // answer is then no verdict of the program (`clean` is false).
+    let (sim, skipped) =
+        crate::stock_sim::simulate_document_skipping_unready(w).map_err(|e| format!("no stock simulation to render: {e}"))?;
     let floor = crate::model::stock_world_aabb_for(w, crate::setup::active(w).as_deref()).map(|b| b.min.z);
     let tris = scene(&sim.surface, floor, sim.dev.cell);
     if tris.is_empty() {
@@ -94,6 +98,14 @@ pub(super) fn render_stock(env: &mut Env, a: &Map<String, Value>) -> Result<Valu
     }
     let png = canvas.png()?;
     let mut out = summary(&sim, &tris);
+    if !skipped.is_empty() {
+        out["clean"] = json!(false);
+        out["partial"] = json!(true);
+        out["skipped"] = Value::Array(skipped.iter().map(|(op, why)| json!({ "op": op, "reason": why })).collect());
+        out["note"] = json!(
+            "partial picture: the skipped operations were left out and later operations cut the stock without them; this is no verdict of the program"
+        );
+    }
     out["image"] = json!({ "width": width, "height": height, "view": if view == ViewDir::Top { "top" } else { "iso" },
         "toolpath": toolpath, "stock_pixels": canvas.covered(), "png_bytes": png.len() });
     out[PNG_KEY] = json!(base64(&png));
@@ -216,9 +228,12 @@ fn scene(s: &SimSurface, floor: Option<f64>, cell: f64) -> Vec<([Point3; 3], f32
 /// Every generated operation's moves, in program order, as segments
 /// coloured by kind. Arcs are walked as their XY chords with Z run
 /// linearly across them (a display, not the post's arc).
+/// The ops are the stock picture's own (`program_ops_skipping_unready`).
 fn overlay_moves(w: &flecs_ecs::prelude::World) -> Result<Vec<(Point3, Point3, [u8; 3])>, String> {
     use crate::cl::MoveKind;
-    let planned = crate::stock_sim::plan_program(w).map_err(|e| format!("no toolpath to overlay: {e}"))?;
+    let planned = crate::posting::program_ops_skipping_unready(w)
+        .and_then(|(ops, _)| crate::stock_sim::plan_ops(w, &ops))
+        .map_err(|e| format!("no toolpath to overlay: {e}"))?;
     let mut segs = Vec::new();
     for p in &planned {
         for m in &p.moves {

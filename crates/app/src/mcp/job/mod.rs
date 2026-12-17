@@ -97,6 +97,12 @@ fn op_full(env: &Env, key: &str, e: &flecs_ecs::prelude::Entity, status: operati
         "name": model::operation_label(w, key, e),
         "key": key,
         "kind": op.as_ref().map(|o| o.params.kind().info().label),
+        // The key add_operation and list_operation_types speak, and the
+        // key of `params` below.
+        "kind_key": op.as_ref().and_then(|o| match project::params_to_json(&o.params) {
+            Value::Object(m) => m.keys().next().cloned(),
+            _ => None,
+        }),
         "setup": op.as_ref().and_then(|o| o.setup.clone()),
         "tool": op.as_ref().map(|o| o.tool.clone()),
         "source": op.as_ref().map(|o| src_view(&o.src)),

@@ -3,7 +3,8 @@
 //! has the asked size, shows stock, and is byte-identical run to run;
 //! a real cut repaints the picture and moves the summary's rest volume
 //! and stock top; and every refusal (no program, no stock, nothing left
-//! above the floor, bad arguments) is a named tool error.
+//! above the floor, bad arguments) is a named tool error. An op that is
+//! not generated is skipped by name while another op is ready.
 //!
 //! Gate map (M4.4): covers app::mcp::render, app::raster.
 
@@ -269,6 +270,33 @@ fn render_stock_refuses_by_name() {
         let msg = refused(&mut s, "render_stock", bad.clone());
         assert!(msg.starts_with("render_stock:"), "{bad}: {msg}");
     }
+}
+
+/// An operation that never generated (or failed) is left out of the
+/// picture and named, instead of refusing the whole render: the picture
+/// shows the progress so far and says it is no verdict of the program.
+#[test]
+fn render_stock_skips_an_op_that_is_not_generated() {
+    let dir = tmp_dir("partial");
+    let mut s = faced_job(&dir);
+    face_to(&mut s, -2.0);
+    let whole = ok(&mut s, "render_stock", json!({ "width": 160, "height": 120 }));
+    let wsc = &whole["structuredContent"];
+    assert!(wsc.get("skipped").is_none() && wsc.get("partial").is_none(), "{wsc}");
+    ok(&mut s, "add_operation", json!({ "kind": "Face", "tool": "EM-0400-2FL", "name": "Face2" }));
+    let r = ok(&mut s, "render_stock", json!({ "width": 160, "height": 120, "toolpath": true }));
+    let sc = &r["structuredContent"];
+    assert_eq!(sc["partial"], json!(true), "{sc}");
+    assert_eq!(sc["clean"], json!(false), "{sc}");
+    assert_eq!(sc["skipped"][0]["op"], json!("Face2"), "{sc}");
+    assert!(sc["skipped"][0]["reason"].as_str().is_some_and(|t| t.contains("no toolpath yet")), "{sc}");
+    assert_eq!(sc["stock_bounds"]["max"][2], json!(18.0), "Face1's cut is drawn: {sc}");
+    assert_eq!(sc["rest"]["volume"], wsc["rest"]["volume"], "{sc}");
+    // The post still refuses the program by name.
+    let nc = dir.join("out.nc");
+    let msg = refused(&mut s, "post", json!({ "output": nc.display().to_string(), "post": "Fanuc" }));
+    assert!(msg.contains("Face2"), "{msg}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

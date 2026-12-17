@@ -9,9 +9,9 @@ pub fn skips(op: &Operation) -> bool {
     matches!(op.params.kind().info().family(), Family::Waterjet | Family::Laser)
 }
 
-pub(crate) fn refuse_waterjet_cuts(world: &flecs_ecs::prelude::World) -> Result<(), String> {
-    for (name, entity) in crate::posting::program_ops(world)? {
-        let Some(op) = model::operation_of(world, &entity) else { continue };
+pub(crate) fn refuse_waterjet_cuts(world: &flecs_ecs::prelude::World, ops: &[(String, flecs_ecs::prelude::Entity)]) -> Result<(), String> {
+    for (name, entity) in ops {
+        let Some(op) = model::operation_of(world, entity) else { continue };
         if skips(&op) {
             let w = if op.params.kind().info().family() == Family::Laser { "laser" } else { "waterjet" };
             return Err(format!("{name}: {w} stock removal is not judged: the stock sim has no {w} model"));
