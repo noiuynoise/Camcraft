@@ -1,0 +1,172 @@
+# Fork-only nightly gate (noiuynoise/Camcraft): the release tier of the gate,
+# `cargo xtask gate release --no-snapshots`, on the tip of andrew-main, every
+# night at 3:00 AM America/Denver, on the fork's self-hosted runner.
+#
+# Lives in its own file so merges from upstream never conflict with it. It
+# must be on the fork's default branch (main) for the schedule to fire, and on
+# andrew-main so it stays with the fork's work; both copies are the same. Each
+# run checks out andrew-main, whichever branch holds the file that fired.
+#
+# Why the release tier: `gate quick` diffs against a base and selects nothing
+# on andrew-main itself. Release is every debug suite of the batch tier plus
+# the --ignored heavy lanes in release mode (about 1,100 steps), so the
+# acceptance and heavy tests run too. Snapshots stay off, as on the cut runner.
+#
+# Schedule: GitHub's cron is UTC. 3:00 AM Denver is 09:00 UTC in daylight
+# time and 10:00 UTC in standard time, so both crons are listed and the
+# "Denver 3 AM" step drops the one that does not match today's offset.
+#
+# The runner's work folder is on a /dev/shm ramdisk. A debug plus release
+# build of the workspace is large, so the job:
+# - refuses to start when the target filesystem has less than
+#   NIGHTLY_GATE_MIN_FREE_GB free (repository variable, default 40),
+# - can put target/ somewhere else: set NIGHTLY_GATE_TARGET_DIR (repository
+#   variable, an absolute path on disk) and target/ becomes a link to a
+#   per-run folder under it,
+# - deletes target/ (and that folder) at the end of every run, red, green or
+#   cancelled, and reports the free space before and after.
+#
+# Results: the gate summary goes to the run's summary page, and gate-logs/
+# plus gate-output.txt are uploaded as the artifact nightly-gate-<run id>.
+# A scheduled Claude task reads the newest run each morning and opens fix PRs
+# into andrew-main for new failures; known failures are listed in
+# .github/nightly-gate-known-failures.txt.
+#
+# No pull_request trigger: only the schedule and a manual run start it, so a
+# fork's PR never runs code on the self-hosted machine. The token is
+# read-only and is not left on disk (persist-credentials: false).
+# Provenance: our own fork-release.yml and cut.yml; GitHub's public Actions
+# documentation.
+name: Nightly gate
+run-name: nightly gate andrew-main (${{ github.event_name }})
+on:
+  schedule:
+    - cron: '0 9 * * *'
+    - cron: '0 10 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-gate
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  # No incremental data: it only grows target/ on a fresh nightly build.
+  CARGO_INCREMENTAL: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: [self-hosted, camcraft-local]
+    timeout-minutes: 360
+    steps:
+      - name: Denver 3 AM
+        id: when
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          # In daylight time Denver is -0600 and 3 AM is 09:00 UTC; in
+          # standard time it is -0700 and 3 AM is 10:00 UTC.
+          run=true
+          if [ "$EVENT_NAME" = schedule ]; then
+            offset=$(TZ=America/Denver date +%z)
+            want='0 10 * * *'
+            [ "$offset" = "-0600" ] && want='0 9 * * *'
+            if [ "$CRON" != "$want" ]; then
+              run=false
+              echo "Denver offset $offset: the '$want' schedule runs tonight, not '$CRON'." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: ${{ steps.when.outputs.run == 'true' }}
+        with:
+          ref: andrew-main
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Target folder and free space
+        id: space
+        if: ${{ steps.when.outputs.run == 'true' }}
+        shell: bash
+        env:
+          TARGET_BASE: ${{ vars.NIGHTLY_GATE_TARGET_DIR }}
+          MIN_FREE_GB: ${{ vars.NIGHTLY_GATE_MIN_FREE_GB || '40' }}
+        run: |
+          set -euo pipefail
+          rm -rf target gate-logs gate-output.txt
+          if [ -n "$TARGET_BASE" ]; then
+            dir="$TARGET_BASE/nightly-gate-$GITHUB_RUN_ID"
+            rm -rf "$dir"
+            mkdir -p "$dir"
+            ln -s "$dir" target
+            echo "dir=$dir" >> "$GITHUB_OUTPUT"
+            probe="$dir"
+          else
+            probe="$GITHUB_WORKSPACE"
+          fi
+          free_gb=$(df -P -BG "$probe" | awk 'NR==2 { gsub("G", "", $4); print $4 }')
+          echo "free_before=$free_gb" >> "$GITHUB_OUTPUT"
+          echo "Target filesystem: $(df -P -h "$probe" | awk 'NR==2 { print $6 " (" $1 "), " $4 " free of " $2 }')" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$free_gb" -lt "$MIN_FREE_GB" ]; then
+            echo "::error title=nightly gate not started::only ${free_gb} GB free for target/, need ${MIN_FREE_GB} GB (NIGHTLY_GATE_MIN_FREE_GB). Free space on the runner or set NIGHTLY_GATE_TARGET_DIR to a folder on disk."
+            exit 1
+          fi
+
+      - name: Release gate tier
+        id: gate
+        if: ${{ steps.when.outputs.run == 'true' }}
+        timeout-minutes: 330
+        shell: bash
+        # The UI suites open windows: inside xvfb-run when no display is set,
+        # as on the cut runner. No token is in this step's environment.
+        run: |
+          set -o pipefail
+          git rev-parse HEAD > gate-head.txt
+          wrap=()
+          if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ] && command -v xvfb-run >/dev/null; then
+            wrap=(xvfb-run -a)
+          fi
+          echo "${wrap[*]} cargo xtask gate release --no-snapshots"
+          "${wrap[@]}" cargo xtask gate release --no-snapshots 2>&1 | tee gate-output.txt
+
+      - name: Gate summary
+        if: ${{ always() && steps.when.outputs.run == 'true' }}
+        shell: bash
+        env:
+          GATE_OUTCOME: ${{ steps.gate.outcome }}
+        run: |
+          {
+            echo "### Nightly release gate on andrew-main at $(cat gate-head.txt 2>/dev/null || git rev-parse HEAD)"
+            echo "Outcome: ${GATE_OUTCOME}"
+            echo '```'
+            sed -n '/^== gate summary/,$p' gate-output.txt 2>/dev/null | grep -vE '^ +(ok|SKIP) ' || echo "no gate summary (see gate-output.txt in the artifact)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload gate logs
+        if: ${{ always() && steps.when.outputs.run == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-gate-${{ github.run_id }}
+          path: |
+            gate-output.txt
+            gate-head.txt
+            gate-logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Delete target/ and free the ramdisk
+        if: ${{ always() && steps.when.outputs.run == 'true' }}
+        shell: bash
+        env:
+          TARGET_RUN_DIR: ${{ steps.space.outputs.dir }}
+        run: |
+          rm -rf target gate-logs
+          if [ -n "$TARGET_RUN_DIR" ]; then rm -rf "$TARGET_RUN_DIR"; fi
+          echo "After cleanup: $(df -P -h "$GITHUB_WORKSPACE" | awk 'NR==2 { print $6 ", " $4 " free of " $2 }')" | tee -a "$GITHUB_STEP_SUMMARY"
