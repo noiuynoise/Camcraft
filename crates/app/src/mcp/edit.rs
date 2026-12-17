@@ -32,14 +32,40 @@ pub(super) fn seed(kind: usize) -> OpParams {
 }
 
 /// A kind by its label ("Pocket", any case) or its file key ("pocket").
+/// The keys do not share one grammar (`adaptive2_d` beside
+/// `steered_adaptive2d`), so a name that matches no label or key exactly
+/// is matched again with case, spaces, `_` and `-` ignored
+/// (`adaptive2d`, `steered_adaptive2_d`, `2d-adaptive`) - when exactly one
+/// kind answers to it.
 pub(super) fn kind_index(name: &str) -> Result<usize, String> {
     let want = name.trim().to_ascii_lowercase();
-    (0..KindInfo::ALL.len())
-        .find(|&i| {
-            KindInfo::ALL.get(i).is_some_and(|k| k.label.to_ascii_lowercase() == want)
-                || super::job::kind_defaults(i).0 == want
+    let exact = (0..KindInfo::ALL.len()).find(|&i| {
+        KindInfo::ALL.get(i).is_some_and(|k| k.label.to_ascii_lowercase() == want) || super::job::kind_defaults(i).0 == want
+    });
+    if let Some(i) = exact {
+        return Ok(i);
+    }
+    let loose = kind_word(&want);
+    let hits: Vec<usize> = (0..KindInfo::ALL.len())
+        .filter(|&i| {
+            !loose.is_empty()
+                && (KindInfo::ALL.get(i).is_some_and(|k| kind_word(k.label) == loose)
+                    || kind_word(&super::job::kind_defaults(i).0) == loose)
         })
-        .ok_or_else(|| format!("unknown operation kind '{name}' - see list_operation_types"))
+        .collect();
+    match hits.as_slice() {
+        [i] => Ok(*i),
+        [] => Err(format!("unknown operation kind '{name}' - see list_operation_types")),
+        many => Err(format!(
+            "operation kind '{name}' names more than one kind ({}) - give its key from list_operation_types",
+            many.iter().map(|&i| super::job::kind_defaults(i).0).collect::<Vec<_>>().join(", ")
+        )),
+    }
+}
+
+/// A kind name with case, spaces, `_` and `-` dropped.
+fn kind_word(name: &str) -> String {
+    name.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect()
 }
 
 /// An operation by its stable key or its display label.
@@ -135,6 +161,7 @@ pub(super) fn add_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Val
         operation::seed_for_tool(&env.world, &mut params, &t);
     }
     operation::seed_condition(&env.world, tool, &mut params);
+    let src = loop_side_picks(src, &params, a.get("params"));
     // #6883: the patch is read and checked by the command's own door.
     let cmd = CreateOperation::with_params_patch(&env.world, &name, tool, src, params, a.get("params")).map_err(cmd_err)?;
     let after = opt_str(a, "after")?.map(super::program_entry_tools::parse_after).transpose()?;
@@ -149,6 +176,24 @@ pub(super) fn add_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Val
     }
     clearance_warning(env, &name, &mut out);
     Ok(out)
+}
+
+/// A 2D Adaptive or Steered 2D Adaptive added on the stock or a whole
+/// model with `loop_sides` rows: a row speaks of a pick of the operation
+/// (`loop_rows`), so the rows' loops become its picks, as
+/// `set_operation_geometry` with a side on each pick would make them.
+/// Left as it was, the operation was made and then refused at generate.
+/// A patch the reader refuses is left to the command, which says why.
+fn loop_side_picks(src: SrcRef, seed: &OpParams, patch: Option<&Value>) -> SrcRef {
+    if matches!(src, SrcRef::Selection(_)) {
+        return src;
+    }
+    let Some(Ok(params)) = patch.filter(|p| p.get("loop_sides").is_some()).map(|p| patched(seed, p)) else { return src };
+    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = &params else { return src };
+    if loops.sides.is_empty() {
+        return src;
+    }
+    SrcRef::Selection(loops.sides.iter().map(|r| r.pick.clone()).collect())
 }
 
 pub(super) fn edit_operation(env: &mut Env, a: &Map<String, Value>) -> Result<Value, String> {

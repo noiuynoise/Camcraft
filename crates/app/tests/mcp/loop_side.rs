@@ -77,3 +77,25 @@ fn discovery_lists_the_optional_fields() {
         assert!(kinds.contains(key), "{key} is not listed");
     }
 }
+
+/// The roughing test (#8 of its feedback): `add_operation` on a whole
+/// model with `loop_sides` was made, then refused at generate because a
+/// row names no pick. Both adaptive kinds now take the rows' loops as
+/// their picks, as `set_operation_geometry` with a side would.
+#[test]
+fn loop_sides_on_a_whole_model_mean_the_same_to_both_adaptive_kinds() {
+    let (mut c, top, dir) = job("loop-side-whole");
+    let id = top.as_str().unwrap_or_default().to_owned();
+    let raw = u64::from_str_radix(id.trim_start_matches("face:0x"), 16).unwrap_or_else(|_| panic!("face id: {id}"));
+    let row = json!([{ "pick": { "entity": "box", "feature": { "face": { "id": raw } } }, "side": "outside" }]);
+    for (kind, name) in [("adaptive2_d", "W2"), ("steered_adaptive2d", "S2")] {
+        let params = json!({ "stepdown": 5.0, "entry": "plunge", "loop_sides": row.clone() });
+        c.ok("add_operation", json!({ "kind": kind, "tool": "EM-0600-4FL", "name": name, "source": "box", "params": params }));
+        let seen = c.ok("get_operation_geometry", json!({ "operation": name }));
+        assert_eq!(seen["source"]["picks"][0]["side"], json!("outside"), "{kind}: {seen}");
+        assert_eq!(seen["source"]["picks"].as_array().map(Vec::len), Some(1), "{kind}: {seen}");
+        let (err, made) = c.call("generate", json!({ "name": name }));
+        assert!(!err, "{kind}: {made}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

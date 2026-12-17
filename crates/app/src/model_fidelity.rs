@@ -377,4 +377,5 @@ pub fn excess(chord_mm: f64) -> f64 {
 mod law;
 mod report;
 pub use law::{gate_problems, op_problem, program_tol, verdict_tol};
+pub(crate) use law::program_tol_in;
 pub use report::{facts, facts_with_cause, facts_with_reason, summary, summary_with_cause};

@@ -28,9 +28,9 @@ pub fn skips(op: &Operation) -> bool {
 ///
 /// # Errors
 /// The program holds a wire cut, or its operations cannot be read.
-pub(crate) fn refuse_wire_cuts(world: &flecs_ecs::prelude::World) -> Result<(), String> {
-    for (name, e) in crate::posting::program_ops(world)? {
-        if model::operation_of(world, &e).is_some_and(|op| skips(&op)) {
+pub(crate) fn refuse_wire_cuts(world: &flecs_ecs::prelude::World, ops: &[(String, flecs_ecs::prelude::Entity)]) -> Result<(), String> {
+    for (name, e) in ops {
+        if model::operation_of(world, e).is_some_and(|op| skips(&op)) {
             return Err(format!("{name}: {WIRE_VERDICT_REFUSAL}"));
         }
     }

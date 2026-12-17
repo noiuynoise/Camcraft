@@ -59,7 +59,7 @@ pub use grid::{stock_box_xy, stock_grid};
 // The plan both the verdict and the field eye walk (#2528 split).
 #[path = "stock_sim_plan.rs"]
 mod plan;
-pub(crate) use plan::{bull_corner, plan_program, plan_program_until_ungenerated, Planned};
+pub(crate) use plan::{bull_corner, plan_ops, plan_program, plan_program_until_ungenerated, Planned};
 
 /// Simulate the whole document's program: the operations in posting
 /// order (through [`crate::posting::program_ops`] - so what the sim
@@ -73,7 +73,32 @@ pub(crate) use plan::{bull_corner, plan_program, plan_program_until_ungenerated,
 pub fn simulate_document(
     world: &flecs_ecs::prelude::World,
 ) -> Result<ProgramSim, String> {
-    let (dev, display, _, off) = simulate_program(world, false)?;
+    simulate_document_ops(world, &crate::posting::program_ops(world)?)
+}
+
+/// A preview of the program so far (MCP `render_stock`): [`simulate_document`]
+/// over the program ops that pass the post's gates, with each op a gate
+/// refuses (never generated, failed, stale, its tool wrong) left out and
+/// returned by name with its refusal. Ops after a skipped one are cut on a
+/// stock it did not cut: this is a picture of what is generated, never
+/// the program's verdict, and a caller shows the skipped list with it.
+pub fn simulate_document_skipping_unready(
+    world: &flecs_ecs::prelude::World,
+) -> Result<(ProgramSim, Vec<(String, String)>), String> {
+    let (ops, skipped) = crate::posting::program_ops_skipping_unready(world)?;
+    if ops.is_empty()
+        && let Some((name, why)) = skipped.first()
+    {
+        return Err(format!("no operation of the program is ready to simulate (first: {name}: {why})"));
+    }
+    Ok((simulate_document_ops(world, &ops)?, skipped))
+}
+
+fn simulate_document_ops(
+    world: &flecs_ecs::prelude::World,
+    ops: &[(String, flecs_ecs::prelude::Entity)],
+) -> Result<ProgramSim, String> {
+    let (dev, display, _, off) = simulate_ops(world, ops, false)?;
     let surface = display.surface(&color_classes(&dev));
     let off_part = off.ok_or("the off-part measure was not taken")?;
     Ok(ProgramSim { dev, surface, off_part })
@@ -84,22 +109,23 @@ pub fn simulate_document(
 pub(crate) fn simulate_for_post(
     world: &flecs_ecs::prelude::World,
 ) -> Result<(Deviation, Option<String>), String> {
-    let (dev, _, inherited, _) = simulate_program(world, true)?;
+    let (dev, _, inherited, _) = simulate_ops(world, &crate::posting::program_ops(world)?, true)?;
     Ok((dev, inherited))
 }
 
-fn simulate_program(
+fn simulate_ops(
     world: &flecs_ecs::prelude::World,
+    ops: &[(String, flecs_ecs::prelude::Entity)],
     for_post: bool,
 ) -> Result<(Deviation, Dexel, Option<String>, Option<OffPart>), String> {
-    let planned = plan_program(world)?;
-    wire::refuse_wire_cuts(world)?;
-    waterjet::refuse_waterjet_cuts(world)?;
+    let planned = plan_ops(world, ops)?;
+    wire::refuse_wire_cuts(world, ops)?;
+    waterjet::refuse_waterjet_cuts(world, ops)?;
     refuse_unjudged(&planned)?;
     // #864: a part imported coarser than promised tightens the verdict by
     // its excess; one too coarse for that is refused by name, not judged -
     // and so is a program with an op the gate refuses for it (#1056).
-    let tol = crate::model_fidelity::program_tol(world)?;
+    let tol = crate::model_fidelity::program_tol_in(world, ops)?;
 
     // Setup changes (#317): a setup that holds the part differently, or
     // is placed relative to the one before it, starts from the body the

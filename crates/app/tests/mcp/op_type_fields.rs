@@ -86,3 +86,35 @@ fn list_operation_types_names_the_optional_fields_and_enum_words() {
     }
     assert!(values(field(&kinds, "thread", "pass_schedule")).contains(&"constant_area"));
 }
+
+/// The kind keys do not share one grammar (`adaptive2_d` beside
+/// `steered_adaptive2d`), so `add_operation` takes a kind with case,
+/// spaces, `_` and `-` ignored when one kind answers to it, and
+/// `get_job` says each op's key beside its label.
+#[test]
+fn a_kind_is_found_whatever_its_underscores() {
+    let mut c = Client::new();
+    c.ok("set_stock", json!({ "box": { "dx": 50.0, "dy": 50.0, "dz": 10.0 } }));
+    c.ok("add_tool", json!({ "catalog": "EM-0600-4FL" }));
+    for (i, (word, key)) in [
+        ("adaptive2_d", "adaptive2_d"),
+        ("adaptive2d", "adaptive2_d"),
+        ("2D-Adaptive", "adaptive2_d"),
+        ("steered_adaptive2d", "steered_adaptive2d"),
+        ("steered_adaptive2_d", "steered_adaptive2d"),
+        ("Steered 2D Adaptive", "steered_adaptive2d"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let name = format!("K{i}");
+        c.ok("add_operation", json!({ "kind": word, "tool": "EM-0600-4FL", "name": name }));
+        let job = c.ok("get_job", json!({}));
+        let op = job["operations"].as_array().and_then(|ops| ops.iter().find(|o| o["key"] == json!(name))).cloned();
+        let op = op.unwrap_or_else(|| panic!("{name} in {job}"));
+        assert_eq!(op["kind_key"], json!(key), "{word}: {op}");
+        assert!(op["params"].get(key).is_some(), "{word}: {op}");
+    }
+    let (err, why) = c.call("add_operation", json!({ "kind": "adaptive_9d", "tool": "EM-0600-4FL" }));
+    assert!(err && why.to_string().contains("unknown operation kind"), "{why}");
+}

@@ -773,6 +773,28 @@ pub(crate) fn program_ops_until_ungenerated(world: &World) -> Result<(OpList, Op
     gated_ops(world, true)
 }
 
+/// [`program_ops`] for a preview picture only (MCP `render_stock`): the
+/// same order and the same gates, but an op that one of them refuses is
+/// left out and comes back by name with that refusal, instead of
+/// refusing the whole program. The later ops are cut on a stock the
+/// skipped op did not cut, so a caller says the skipped list beside
+/// anything it shows and never reads the result as the program's
+/// verdict. The post and the Deviate verdict keep [`program_ops`].
+pub(crate) fn program_ops_skipping_unready(world: &World) -> Result<(OpList, Vec<(String, String)>), String> {
+    let program = crate::active_program::membership(world);
+    if let Some(why) = program.refusal() {
+        return Err(why.into());
+    }
+    let (mut ready, mut skipped) = (Vec::new(), Vec::new());
+    for (name, e) in program.active {
+        match op_gate(world, &name, &e) {
+            Ok(()) => ready.push((name, e)),
+            Err(why) => skipped.push((name, why)),
+        }
+    }
+    Ok((ready, skipped))
+}
+
 /// The walk under [`program_ops`]; `stop_at_ungenerated` turns the
 /// "no toolpath yet" refusal into the end of the list.
 fn gated_ops(world: &World, stop_at_ungenerated: bool) -> Result<(OpList, OpList), String> {
@@ -801,43 +823,50 @@ fn gated_ops(world: &World, stop_at_ungenerated: bool) -> Result<(OpList, OpList
         _ => Vec::new(),
     };
     for (name, e) in &ops {
-        // M10.1 C first: an op whose tool is gone or cannot cut its kind
-        // is blocked by name - "regenerate" would be the wrong advice,
-        // since generation refuses it too - and a cache generated before
-        // the tool went wrong never posts behind the warning.
-        if let Some(why) = operation::tool_gate::tool_problem_of(world, e) {
-            return Err(format!("{why} - fix the tool before posting"));
-        }
-        if let Some(why) = review_problem_of(world, name, e) {
-            return Err(why);
-        }
-        // Issue #62 at the post, before freshness (like the tool gate:
-        // "regenerate" alone is the wrong advice when generation would
-        // refuse too): the post measures every diameter from where the
-        // work offset is NOW, so the spindle law is read again against
-        // that origin - a moved offset refuses by name, whatever the
-        // stamp says.
-        if let Some(why) = operation::spindle_law::post_problem(world, name, e) {
-            return Err(why);
-        }
-        match operation::status_of(world, e) {
-            OpStatus::Never => {
-                return Err(format!("{name}: no toolpath yet - generate it first"))
-            }
-            OpStatus::Stale => {
-                return Err(format!(
-                    "{name}: inputs moved since generation - regenerate before posting"
-                ))
-            }
-            // #4480: the old cache of a failed op never posts.
-            OpStatus::Failed => {
-                let why = operation::failure_of(world, e).map(|f| f.message).unwrap_or_default();
-                return Err(format!("{name}: its last generation failed ({why}) - fix the cause and generate it again"));
-            }
-            OpStatus::Ok => {}
-        }
+        op_gate(world, name, e)?;
     }
     Ok((ops, rest))
+}
+
+/// The gates one program op must pass before it posts or is simulated,
+/// in the order [`program_ops`] reads them.
+fn op_gate(world: &World, name: &str, e: &Entity) -> Result<(), String> {
+    // M10.1 C first: an op whose tool is gone or cannot cut its kind
+    // is blocked by name - "regenerate" would be the wrong advice,
+    // since generation refuses it too - and a cache generated before
+    // the tool went wrong never posts behind the warning.
+    if let Some(why) = operation::tool_gate::tool_problem_of(world, e) {
+        return Err(format!("{why} - fix the tool before posting"));
+    }
+    if let Some(why) = review_problem_of(world, name, e) {
+        return Err(why);
+    }
+    // Issue #62 at the post, before freshness (like the tool gate:
+    // "regenerate" alone is the wrong advice when generation would
+    // refuse too): the post measures every diameter from where the
+    // work offset is NOW, so the spindle law is read again against
+    // that origin - a moved offset refuses by name, whatever the
+    // stamp says.
+    if let Some(why) = operation::spindle_law::post_problem(world, name, e) {
+        return Err(why);
+    }
+    match operation::status_of(world, e) {
+        OpStatus::Never => {
+            return Err(format!("{name}: no toolpath yet - generate it first"))
+        }
+        OpStatus::Stale => {
+            return Err(format!(
+                "{name}: inputs moved since generation - regenerate before posting"
+            ))
+        }
+        // #4480: the old cache of a failed op never posts.
+        OpStatus::Failed => {
+            let why = operation::failure_of(world, e).map(|f| f.message).unwrap_or_default();
+            return Err(format!("{name}: its last generation failed ({why}) - fix the cause and generate it again"));
+        }
+        OpStatus::Ok => {}
+    }
+    Ok(())
 }
 
 /// The program-level verification, made binding (M2.3 D): the two
