@@ -333,7 +333,11 @@ fn the_probe_appends_its_id_and_lists_in_probing() {
     assert_eq!(KindInfo::ALL[48].ty, operation::OpType::RotaryFlow);
     assert_eq!(KindInfo::ALL[49].ty, operation::OpType::LaserProfile);
     assert_eq!(KindInfo::ALL[50].ty, operation::OpType::CenterPunch);
-    assert_eq!(KindInfo::ALL[KIND_COUNT - 1].ty, operation::OpType::RotaryGuided);
+    // #6462 Rotary Guided (51), the Steered 2D Adaptive (52), and 3D
+    // Adaptive behind them (53).
+    assert_eq!(KindInfo::ALL[51].ty, operation::OpType::RotaryGuided);
+    assert_eq!(KindInfo::ALL[52].ty, operation::OpType::SteeredAdaptive2D);
+    assert_eq!(KindInfo::ALL[KIND_COUNT - 1].ty, operation::OpType::Adaptive3D);
     assert_eq!(KindInfo::ALL[13].ty, operation::OpType::Pocket3D, "Pocket3D keeps id 13");
     assert_eq!(KindInfo::ALL[37].ty, operation::OpType::BoringTurning, "the turning tail keeps 37");
     let of = |s: Section| -> Vec<operation::OpType> { s.kinds().into_iter().map(|i| KindInfo::ALL[i].ty).collect() };

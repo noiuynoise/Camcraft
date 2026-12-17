@@ -36,6 +36,7 @@ pub fn region_z(
         | OpParams::Trace { top_z, .. }
         | OpParams::Drill { top_z, .. }
         | OpParams::Pocket3D { top_z, .. }
+        | OpParams::Adaptive3D { top_z, .. }
         | OpParams::Finish3D { top_z, .. }
         | OpParams::Contour5D { top_z, .. }
         | OpParams::Parallel5D { top_z, .. }

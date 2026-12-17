@@ -102,6 +102,10 @@ fn body(ui: &mut Ui, state: &mut State, target: &str, live_setup: Option<&str>, 
         // faces are, in view and not only in a tooltip.
         list_row(ui, RichText::new(face_hint()).weak());
     }
+    if state.op_ui.src_kind != 2 && matches!(state.op_ui.params, operation::OpParams::Adaptive3D { .. }) {
+        // 3D Adaptive reads its stock contour whatever its source.
+        super::stock_contour_section::section(ui, state, target);
+    }
     if state.op_ui.src_kind == 2 {
         crate::frame_cost::time("ui/properties.op.picks.chips", || chips(ui, state, target, pal));
         super::stock_contour_section::section(ui, state, target);

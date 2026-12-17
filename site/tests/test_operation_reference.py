@@ -27,7 +27,7 @@ FAMILIES = {
         "Chamfer2D": "2D Chamfer", "Circular": "Circular", "Thread": "Thread",
         "Drill": "Drill", "Bore": "Bore",
     },
-    "3d": {"Pocket3D": "3D Pocket", "Finish3D": "3D Finish", "Deburr": "Deburr"},
+    "3d": {"Pocket3D": "3D Pocket", "Adaptive3D": "3D Adaptive", "Finish3D": "3D Finish", "Deburr": "Deburr"},
     "multiaxis": {
         "Contour5D": "5-Axis Contour", "Parallel5D": "5-Axis Parallel",
         "Flow5D": "5-Axis Flow", "MultiAxisContour": "Multi-Axis Contour",

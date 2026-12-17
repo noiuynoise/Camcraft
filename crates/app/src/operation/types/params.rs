@@ -1728,6 +1728,55 @@ pub enum OpParams {
     /// a straight or circular slot at one depth, entered and left
     /// sideways (see [`crate::machining2d::undercut`]).
     SlotUndercut(super::undercut::SlotUndercutOp),
+    /// 3D Adaptive roughing: the part sliced into coarse Z levels, each
+    /// cleared by the steered planner, then fine levels cut bottom-up
+    /// from each coarse level to take the stair a sloped face leaves
+    /// (`machining3d::adaptive3d`). It carries the Steered 2D Adaptive
+    /// fields its planner reads, a fine stepdown, and separate radial
+    /// (wall) and axial (floor) stock to leave. No tilt and no picks:
+    /// the first version reads the whole model and the stock outline.
+    Adaptive3D {
+        /// Inert under the engagement law (as on Steered); kept for the
+        /// retype law and the shared pocket parameters.
+        stepover: f64,
+        /// Radial stock to leave: the wall allowance, applied in XY by
+        /// the planner.
+        stock_to_leave: f64,
+        /// Axial stock to leave: the floor allowance, applied by reading
+        /// the part keep-out this far below each cut plane.
+        axial_stock_to_leave: f64,
+        clearance_z: Height,
+        /// Hop plane between passes; None hops to clearance.
+        retract_z: Option<Height>,
+        top_z: Height,
+        bottom_z: Height,
+        /// The coarse stepdown: the ladder of coarse levels and the depth
+        /// of cut of a coarse pass.
+        stepdown: f64,
+        /// The fine stepdown: fine levels climb from each coarse level by
+        /// this step. Zero, or one not below the coarse stepdown, turns
+        /// them off.
+        fine_stepdown: f64,
+        feed: f64,
+        plunge_feed: f64,
+        climb: bool,
+        /// How a pass that must enter material engages; fine passes enter
+        /// from the air the pass below cleared.
+        entry: Entry3D,
+        /// Helix centerline radius, mm, for a helix into material.
+        helix_radius: f64,
+        links: Links,
+        /// Optimal load, ae/D: the side load every pass holds.
+        optimal_load: f64,
+        /// Minimum cutting radius, link feed, microlift, and the
+        /// vertical and XY lead radii.
+        tune: crate::links::AdaptiveTune,
+        /// Where each pass starts (#3316).
+        pass_start: crate::machining2d::PassStart,
+        /// The declared stock contour (its sides stay empty until area
+        /// filters exist).
+        loops: super::loop_side::AdaptiveLoops,
+    },
 }
 
 impl OpParams {
@@ -1739,6 +1788,7 @@ impl OpParams {
             OpParams::Pocket { .. } => OpType::Pocket,
             OpParams::Adaptive2D { .. } => OpType::Adaptive2D,
             OpParams::SteeredAdaptive2D { .. } => OpType::SteeredAdaptive2D,
+            OpParams::Adaptive3D { .. } => OpType::Adaptive3D,
             OpParams::Offset2D { .. } => OpType::Offset2D,
             OpParams::Engrave { .. } => OpType::Engrave,
             OpParams::VCarve { .. } => OpType::VCarve,
@@ -1827,6 +1877,8 @@ impl OpParams {
             // hold a pose the stamp is already writing per move.
             OpParams::Drill { .. }
             | OpParams::Pocket3D { .. }
+            // 3D Adaptive's first version carries no 3+2 index.
+            | OpParams::Adaptive3D { .. }
             | OpParams::Finish3D { .. }
             // The deburr ride poses the cone by the EDGE's own lean,
             // not by a machine index: the axis stands vertical over
@@ -1918,6 +1970,7 @@ impl OpParams {
             | OpParams::Trace { clearance_z, .. }
             | OpParams::Drill { clearance_z, .. }
             | OpParams::Pocket3D { clearance_z, .. }
+            | OpParams::Adaptive3D { clearance_z, .. }
             | OpParams::Finish3D { clearance_z, .. }
             | OpParams::Deburr { clearance_z, .. } | OpParams::MultiAxisDeburr { clearance_z, .. }
             | OpParams::Contour5D { clearance_z, .. }
@@ -1986,6 +2039,7 @@ impl OpParams {
             | OpParams::Trace { top_z, .. }
             | OpParams::Drill { top_z, .. }
             | OpParams::Pocket3D { top_z, .. }
+            | OpParams::Adaptive3D { top_z, .. }
             | OpParams::Finish3D { top_z, .. }
             // The window's top: the highest TIP the ride may stand at.
             | OpParams::Deburr { top_z, .. } | OpParams::MultiAxisDeburr { top_z, .. }
@@ -2150,7 +2204,8 @@ impl OpParams {
                 f(*top_z);
                 opt(bottom_z, &mut f);
             }
-            OpParams::Pocket3D { clearance_z, retract_z, top_z, bottom_z, .. } => {
+            OpParams::Pocket3D { clearance_z, retract_z, top_z, bottom_z, .. }
+            | OpParams::Adaptive3D { clearance_z, retract_z, top_z, bottom_z, .. } => {
                 f(*clearance_z);
                 opt(retract_z, &mut f);
                 f(*top_z);

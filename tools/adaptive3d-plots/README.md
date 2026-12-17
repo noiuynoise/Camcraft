@@ -30,3 +30,15 @@ cutting move on XZ, coloured by pass order), `_6_stock_sim` (dexel stock
 left above the part after the coarse levels and after the whole operation)
 and, for `wedge_stop_short`, `_7_stop_short` (a coarse level forced to leave
 an island, and the levels below it held off that column).
+
+Phase 4 (the acceptance fixtures through the app, about 15 minutes, release):
+
+```sh
+ADAPTIVE3D_ACC_JSON=/tmp/a3d/acc.json cargo test -p camcraft-app --release --test adaptive3d_acceptance dump_pictures -- --ignored
+python3 tools/adaptive3d-plots/render_phase4.py /tmp/a3d/acc.json /tmp/a3d/phase4
+```
+
+Sheets: `acc_1_heat.png` (the stock left above the cutter's ideal reach on
+every fixture, as the acceptance checker judges it) and
+`acc_2_fine_stepdown.png` (the dome at fine stepdowns off, 1.25, 2.5 and 5:
+the heat map, the cut time, the stock left and the generation time).
