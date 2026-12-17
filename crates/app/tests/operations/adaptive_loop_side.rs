@@ -61,6 +61,11 @@ fn job(outline: &[P2], bore: Option<&[P2]>) -> Job {
 /// The edge chains of the top rim that lies on `on`, as a click on the
 /// whole loop picks them: one closed chain, or the runs between its corners.
 fn rim(world: &World, on: impl Fn(f64, f64) -> bool) -> Vec<GeoSel> {
+    rim_at(world, H, on)
+}
+
+/// The edge chains of the rim at height `z` that lies on `on`.
+fn rim_at(world: &World, z: f64, on: impl Fn(f64, f64) -> bool) -> Vec<GeoSel> {
     let e = model::find_by_name(world, "part").expect("model");
     let f = model::features_of(world, &e).expect("features");
     // The cap of a plate with a bore and its wall do not share their edge
@@ -68,7 +73,7 @@ fn rim(world: &World, on: impl Fn(f64, f64) -> bool) -> Vec<GeoSel> {
     let mut picks: Vec<GeoSel> = Vec::new();
     for pick in feature::chains(&f)
         .into_iter()
-        .filter(|c| feature::chain_points(&f, c).iter().all(|p| (p[2] - H).abs() < 1e-9 && on(p[0], p[1])))
+        .filter(|c| feature::chain_points(&f, c).iter().all(|p| (p[2] - z).abs() < 1e-9 && on(p[0], p[1])))
         .map(|c| GeoSel { entity: "part".into(), feature: FeatureSel::Chain(c.id) })
     {
         if !picks.contains(&pick) {
@@ -331,6 +336,7 @@ fn the_side_arrows_point_into_the_cleared_side() {
     let arrows = operation::loop_side_arrows(&j.world, None, &op.src, &op.params);
     assert_eq!(arrows.len(), 16, "eight on each loop");
     for a in &arrows {
+        assert!(a.z.is_some_and(|z| (z - H).abs() < 1e-9), "each arrow stands on its picked rim: {a:?}");
         let off = |d: f64| point(a.at.x + a.into.x * d, a.at.y + a.into.y * d);
         assert!(region.contains(off(0.5)) && !region.contains(off(-0.5)), "{a:?}");
     }
@@ -364,5 +370,21 @@ fn a_new_part_makes_an_outside_operation_stale() {
         let after = operation::op_stamp(&j.world, &op_of(&j.world), "A1");
         assert!(before.is_some());
         assert_eq!(before != after, moves, "{side:?}");
+    }
+}
+
+/// A loop picked low on the part marks its side at its own height, not on
+/// the top of the part: the arrows stand where the picked edges are.
+#[test]
+fn the_side_arrows_stand_at_the_height_of_their_loop() {
+    let outer = rect(-22.0, -22.0, 22.0, 22.0);
+    let mut j = job(&outer, None);
+    let low = rim_at(&j.world, 0.0, |x, y| beyond(&outer, x, y).abs() < 1e-6);
+    j.pick(&rows(&low, LoopSide::Outside));
+    let op = op_of(&j.world);
+    let arrows = operation::loop_side_arrows(&j.world, None, &op.src, &op.params);
+    assert!(!arrows.is_empty(), "the low loop has arrows");
+    for a in &arrows {
+        assert!(a.z.is_some_and(|z| z.abs() < 1e-9), "at the picked rim's Z, not the part's top: {a:?}");
     }
 }

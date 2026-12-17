@@ -41,7 +41,8 @@ pub(super) fn pieces(
         for g in &closed {
             let (rings, _) = selection_geometry(world, setup, std::slice::from_ref(g), params)?;
             let label = crate::pick::geo_label(world, g);
-            out.push(Piece { area: interior(&label, &rings)?, label, side, drawing: None });
+            let z = picks_top(world, setup, std::slice::from_ref(g));
+            out.push(Piece { area: interior(&label, &rings)?, label, side, drawing: None, z });
         }
         let (rings, used) = stitch_open_runs(world, setup, &runs, None)?;
         if let Some((_, run)) = runs.iter().enumerate().find(|(i, _)| !used.contains_key(i)) {
@@ -51,13 +52,21 @@ pub(super) fn pieces(
                 side.word()
             )));
         }
-        for (label, pts, _) in rings {
+        for (k, (label, pts, _)) in rings.into_iter().enumerate() {
             let (mut ring, mut rims) = (Vec::new(), Vec::new());
             push_loop(&label, pts, &mut ring, &mut rims)?;
-            out.push(Piece { area: interior(&label, &ring)?, label, side, drawing: None });
+            let spell: Vec<GeoSel> = runs.iter().enumerate().filter(|(i, _)| used.get(i) == Some(&k)).map(|(_, g)| g.clone()).collect();
+            let z = picks_top(world, setup, &spell);
+            out.push(Piece { area: interior(&label, &ring)?, label, side, drawing: None, z });
         }
     }
     Ok(out)
+}
+
+/// The highest Z of `picks` (the top of their selection span), or `None`
+/// when they give no finite height.
+fn picks_top(world: &World, setup: Option<&str>, picks: &[GeoSel]) -> Option<f64> {
+    super::selection_z_range(world, setup, &SrcRef::Selection(picks.to_vec())).ok().map(|(_, hi)| hi)
 }
 
 /// Is `g` an edge chain that does not close on its own? A pick that does

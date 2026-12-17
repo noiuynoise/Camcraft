@@ -90,12 +90,12 @@ pub(super) fn sided_pieces(
             rings.push(ring);
         }
         let area = super::loop_picks::interior(&label, &rings)?;
-        out.push(super::loop_paint::Piece { label, side: LoopSide::Outside, area, drawing: Some(entity) });
+        out.push(super::loop_paint::Piece { label, side: LoopSide::Outside, area, drawing: Some(entity), z: None });
     }
     if !inside.is_empty() {
         for (entity, label, ring) in closed_chains(world, &SrcRef::Selection(inside), params)? {
             let area = super::loop_picks::interior(&label, &[ring])?;
-            out.push(super::loop_paint::Piece { label, side: LoopSide::Inside, area, drawing: Some(entity) });
+            out.push(super::loop_paint::Piece { label, side: LoopSide::Inside, area, drawing: Some(entity), z: None });
         }
     }
     Ok(out)
