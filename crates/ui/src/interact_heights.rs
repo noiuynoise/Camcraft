@@ -27,6 +27,7 @@ pub(crate) fn hop_height(draft: &OpParams) -> Option<Height> {
         | operation::OpParams::Adaptive2D { retract_z, .. } | operation::OpParams::SteeredAdaptive2D { retract_z, .. }
         | operation::OpParams::Offset2D { retract_z, .. }
         | operation::OpParams::Pocket3D { retract_z, .. }
+        | operation::OpParams::Adaptive3D { retract_z, .. }
         | operation::OpParams::Finish3D { retract_z, .. }
         | operation::OpParams::Contour5D { retract_z, .. }
         | operation::OpParams::Parallel5D { retract_z, .. }

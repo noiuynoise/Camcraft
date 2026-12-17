@@ -105,6 +105,7 @@ pub fn steps_mut(p: &mut OpParams) -> (Option<&mut f64>, Option<&mut f64>) {
         | OpParams::Offset2D { stepdown, stepover, .. }
         | OpParams::Slot { stepdown, stepover, .. }
         | OpParams::Pocket3D { stepdown, stepover, .. }
+        | OpParams::Adaptive3D { stepdown, stepover, .. }
         | OpParams::MultiAxisRough { stepdown, stepover, .. } => (Some(stepdown), Some(stepover)),
         OpParams::Face { stepdown, stepover, .. } => (stepdown.as_mut(), Some(stepover)),
         OpParams::Contour { stepdown, .. } => (Some(stepdown), None),
@@ -127,6 +128,7 @@ pub fn plunge_stepdown(p: &OpParams) -> Option<f64> {
         | OpParams::TrochoidalSlot { stepdown, .. }
         | OpParams::Adaptive2D { stepdown, .. } | OpParams::SteeredAdaptive2D { stepdown, .. }
         | OpParams::Pocket3D { stepdown, .. }
+        | OpParams::Adaptive3D { stepdown, .. }
         | OpParams::MultiAxisRough { stepdown, .. } => Some(*stepdown),
         // Staged facing only: `None` faces in one level at `cut_z`.
         OpParams::Face { stepdown, .. } => *stepdown,

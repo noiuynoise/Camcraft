@@ -75,6 +75,7 @@ pub fn of(params: &OpParams) -> Option<Smoothing> {
         | OpParams::Circular { stock_to_leave, .. }
         | OpParams::Bore { stock_to_leave, .. }
         | OpParams::Pocket3D { stock_to_leave, .. }
+        | OpParams::Adaptive3D { stock_to_leave, .. }
         | OpParams::RotaryOffset { stock_to_leave, .. }
         | OpParams::MultiAxisRough { stock_to_leave, .. } => Some(by_leave(*stock_to_leave, FINISH_FLOOR_MM)),
         _ => None,

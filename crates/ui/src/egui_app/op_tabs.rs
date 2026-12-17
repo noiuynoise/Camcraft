@@ -76,6 +76,7 @@ pub(crate) fn has_section(kind: OpType, s: usize) -> bool {
                 | OpType::TrochoidalSlot
                 | OpType::Bore
                 | OpType::Pocket3D
+                | OpType::Adaptive3D
                 | OpType::RotaryOffset
                 | OpType::MultiAxisRough
                 // The torch's arc leads (#670).

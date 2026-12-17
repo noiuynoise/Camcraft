@@ -33,7 +33,7 @@ const CAP: usize = 4;
 /// (empty on every other kind and where nothing is picked).
 #[must_use]
 pub fn stock_contour_rows(world: &World, setup: Option<&str>, params: &OpParams) -> Vec<StockContourRow> {
-    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = params else { return Vec::new() };
+    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } | OpParams::Adaptive3D { loops, .. }) = params else { return Vec::new() };
     if !loops.stock_declared() {
         return Vec::new();
     }

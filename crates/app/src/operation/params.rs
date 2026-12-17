@@ -312,7 +312,7 @@ impl OpParams {
                 digest::write_pass_start(*pass_start, h);
                 digest_loops::write_loops(loops, h);
             }
-            OpParams::SteeredAdaptive2D { .. } => digest_loops::write_steered(self, world, setup, src, h),
+            OpParams::SteeredAdaptive2D { .. } | OpParams::Adaptive3D { .. } => digest_loops::write_steered(self, world, setup, src, h),
             OpParams::Offset2D { .. }
             | OpParams::Slot { .. }
             | OpParams::TrochoidalSlot { .. }
@@ -388,6 +388,7 @@ pub(super) fn write_chain_overrides(h: &mut impl Hasher, chain_overrides: &[supe
 
 mod digest;
 mod digest_loops;
+mod digest_adaptive3d;
 mod mill2d;
 mod mill3d;
 mod multiaxis;

@@ -144,6 +144,7 @@ fn region_turn_core(
                 | OpParams::Bore { .. }
                 | OpParams::Thread { .. }
                 | OpParams::Pocket3D { .. }
+                | OpParams::Adaptive3D { .. }
                 | OpParams::Finish3D { .. }
                 // The deburr ride's edges ARE the model's own exposed
                 // boundary (M2.5 E B); its picks name which of them to
@@ -318,6 +319,7 @@ pub(crate) fn selection_drives_region(params: &OpParams) -> bool {
             | OpParams::Bore { .. }
             | OpParams::Thread { .. }
             | OpParams::Pocket3D { .. }
+            | OpParams::Adaptive3D { .. }
             | OpParams::Finish3D { .. }
             // The deburr loci are the model's own exposed edges - the
             // weld finds them (E B). Its picks are edges to break, not

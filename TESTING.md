@@ -40,3 +40,8 @@ Start `camcraft-ui.exe`. Import a part (Model), set Stock, add a tool (Tools).
     the others.
 12. **Installer** (optional). Run `camcraft-0.8.0-win-x64-setup.exe` if it is
     in the release. **Expect:** installs per-user without an admin prompt.
+13. **3D Adaptive.** On a part with a sloped boss, add 3D Adaptive with Coarse
+    stepdown 10 and Fine stepdown 2. **Expect:** in simulation each deep level
+    is cut first, then thin passes climb the slope; the stair left on the
+    slope is no taller than 2 mm; nothing is cut under an overhang; fine
+    passes come down in open air, never by a helix.
