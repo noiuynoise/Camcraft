@@ -50,6 +50,7 @@ mod grow;
 mod guard;
 mod kernel;
 mod lift;
+mod lift_back;
 mod lift_coarse;
 mod lift_link;
 mod lift_split;
@@ -157,6 +158,11 @@ pub(crate) struct AdaptiveSpec {
     pub helix_r: f64,
     /// Lead / link arc radius (mm): the smoothing radius.
     pub smooth: f64,
+    /// The least drop between two cut planes of the ladder this plan is
+    /// cut on (mm; the first from Top Z): a microlift return may use the
+    /// lift planes under it (`lift_link::lifts`). 0: not known, the
+    /// first five planes only.
+    pub lift_room: f64,
 }
 
 /// The plan: cutter-center walks (each starts where the previous one

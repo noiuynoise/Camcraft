@@ -233,8 +233,10 @@ fn table(rows: &[Row]) -> String {
 /// deep and shallow, on the T and an island case) and as Offset rings
 /// with keep-down pass links. Prints the table; `LINK_TABLE=<file>`
 /// writes it, `LINK_ONLY=<part of a name>` runs those fixtures only.
-/// Asserted: the verifier is silent on every Adaptive path, and no path
-/// is unchained.
+/// Asserted: the verifier is silent on every Adaptive path, no path is
+/// unchained, and - `LINK_RATCHET` unset or `1` - the T and the comb
+/// keep their HSM plan with no more retract hops than round 7 left them
+/// (they were handed to the Offset rings at nine hops a level before).
 #[test]
 #[ignore = "heavy lane: the link fallback table over fourteen areas (release)"]
 fn link_fallback_table() {
@@ -259,6 +261,13 @@ fn link_fallback_table() {
     println!("{t}");
     if let Ok(file) = std::env::var("LINK_TABLE") {
         std::fs::write(&file, &t).unwrap_or_else(|e| panic!("{file}: {e}"));
+    }
+    if std::env::var("LINK_RATCHET").map_or(true, |v| v == "1") {
+        for (case, most) in [("T 80x30 + 24x40 / Adaptive 1 x 5", 3), ("T 80x30 + 24x40 / Adaptive 2 x 5", 3), ("comb 3 fingers / Adaptive 1 x 5", 2)] {
+            for r in rows.iter().filter(|r| r.name.starts_with(case)) {
+                assert!(r.rings.is_none() && r.hops <= most, "{}: {} retract hops (at most {most}), fallback {:?}", r.name, r.hops, r.rings);
+            }
+        }
     }
     let bad: Vec<&Row> = rows.iter().filter(|r| r.name.contains("Adaptive") && !r.warns.starts_with("0")).collect();
     assert!(bad.is_empty(), "verifier warnings: {:?}", bad.iter().map(|r| (&r.name, &r.warns)).collect::<Vec<_>>());

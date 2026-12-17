@@ -163,7 +163,7 @@ fn a_fine_ended_slot_charges_growth_vertices_near_its_coarse_twin() {
             start: Point2::new(seed.x - 1.2, seed.y),
             bore: r + 1.2,
             helix_r: 1.2,
-            smooth: 2.5,
+            lift_room: 0.0, smooth: 2.5,
         };
         PEAK.with(|c| c.set(0));
         let t0 = std::time::Instant::now();

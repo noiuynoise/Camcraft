@@ -286,6 +286,7 @@ fn hsm_passes(center: &Region, p: &PocketParams, stock: Option<&Region>, air_onl
         bore,
         helix_r,
         smooth: r * SMOOTH_PER_R,
+        lift_room: super::pocket_hsm_start::lift_room(p),
     };
     for (i, comp) in comps.iter().enumerate() {
         let reach = comp.offset(r)?;

@@ -24,7 +24,7 @@ fn troch(center: &Region, landing: bool) -> (AdaptivePlan, Region) {
         start: Point2::new(seed.x - hr, seed.y),
         bore: r + hr,
         helix_r: hr,
-        smooth: 2.5,
+        lift_room: 0.0, smooth: 2.5,
     };
     let Ok(pl) = troch_plan::plan_with(&reach, center, &spec, landing) else { panic!("plan") };
     (pl, reach)

@@ -84,6 +84,8 @@ pub(super) struct LiftSpec {
     /// The entry's helix (center, radius; 0 for a plunge): every level's
     /// descent sweeps its circle, so no return may cross it.
     pub orbit: (Point2, f64),
+    /// The least drop between two cut planes (`AdaptiveSpec::lift_room`).
+    pub room: f64,
 }
 
 /// The lifted plan: the pieces in cutting order, how each is reached - a
@@ -192,7 +194,7 @@ fn schedule(out: &mut Lifted, mut pieces: Vec<Piece>, center: &Region, s: &LiftS
                 let mut ready: Vec<usize> = (0..pieces.len()).filter(|&j| !done[j] && deps[j].iter().all(|&i| done[i])).collect();
                 ready.sort_by(|&a, &b| dist(at, pieces[a].pts[0]).total_cmp(&dist(at, pieces[b].pts[0])).then(a.cmp(&b)));
                 let Some(&first) = ready.first() else { break };
-                let law = LinkLaw { ras: &out.ras, center, links: &out.links, swept: &out.swept, r: s.r, rim: s.rim, step: s.step, bite: s.bite, orbit: s.orbit };
+                let law = LinkLaw { ras: &out.ras, center, links: &out.links, swept: &out.swept, r: s.r, rim: s.rim, step: s.step, bite: s.bite, orbit: s.orbit, room: s.room };
                 let mut pick = ready.iter().take(TRIES).find_map(|&j| law.find(at, &tail, &pieces[j], None).map(|r| (j, r)));
                 // Else the walk's own order: its next piece (always ready),
                 // ridden on to through the spiral's own air where it runs
@@ -219,6 +221,12 @@ fn schedule(out: &mut Lifted, mut pieces: Vec<Piece>, center: &Region, s: &LiftS
                 if pick.is_none() && rode.is_none() {
                     let map = free_map(&out.ras);
                     pick = law.find(at, &tail, &pieces[low], Some(&map)).map(|r| (low, r));
+                    // Round 7 (`lift_back`): else a landing further back on
+                    // its lead.
+                    if pick.is_none() {
+                        pick = law.back_up(at, &tail, &mut pieces[low], &map).map(|r| (low, r));
+                        out.highs += usize::from(pick.as_ref().is_some_and(|(_, r)| r.high));
+                    }
                     if pick.is_none() {
                         out.whys.push(law.why_hop(at, &pieces[low], &map));
                     }
@@ -296,7 +304,7 @@ impl Planner<'_> {
             return Ok(None);
         }
         let laps = (self.laps_from.saturating_sub(1), self.fin_from.saturating_sub(1));
-        let s = LiftSpec { r: self.s.r, rim: self.rim, step: self.step, bite: self.bite, bound: self.bound, laps, orbit: (self.s.seed, self.s.helix_r) };
+        let s = LiftSpec { r: self.s.r, rim: self.rim, step: self.step, bite: self.bite, bound: self.bound, laps, orbit: (self.s.seed, self.s.helix_r), room: self.s.lift_room };
         let Some(l) = lift(&self.walk, ras0, self.center, &s)? else { return Ok(None) };
         if l.hops > HOP_CAP {
             // Over the hop budget: posted as lifted so the pocket's budget

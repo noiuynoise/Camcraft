@@ -110,6 +110,16 @@ pub(super) fn area_notes(note: String, ring_notes: Vec<String>) -> Vec<String> {
     std::iter::once(note).chain(ring_notes.into_iter().map(uncounted)).collect()
 }
 
+/// The least drop between two cut planes of `p`'s ladder (mm), the first
+/// from Top Z (`AdaptiveSpec::lift_room`); 0 where the ladder has no
+/// level under Top Z (the 3-D ladder's per-level door: Top Z is the level).
+pub(super) fn lift_room(p: &PocketParams) -> f64 {
+    let Ok(levels) = super::equal_steps::cut_levels_for(p.top_z, &p.links.approach, p.bottom_z, p.stepdown) else { return 0.0 };
+    let drops = std::iter::once(p.top_z).chain(levels.iter().copied()).zip(levels.iter().copied()).map(|(a, b)| a - b);
+    let room = drops.fold(f64::INFINITY, f64::min);
+    if room.is_finite() && room > 0.0 { room } else { 0.0 }
+}
+
 /// The last words of an Adaptive fallback note under Inside or Outside.
 const IN_THAT_ORDER: &str = " in that order instead";
 

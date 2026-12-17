@@ -6,10 +6,13 @@
 //! test admits the star path only 1.4 D wide; a piece takes longer
 //! chords only where they leave no sliver (`lift_coarse`, issue #982),
 //! and the lifted plan is kept only at or under the spiral's reading.
+//! Round 7 (`lift_back`, `lift_link::lifts`): the lift planes past the
+//! first five stay under the cut plane above, and a landing moves back
+//! along the lead only to a place the same laws prove.
 
 use super::lift::{LiftSpec, keeps};
 use super::lift_coarse::cut;
-use super::lift_link::{LinkLaw, Return, legs};
+use super::lift_link::{LIFTS, LinkLaw, Return, free_map, legs, lifts};
 use super::lift_split::{Piece, split, thin_turn};
 use super::raster::Raster;
 use super::star::{STAR_WIDTH_PER_R, wide_enough};
@@ -38,7 +41,7 @@ static NO_SWEEP: std::sync::LazyLock<super::lift_swept::Swept> = std::sync::Lazy
 
 fn law<'a>(ras: &'a Raster, center: &'a Region, links: &'a [Vec<super::lift_link::Leg>], orbit: (Point2, f64)) -> LinkLaw<'a> {
     let rim = crate::quality::rim_for(10.0, 0.1);
-    LinkLaw { ras, center, links, swept: &NO_SWEEP, r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), orbit }
+    LinkLaw { ras, center, links, swept: &NO_SWEEP, r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), orbit, room: 0.0 }
 }
 
 fn ret(lift: f64, down: Point2) -> Return {
@@ -140,7 +143,7 @@ fn quarter_bite() -> (Raster, Vec<Point2>, LiftSpec) {
         (a0..=a1).map(|k| (k as f64).to_radians()).map(|a| Point2::new(30.0 + rad * a.cos(), 20.0 + rad * a.sin())).collect()
     };
     ras.walk(&ring(11.0, 0, 360), 5.0, rim, 0.5);
-    let spec = LiftSpec { r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), bound: 90.0, laps: (0, 0), orbit: (Point2::new(0.0, 0.0), 0.0) };
+    let spec = LiftSpec { r: 5.0, rim, step: 0.5, bite: crate::load::deg_at_rim(0.005, 10.0, rim), bound: 90.0, laps: (0, 0), orbit: (Point2::new(0.0, 0.0), 0.0), room: 0.0 };
     (ras, ring(12.0, 200, 290), spec)
 }
 
@@ -203,4 +206,80 @@ fn a_piece_starting_where_the_tool_stands_is_ridden_on_to() {
     let piece = |from: Point2| Piece { pts: vec![from, Point2::new(5.135, 6.8)], lead: Vec::new(), tail: Vec::new(), fine: None };
     assert_eq!(super::lift::ride(at, &[], &piece(at)), Some(Vec::new()));
     assert_eq!(super::lift::ride(at, &[], &piece(Point2::new(5.135, 7.2))), None);
+}
+
+/// Round 7: the lift planes past the first five are taken only where
+/// the ladder's cut planes are known to stand further apart - each a
+/// microlift under the plane above, so no return of one level shares a
+/// height with a move of another; sixteen at most.
+#[test]
+fn the_lift_planes_past_the_fifth_stay_under_the_cut_plane_above() {
+    let planes = |room: f64| lifts(room).collect::<Vec<f64>>();
+    assert_eq!(planes(0.0), LIFTS.to_vec(), "an unknown ladder keeps the five planes");
+    assert_eq!(planes(f64::NAN), LIFTS.to_vec());
+    assert_eq!(planes(1.0), LIFTS.to_vec(), "the five planes are the plan's own, whatever the ladder");
+    let five = planes(5.0);
+    assert_eq!(five.len(), 15, "{five:?}");
+    assert!(five.iter().all(|&l| l <= 5.0 - super::lift::MICROLIFT + 1e-12), "{five:?}");
+    assert!(five.windows(2).all(|w| w[1] - w[0] > 0.29), "the planes are a microlift apart: {five:?}");
+    assert_eq!(planes(1e9).len(), 16, "sixteen planes at most");
+}
+
+/// Round 7: a return that crosses an earlier return on every one of the
+/// first five planes was the ladder's retract hop; where the ladder has
+/// the room it passes over them on the sixth plane, and with no room
+/// known it is still refused (the hop).
+#[test]
+fn a_return_crossing_five_planes_takes_the_sixth_only_where_the_ladder_has_room() {
+    let (ras, center) = channel();
+    let none = (Point2::new(0.0, 0.0), 0.0);
+    let links: Vec<_> = LIFTS.iter().map(|&l| legs(Point2::new(10.0, 20.5), &ret(l, Point2::new(40.0, 21.5)))).collect();
+    let (a, b) = (Point2::new(10.0, 21.5), Point2::new(40.0, 20.5));
+    let piece = Piece { pts: vec![b, Point2::new(45.0, 20.5)], lead: Vec::new(), tail: Vec::new(), fine: None };
+    let tight = law(&ras, &center, &links, none);
+    assert_eq!(tight.find(a, &[], &piece, None), None, "five planes, five crossings");
+    let roomy = LinkLaw { room: 5.0, ..tight };
+    let Some(over) = roomy.find(a, &[], &piece, None) else { panic!("the sixth plane") };
+    assert!((over.lift - 6.0 * super::lift::MICROLIFT).abs() < 1e-12, "lift {}", over.lift);
+    assert!(roomy.legal(a, &over), "proved by the return law itself");
+    // A plane at or over the cut plane above is never tried.
+    let shallow = LinkLaw { room: 2.0, ..tight };
+    assert_eq!(shallow.find(a, &[], &piece, None), None, "1.8 mm is not a microlift under a 2 mm drop");
+}
+
+/// Round 7: a lead that climbs onto the wall's stock has no ramp a
+/// return can take on its last millimetres (the descent bites, or the
+/// traverse would end with its disc on stock). The landing moves back
+/// along the lead to where a ramp top stands clear; the lead from there
+/// joins the cut, and the return is legal by the return law itself.
+#[test]
+fn a_landing_moves_back_along_the_lead_to_where_a_ramp_top_stands_clear() {
+    let (ras, center) = channel();
+    let none = (Point2::new(0.0, 0.0), 0.0);
+    let l = law(&ras, &center, &[], none);
+    // The cleared channel ends at y = 27: the lead runs level in it,
+    // then climbs to y = 22.3, where the piece bites 0.3 mm of the wall.
+    let mut lead: Vec<Point2> = (0..=40).map(|k| Point2::new(40.0 - 0.25 * k as f64, 21.0)).collect();
+    lead.extend((1..=80).map(|k| Point2::new(30.0 - 0.125 * k as f64, 21.0 + 1.3 * k as f64 / 80.0)));
+    let first = Point2::new(20.0, 22.3);
+    let mut piece = Piece { pts: vec![first, Point2::new(10.0, 22.3)], lead, tail: Vec::new(), fine: None };
+    let at = Point2::new(45.0, 20.0);
+    let map = free_map(&ras);
+    assert_eq!(l.find(at, &[], &piece, None), None, "no ramp on the lead's end is legal");
+    assert_eq!(l.find(at, &[], &piece, Some(&map)), None, "nor is one reached by a route");
+    let whole = piece.clone();
+    let Some(back) = l.back_up(at, &[], &mut piece, &map) else { panic!("a landing further back") };
+    assert!(l.legal(at, &back), "the return law proves it");
+    assert!(!back.high && back.down.len() >= 2 && back.down.last() == piece.pts.first(), "a ramp onto the piece's new start");
+    assert!(l.open(back.down[0]), "the traverse ends with its disc clear");
+    assert!(ras.peek(&back.down, l.rim, l.step) <= l.bite, "the descent reads air");
+    // The piece starts further back on its own lead and ends as it did;
+    // what it walks first is the lead's own path, point for point.
+    assert!(piece.pts[0].y < 22.0 && piece.pts.last() == whole.pts.last());
+    let joined = piece.pts.len() - whole.pts.len();
+    assert_eq!(piece.pts[..joined], whole.lead[whole.lead.len() - 1 - joined..whole.lead.len() - 1]);
+    assert_eq!(piece.lead.last(), piece.pts.first(), "the shorter lead ends on the new start");
+    // A lead with no clear place at all leaves the hop.
+    let mut stuck = Piece { lead: whole.lead[whole.lead.len() - 8..].to_vec(), ..whole };
+    assert_eq!(l.back_up(at, &[], &mut stuck, &map), None);
 }

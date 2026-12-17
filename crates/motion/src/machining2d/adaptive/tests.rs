@@ -29,7 +29,7 @@ fn a_degenerate_spec_is_refused_not_planned() {
         start: Point2::new(15.0, 15.0),
         bore: 0.0,
         helix_r: 0.0,
-        smooth: 1.0,
+        lift_room: 0.0, smooth: 1.0,
     };
     assert!(plan(&sq, &sq, &spec).is_err());
 }
@@ -52,7 +52,7 @@ fn slot_plan(dy: f64) -> (Region, Region, AdaptivePlan) {
         start: Point2::new(30.0 - 1.2, 7.0),
         bore: r + 1.2,
         helix_r: 1.2,
-        smooth: 2.5,
+        lift_room: 0.0, smooth: 2.5,
     };
     let Ok(pl) = plan(&reach, &center, &spec) else { panic!("plan") };
     (center, reach, pl)
@@ -167,7 +167,7 @@ fn bore_z15() -> (Region, Region, AdaptiveSpec) {
         start: Point2::new(seed.x - 2.0, seed.y),
         bore: r + 2.0,
         helix_r: 2.0,
-        smooth: 2.5,
+        lift_room: 0.0, smooth: 2.5,
     };
     (center, reach, spec)
 }

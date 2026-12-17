@@ -30,6 +30,20 @@ const RAMP_RUNS: [f64; 5] = [1.0, 0.6, 1.5, 2.2, 3.0];
 /// crossing another at the first lift crosses over it at the next.
 pub(super) const LIFTS: [f64; 5] = [MICROLIFT, 2.0 * MICROLIFT, 3.0 * MICROLIFT, 4.0 * MICROLIFT, 5.0 * MICROLIFT];
 
+/// The most lift planes a return is tried at.
+const MAX_PLANES: usize = 16;
+
+/// The lift planes of a ladder whose cut planes are `room` (mm) apart or
+/// more: [`LIFTS`], then a plane each [`MICROLIFT`] on while it stays a
+/// microlift under the cut plane above (so the returns of one level
+/// share no height with a move of another), [`MAX_PLANES`] at most. A
+/// return that crosses others on every plane of [`LIFTS`] passes over
+/// them on the next one instead of a retract and a plunge.
+pub(super) fn lifts(room: f64) -> impl Iterator<Item = f64> {
+    let more = (LIFTS.len() + 1..=MAX_PLANES).map(|k| k as f64 * MICROLIFT).take_while(move |&l| room.is_finite() && l <= room - MICROLIFT);
+    LIFTS.into_iter().chain(more)
+}
+
 /// A return's swept disc may graze standing stock by this much (mm,
 /// the measuring law's in-cut width: half a percent of a D10) - above
 /// the floor, never a cut.
@@ -73,6 +87,9 @@ pub(super) struct LinkLaw<'a> {
     pub step: f64,
     pub bite: f64,
     pub orbit: (Point2, f64),
+    /// The least drop between two cut planes of the ladder (mm; 0: not
+    /// known): the lift planes a return may take are [`lifts`] of it.
+    pub room: f64,
 }
 
 /// A piece's down ramps, in the order they are tried: down the last
@@ -185,7 +202,7 @@ impl LinkLaw<'_> {
                 if !self.legal_xy(a, &ret) {
                     continue;
                 }
-                for lift in LIFTS {
+                for lift in lifts(self.room) {
                     ret.lift = lift;
                     if !crosses_any(&legs(a, &ret), self.links) {
                         return Some(ret);
