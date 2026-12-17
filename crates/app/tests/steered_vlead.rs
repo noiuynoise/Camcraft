@@ -253,9 +253,18 @@ fn left_notes(p: &Toolpath) -> Vec<&String> {
     p.notes.iter().filter(|n| ["rest", "left", "unreach", "reach", "load is read"].iter().any(|k| n.contains(k))).collect()
 }
 
-/// The length of the cutting moves of `p`.
+/// The length of the cutting moves of `p`: an arc by its own length, not
+/// its chord (the smoothing fit posts long arcs, and two postings of one
+/// cut split them at different points).
 fn cut_len(p: &Toolpath) -> f64 {
-    (0..p.moves.len()).filter(|&i| p.role_of(i) == Some(MoveRole::Cut)).map(|i| (p.moves[i].to.x - p.moves[i].from.x).hypot(p.moves[i].to.y - p.moves[i].from.y)).sum()
+    (0..p.moves.len())
+        .filter(|&i| p.role_of(i) == Some(MoveRole::Cut))
+        .map(|i| {
+            let m = &p.moves[i];
+            let chord = (m.to.x - m.from.x).hypot(m.to.y - m.from.y);
+            m.arc.and_then(|a| a.length(m.from, m.to)).filter(|l| l.is_finite() && *l >= chord).unwrap_or(chord)
+        })
+        .sum()
 }
 
 /// The arcs add no stock: what is left, the rest and the cut are those of
