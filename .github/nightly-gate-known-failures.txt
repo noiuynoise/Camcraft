@@ -1,0 +1,9 @@
+# Known failures of the nightly gate on andrew-main (.github/workflows/nightly-gate.yml).
+# The morning fix task skips a red test listed here and opens no PR for it.
+# One test per line: <gate step or crate> <test path>, then " # " and why it is known.
+# Remove a line when its fix merges; add one when a failure is tracked elsewhere.
+adaptive_byte_identity spiral_and_trochoidal_are_byte_identical_to_before_the_steered_arm # steered arm changes output on purpose
+steered_helix acceptance::floor_pins::acc6_ # every acc6_* floor pin; tracked
+steered_helix acceptance::baseline::baseline # tracked
+motion adaptive3d::heavy::wedge_passes_do_not_stop_short # 3D Adaptive wedge stop-short, tracked
+adaptive3d_acceptance acc3d_4_cavity_holds_the_stair # ignored gap, tracked
