@@ -197,3 +197,17 @@ fn a_merged_line_crossed_at_its_plane_is_given_up() {
     assert_eq!(path.moves.iter().filter(|m| m.kind == MoveKind::Feed && m.to.z == m.from.z).count(), 2);
     let _ = TAU;
 }
+
+/// A link's level run posts as one move; its climb and its descent keep
+/// every step, so a later landing beside them reads the same depths.
+#[test]
+fn a_link_profile_thins_its_level_run_only() {
+    let mut prof = vec![(p(0.0, 0.0), 0.0), (p(0.0, 0.0), 0.3)];
+    prof.extend((1..=20).map(|k| (p(0.5 * k as f64, 0.0), 0.3)));
+    prof.extend((1..=5).map(|k| (p(10.0 + 0.2 * k as f64, 0.0), 0.3 - 0.06 * k as f64)));
+    let thin = thin_profile(&prof, SMOOTH_TOL);
+    // Start, the lift, the far end of the level run, then the five steps down.
+    assert_eq!(thin.len(), 8, "{thin:?}");
+    assert_eq!(thin[2], (p(10.0, 0.0), 0.3));
+    assert_eq!(&thin[3..], &prof[prof.len() - 5..]);
+}

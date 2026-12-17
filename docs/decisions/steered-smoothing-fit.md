@@ -102,6 +102,13 @@ and fixture E5 went over `NONCUT_PER_CUT` on the same plan (185 mm out of
 cut for 122 mm "in cut"). An arc now counts its own length
 (`ArcMove::length`). The limit and `over_budget` are unchanged.
 
+**Links thin their level runs only.** A link's profile drops the vertices
+of a straight run at one height. A run that climbs or descends keeps every
+step: the crossing law reads two feeds by the depths they share, and a
+descent merged into one move shared depths with a later link's landing
+beside it, which its short steps did not (3D Adaptive fixture 3D-1 refused
+a level with "a crossing microlift has no proved rapid landing").
+
 **Known red on the base.** `adaptive3d::heavy::wedge_passes_do_not_stop_short`
 fails on `andrew-main` without this change (the same passes stop short by
 the same shares), so it is no evidence for or against this change.

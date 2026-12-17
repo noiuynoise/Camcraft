@@ -371,16 +371,22 @@ fn walk_lines(pass: &[Point2], segs: &[Seg], mut expand: impl FnMut(usize, usize
 }
 
 /// A link's profile (XY with its height over the plane) with each
-/// straight run as one move: a vertex is dropped where it stands within
-/// the vertex share of `tol` of the line through its kept neighbours, in
-/// space, and farther along it than the vertex before. The ends stay.
+/// straight LEVEL run as one move: a vertex is dropped where it and its
+/// kept neighbours stand at one height, within the vertex share of `tol`
+/// of the line through those neighbours, and farther along it than the
+/// vertex before. The ends stay. A run that climbs or descends keeps
+/// every vertex: the crossing law reads two feeds by the depths they
+/// share, and one long descending move would share depths with a later
+/// link's landing that its short steps do not (3D-1's stair refused a
+/// level for it).
 pub(super) fn thin_profile(prof: &[(Point2, f64)], tol: f64) -> Vec<(Point2, f64)> {
     let vtol = (if tol.is_finite() && tol > 0.0 { tol.min(SMOOTH_TOL_MAX) } else { SMOOTH_TOL }) * ARC_FIT_VERTEX_SHARE;
     let fits = |s: usize, e: usize| {
         let ((a, az), (b, bz)) = (prof[s], prof[e]);
         let d = [b.x - a.x, b.y - a.y, bz - az];
         let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-        if !(len.is_finite() && len > 0.0) {
+        let level = prof[s..=e].iter().all(|(_, pz)| (pz - az).abs() <= 1e-9);
+        if !(level && len.is_finite() && len > 0.0) {
             return false;
         }
         let mut last = 0.0;
