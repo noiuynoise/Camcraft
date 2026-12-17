@@ -1953,6 +1953,8 @@ impl ParamsDto {
                     vlead_out: *vertical_lead_out,
                     xy_lead: *xy_lead_radius,
                     load_width: *optimal_load_width,
+                    smoothing: None,
+                    smoothing_off: false,
                 },
                 tilt: (*tilt).map(Into::into),
                 pass_start: (*pass_start).into(),
