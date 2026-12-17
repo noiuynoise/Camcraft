@@ -169,6 +169,8 @@ impl Adaptive3DDto {
                 vlead_out: self.vertical_lead_out,
                 xy_lead: self.xy_lead_radius,
                 load_width: self.optimal_load_width,
+                smoothing: None,
+                smoothing_off: false,
             },
             pass_start: self.pass_start.into(),
             loops: loops_of(&self.loop_sides, &self.stock_contour),
