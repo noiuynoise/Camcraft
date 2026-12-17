@@ -725,3 +725,16 @@ fn posted_path_runs_z_arc_then_xy_arc_then_the_pass() {
     assert_eq!(path.moves.len(), again.path.0.moves.len());
     assert!(path.moves.iter().zip(&again.path.0.moves).all(|(m, n)| (m.from, m.to) == (n.from, n.to)), "deterministic");
 }
+
+/// A closed pocket no centre of the tool fits in (8 mm wide for a 10 mm
+/// tool, the whole area under the stock) is refused by its widest piece
+/// against the tool, as every pocket kind names it, never by the planner's
+/// own "there is no legal cutter centre".
+#[test]
+fn a_pocket_narrower_than_the_tool_names_its_widest_piece() {
+    let (area, stock) = (rect(-4.0, -20.0, 4.0, 20.0), rect(-100.0, -100.0, 100.0, 100.0));
+    let e = run(&area, &stock, &params(Entry3D::Helix, None, true), true).err().unwrap_or_default();
+    assert!(e.contains(crate::machining2d::NARROWER_THAN_TOOL), "{e}");
+    assert!(e.contains("the widest piece at Z0.000 is 8.000 mm, narrower than the 10.000 mm tool"), "{e}");
+    assert!(!e.contains("legal cutter centre"), "{e}");
+}

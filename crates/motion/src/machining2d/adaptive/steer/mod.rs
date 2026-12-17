@@ -9,7 +9,7 @@
 //! planner reads and cuts the stock only through `stock::Stock`.
 
 mod barrier;
-mod fence;
+pub(in crate::machining2d) mod fence;
 mod front;
 pub(in crate::machining2d) mod grid;
 pub(in crate::machining2d) mod link;
