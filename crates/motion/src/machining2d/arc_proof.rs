@@ -59,11 +59,25 @@ pub(crate) struct ProofTally {
     pub kinked: usize,
     pub crossed: usize,
     pub biarcs: usize,
+    /// Straight runs posted as one line (`smooth`), still standing.
+    pub merged: usize,
+    /// The walk went through the smoothing fit (`smooth::fit_smooth`).
+    pub smoothed: bool,
 }
 
 impl ProofTally {
     /// The note when any arc was refused (none: nothing to say).
     pub(crate) fn note(&self) -> Option<String> {
+        if self.smoothed {
+            // The smoothing fit keeps a shorter piece where its longest
+            // fails a proof: only the crossing law hands pieces back.
+            return (self.crossed > 0).then(|| {
+                format!(
+                    "smoothing: {} arcs and {} merged lines stand; {} more would cross another feed - those stay chords",
+                    self.arcs, self.merged, self.crossed
+                )
+            });
+        }
         (self.refused + self.kinked + self.crossed > 0).then(|| {
             format!(
                 "arc output: of {} fitted arcs, {} could not be proved inside the cutter-centre area, {} would add a kink and {} would cross another feed - those stay chords",
@@ -172,7 +186,11 @@ pub(super) fn judge(pass: &[Point2], segs: Vec<Seg>, mut keep: impl FnMut((usize
                 if !group.is_empty() {
                     return None;
                 }
-                i = i.saturating_add(qs.len());
+                // A merged line (`smooth`) skips vertices: the cursor
+                // follows the points, not their count.
+                for q in &qs {
+                    i = super::smooth::index_after(pass, i, *q).unwrap_or_else(|| i.saturating_add(1));
+                }
                 push_line(&mut out, qs);
             }
             Seg::Arc { center, ccw, to } => {
