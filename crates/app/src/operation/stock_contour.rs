@@ -57,7 +57,7 @@ pub(super) const NO_STOCK: &str =
 /// The stock `params` declares by picks: the union of its contours. `None`
 /// where nothing is picked, so the setup stock stands as it always did.
 pub(super) fn declared(world: &World, setup: Option<&str>, params: &OpParams) -> Option<Result<Region, GenError>> {
-    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. }) = params else { return None };
+    let (OpParams::Adaptive2D { loops, .. } | OpParams::SteeredAdaptive2D { loops, .. } | OpParams::Adaptive3D { loops, .. }) = params else { return None };
     if !loops.stock_declared() {
         return None;
     }

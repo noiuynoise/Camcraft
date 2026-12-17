@@ -290,6 +290,12 @@ pub enum Warning {
     /// material near move `at` where no pass held the optimal load.
     /// Advisory: a finishing pass takes it; does not hold the post.
     RestMaterialLeft { at: usize, area_mm2: f64 },
+    /// 3D Adaptive: a level at `left_z_mm` stopped short and left a column
+    /// of stock at (`x_mm`, `y_mm`), and the level at `hit_z_mm` below it
+    /// would have cut into that column, so it was held off it; `at` is the
+    /// first cut. Advisory: the path still posts, every move checked, and
+    /// the uncut column shows in the stock simulation.
+    Adaptive3DCarriedDown { at: usize, left_z_mm: f64, x_mm: f64, y_mm: f64, hit_z_mm: f64 },
     /// Every simulated collision of one operation as ONE finding
     /// ([`super::fold_collisions`]): `count` findings of the collision
     /// laws (shank, holder, swing sweep, rapids into stock or part,
@@ -331,7 +337,8 @@ impl Warning {
                 | Warning::SteeredLaneClosed { .. }
                 | Warning::SteeredLeadStraight { .. }
                 | Warning::RestMaterialLeft { .. }
-                | Warning::Collisions { .. })
+                | Warning::Collisions { .. }
+                | Warning::Adaptive3DCarriedDown { .. })
             && !self.is_collision()
     }
 

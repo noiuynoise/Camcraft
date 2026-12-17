@@ -61,7 +61,8 @@ pub(super) fn write_tune(t: &crate::links::AdaptiveTune, h: &mut std::hash::Defa
 }
 
 /// The digest of a Steered 2D Adaptive (after its kind tag, which sets it
-/// apart from 2D Adaptive): every field its plan reads.
+/// apart from 2D Adaptive): every field its plan reads. A 3D Adaptive (whose
+/// every level is a steered plan) takes its own writer.
 pub(super) fn write_steered(
     p: &crate::operation::OpParams,
     world: &flecs_ecs::prelude::World,
@@ -69,6 +70,9 @@ pub(super) fn write_steered(
     src: Option<&crate::operation::SrcRef>,
     h: &mut std::hash::DefaultHasher,
 ) {
+    if matches!(p, crate::operation::OpParams::Adaptive3D { .. }) {
+        return super::digest_adaptive3d::write_adaptive3d(p, world, setup, src, h);
+    }
     use super::digest::{w, wh, wh_opt, wt};
     use crate::machining3d::Entry3D;
     use std::hash::Hasher;

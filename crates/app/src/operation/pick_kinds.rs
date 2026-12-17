@@ -148,6 +148,8 @@ impl KindInfo {
             // #6462: the guided passes start and exit where the kernel
             // plans them; user start and exit picks are #3330.
             | OpType::RotaryGuided
+            // 3D Adaptive's first version takes no start or exit pick.
+            | OpType::Adaptive3D
             | OpType::VCarve => PickCapability::NotTaken(PICK_OWED),
         }
     }
@@ -207,7 +209,7 @@ impl OpParams {
             // #2826: the flow band's picks ride the op's own chain
             // selection, the planner reads them there.
             OpParams::RotaryFlow { .. } | OpParams::RotaryGuided { .. } => None,
-            OpParams::Probe { .. } | OpParams::CenterPunch(_) => None,
+            OpParams::Probe { .. } | OpParams::CenterPunch(_) | OpParams::Adaptive3D { .. } => None,
         }
     }
 
@@ -266,7 +268,7 @@ impl OpParams {
             // #2826: the flow band's picks ride the op's own chain
             // selection, the planner reads them there.
             OpParams::RotaryFlow { .. } | OpParams::RotaryGuided { .. } => None,
-            OpParams::Probe { .. } | OpParams::CenterPunch(_) => None,
+            OpParams::Probe { .. } | OpParams::CenterPunch(_) | OpParams::Adaptive3D { .. } => None,
         }
     }
 
