@@ -49,11 +49,14 @@ fn write_picked(picks: &[crate::operation::GeoSel], side: crate::operation::Stoc
 /// when set, so every earlier operation keeps its digest.
 pub(super) fn write_tune(t: &crate::links::AdaptiveTune, h: &mut std::hash::DefaultHasher) {
     use std::hash::Hasher;
-    for (tag, v) in [(0xA7, t.microlift), (0xA8, t.link_feed), (0xA9, t.min_radius), (0xAA, t.vlead_in), (0xAB, t.vlead_out), (0xAC, t.xy_lead), (0xAD, t.load_width)] {
+    for (tag, v) in [(0xA7, t.microlift), (0xA8, t.link_feed), (0xA9, t.min_radius), (0xAA, t.vlead_in), (0xAB, t.vlead_out), (0xAC, t.xy_lead), (0xAD, t.load_width), (0xAE, t.smoothing)] {
         if let Some(v) = v {
             h.write_u8(tag);
             super::digest::w(h, v);
         }
+    }
+    if t.smoothing_off {
+        h.write_u8(0xAF);
     }
 }
 

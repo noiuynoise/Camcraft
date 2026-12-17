@@ -112,3 +112,32 @@ a level with "a crossing microlift has no proved rapid landing").
 **Known red on the base.** `adaptive3d::heavy::wedge_passes_do_not_stop_short`
 fails on `andrew-main` without this change (the same passes stop short by
 the same shares), so it is no evidence for or against this change.
+
+## #steered-smoothing-tolerance - Smoothing is an op setting: on or off, and a tolerance
+
+**Decided** (maintainer, 2026-12-16). Steered 2D Adaptive and 3D Adaptive
+(which runs the steered plan per level, and shares the page rows) carry two
+settings:
+
+- `AdaptiveTune::smoothing_off` (project key `path_smoothing`, written only
+  as `false`; the page's "Path smoothing" tick). Unset smooths, so every
+  earlier file reads the same and keeps its digest.
+- `AdaptiveTune::smoothing` (project key `path_smoothing_tolerance`, the
+  page's "Path smoothing tolerance"): the most the smoothing may change the
+  width of cut, in mm. Unset is 0.05 mm. A value outside 0.001 to 0.25 mm
+  is refused by name when the op is checked.
+
+The names say "path smoothing" because the post already has a "smoothing"
+option (#616, the control's own smoothing words).
+
+**No stock-to-leave refusal.** The first cut of this setting was a position
+budget and was refused unless the op left four times it as stock. The
+tolerance is now a cut width error, and `smooth::budget` itself holds the
+position part to a quarter of the stock the op leaves (2.5 um at a wall cut
+to size), so any value in range is safe at any stock to leave and nothing
+is refused for it.
+
+**Dropped.** Tying the lead fans' sagitta (`vlead::FAN_SAGITTA`, already
+2.5 um, about 12 chords for a 1 mm lead) to the setting, and posting the XY
+lead as one G2/G3: the leads are proved on their chords on the replayed
+grid, and both change what that proof reads.

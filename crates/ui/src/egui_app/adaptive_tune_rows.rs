@@ -15,6 +15,9 @@ pub(super) type AdaptiveDraft<'a> = (&'a mut AdaptiveMethod, &'a mut AdaptiveTro
 /// end mills.
 const RADIUS_SEED: f64 = 0.5;
 
+/// The tolerance a new smoothing setting starts at (mm): the default.
+const SMOOTHING_SEED: f64 = camcraft_app::machining2d::SMOOTH_WIDTH_ERR;
+
 /// The Passes rows of 2D Adaptive.
 pub(super) fn passes_rows(ui: &mut Ui, u: Unit, method: AdaptiveMethod, t: &mut AdaptiveTune) {
     min_radius_row(ui, u, t);
@@ -43,6 +46,14 @@ pub(super) fn steered_passes_rows(ui: &mut Ui, u: Unit, t: &mut AdaptiveTune) {
     hint(ui, "radius of the vertical arc into and out of the cut; 0 is a straight descent");
     auto_opt(ui, "XY lead radius", "Default radius", &mut t.xy_lead, "0.1 D (or 0.9 of the minimum radius)", 0.0, |ui, v| num(ui, u, v));
     hint(ui, "radius of the quarter-circle lead into and out of a cut in the plane; 0 is no XY arcs");
+    let mut smooth = !t.smoothing_off;
+    check_row(ui, "Path smoothing", &mut smooth);
+    t.smoothing_off = !smooth;
+    hint(ui, "posts the cutting passes as long lines and arcs: far fewer moves; off posts the planner's own short steps");
+    if smooth {
+        auto_opt(ui, "Path smoothing tolerance", "Default tolerance", &mut t.smoothing, "0.05 mm (2 thou)", SMOOTHING_SEED, |ui, v| num(ui, u, v));
+        hint(ui, "the most the smoothing may change the width of cut; 2 to 5 thou (0.05 to 0.13 mm) is typical");
+    }
 }
 
 /// The Feeds row: the links' own feed.

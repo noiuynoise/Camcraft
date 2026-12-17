@@ -376,6 +376,15 @@ pub enum ParamsDto {
         /// XY lead radius (mm), in and out; absent is the default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         xy_lead_radius: Option<f64>,
+        /// The smoothing tolerance of the posted cutting walk (mm): the
+        /// most the smoothing may change the width of cut; absent is the
+        /// default 0.05 mm, every earlier file - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path_smoothing_tolerance: Option<f64>,
+        /// Path smoothing off: written only as `false`; absent smooths,
+        /// every earlier file - no version step.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path_smoothing: Option<bool>,
         /// The optimal load as a width ae (mm); absent reads `optimal_load`
         /// (ae/D), every earlier file - no version step.
         #[serde(default, skip_serializing_if = "Option::is_none")]

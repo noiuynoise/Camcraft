@@ -128,6 +128,7 @@ impl AdaptiveTune {
         None
     }
 
+
     /// Why the asked lift cannot be flown with `room` mm between the cut
     /// top and the clearance plane: links that cross step up to
     /// [`LIFT_RUNGS`] times it, all of them feeds.
@@ -206,6 +207,20 @@ mod tests {
         assert_eq!(t, AdaptiveTune::NONE);
         assert_eq!((t.refusal(), t.lift_refusal(0.0)), (None, None));
         assert_eq!((t.lift(), LIFT_RUNGS * t.lift()), (0.3, 1.5));
+    }
+
+    /// The smoothing tolerance is held to its range (2 to 5 thou is
+    /// typical); off needs no tolerance.
+    #[test]
+    fn a_smoothing_tolerance_is_held_to_its_range() {
+        let t = |v: f64| AdaptiveTune { smoothing: Some(v), ..AdaptiveTune::NONE };
+        for v in [f64::NAN, 0.0, -0.01, 0.0005, 0.26] {
+            assert!(t(v).refusal().is_some_and(|w| w.starts_with("smoothing tolerance")), "{v}");
+        }
+        for v in [0.001, 0.0508, 0.127, 0.25] {
+            assert_eq!(t(v).refusal(), None, "{v}");
+        }
+        assert_eq!(AdaptiveTune { smoothing_off: true, ..AdaptiveTune::NONE }.refusal(), None);
     }
 
     #[test]
