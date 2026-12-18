@@ -96,6 +96,13 @@ impl Raster {
         self.wall = std::rc::Rc::new(self.wall.iter().zip(&a).map(|(&w, &o)| w && !o).collect());
     }
 
+    /// The cells inside `wall` that hold no stock read wall (#5568: a
+    /// route's walls widened by a margin).
+    pub(super) fn close(&mut self, wall: &Region) {
+        let a = self.fill(wall);
+        self.wall = std::rc::Rc::new(self.wall.iter().zip(&a).zip(&self.cells).map(|((&w, &c), &s)| w || (c && !s)).collect());
+    }
+
     /// What the rim sample at `p` stands in (off the grid: wall).
     #[inline]
     fn rim(&self, p: Point2) -> crate::quality::Rim {
@@ -217,6 +224,12 @@ impl Raster {
     /// Does a cell stand here that `other` has cleared (two cuts compared)?
     pub(super) fn stands_over(&self, other: &Raster) -> bool {
         self.cells.len() != other.cells.len() || self.cells.iter().zip(&other.cells).any(|(&a, &b)| a && !b)
+    }
+
+    /// The centres of the material cells standing (a test's picture).
+    #[cfg(test)]
+    pub(super) fn standing_at(&self) -> Vec<Point2> {
+        self.cells.iter().enumerate().filter(|c| *c.1).map(|c| self.center(c.0)).collect()
     }
 
     /// Material cells standing (the progress yardstick of a round).

@@ -68,9 +68,15 @@ pub(super) fn roughing2d_pane(
         }
         // #3316: the shared pass-order row; the kinds that own it pass it.
         if let Some(s) = pass_start {
-            super::pass_start_row::pass_start_row(ui, tag, s);
+            // #6102: 2D Adaptive's hover text also says what its Auto does.
+            if troch.is_some() {
+                super::pass_start_row::adaptive_pass_start_row(ui, tag, s);
+            } else {
+                super::pass_start_row::pass_start_row(ui, tag, s);
+            }
             // #3355: the Trochoidal loops have no ring order; said by name.
-            if trochoidal && *s != camcraft_app::machining2d::PassStart::Auto {
+            // #6102: Outside enters an open edge from the air, not refused.
+            if trochoidal && *s == camcraft_app::machining2d::PassStart::Inside {
                 consequence(ui, super::pass_start_row::TROCH_PASS_START_REFUSED);
             }
         }

@@ -72,6 +72,9 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             // #6030: the station budget stopped before this rapid was
             // judged. It holds the post, and it is not a stock hit.
             Warning::RapidNotJudged { .. } => (233, false),
+            // #6102: a piece a zone plan left uncut - advisory; each piece
+            // is its own line (never folded: each names its own piece).
+            Warning::AreaLeftUncut { .. } => (234, false),
             // A lathe holder's rub (#369) splits part from stock too.
             Warning::HolderHit { part, .. } => (212 + *part as u8, false),
         }
@@ -108,13 +111,15 @@ pub fn fold_warnings_located(warnings: &[Warning]) -> Vec<(String, Option<usize>
             | Warning::EntryStandIn { at, .. }
             | Warning::PlungeIntoStock { at }
             | Warning::StandInDive { at, .. }
-            | Warning::EngagementExceeded { at, .. } => *at,
+            | Warning::EngagementExceeded { at, .. }
+            | Warning::AreaLeftUncut { at, .. } => *at,
         }
     }
     let mut lines: Vec<(String, Option<usize>)> = Vec::new();
     let mut groups: Vec<((u8, bool), usize, usize)> = Vec::new();
     for w in warnings {
-        match groups.iter_mut().find(|g| g.0 == key(w)) {
+        let own_line = matches!(w, Warning::AreaLeftUncut { .. });
+        match groups.iter_mut().find(|g| g.0 == key(w) && !own_line) {
             Some(g) => {
                 g.1 += 1;
                 g.2 = last_move(w);

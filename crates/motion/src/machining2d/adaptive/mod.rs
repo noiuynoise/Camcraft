@@ -42,6 +42,9 @@ mod air_chain;
 mod air_links;
 mod air_rings;
 mod air_uncross;
+// #5568, #6102: the open-edge plan by zones, and its adapter.
+mod air_zones;
+pub(crate) mod zones;
 mod budget;
 mod conform;
 mod core;
@@ -86,6 +89,10 @@ pub(crate) use troch_plan::{plan as plan_trochoid, seed as trochoid_seed};
 
 pub(crate) use lift::Travel;
 pub(crate) use air_rings::plan_from_air;
+pub(crate) use air_zones::air_zones;
+pub(crate) use zones::Ask as ZoneAsk;
+pub(crate) use zones::WINDOW_PER_R as ZONE_WINDOW_PER_R;
+pub(crate) use zones::Loops as ZoneLoops;
 pub(crate) use lift_link::Return;
 pub(crate) use loops::boundary_dist;
 pub(crate) use medial::{Spine, spine as medial_spine};
@@ -117,7 +124,7 @@ const SPIRAL_STEPS: [f64; 11] = [1.0, 0.85, 0.7, 0.55, 0.45, 0.35, 0.28, 0.22, 0
 pub(crate) const OVERLOAD_CAP: f64 = 2.0;
 
 /// A contact standing for less than this load (ae/D) is a graze.
-const BITE_LOAD: f64 = 0.005;
+pub(crate) const BITE_LOAD: f64 = 0.005;
 
 /// Rounds are capped (the Prime Directive's "never hang").
 const MAX_ROUNDS: usize = 3000;
@@ -355,3 +362,7 @@ mod tests;
 mod lift_tests;
 #[cfg(test)]
 mod troch_tests;
+#[cfg(test)]
+mod air_zones_tests;
+#[cfg(test)]
+mod air_zones_dump;

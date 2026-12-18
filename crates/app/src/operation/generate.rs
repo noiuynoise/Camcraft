@@ -44,6 +44,19 @@ pub fn strategy_fallback(path: &Toolpath) -> Option<Warning> {
     Some(Warning::StrategyFallback { at, areas, cause })
 }
 
+/// #6102: each piece of the area a 2D Adaptive zone plan from the air
+/// left uncut (no legal cutter position of the plan reaches it) - one advisory
+/// warning per piece, named by its place, Z, width and the tool: never
+/// silently.
+#[must_use]
+pub fn area_left_uncut(path: &Toolpath) -> Vec<Warning> {
+    let at = path.moves.iter().position(|m| m.kind != crate::cl::MoveKind::Rapid).unwrap_or(0);
+    crate::machining2d::left_uncut_pieces(&path.notes)
+        .into_iter()
+        .map(|p| Warning::AreaLeftUncut { at, x_mm: p.x, y_mm: p.y, z_mm: p.z, width_mm: p.width, tool_mm: p.tool, leave_mm: p.leave })
+        .collect()
+}
+
 /// #3748: the start-side pass whose user selected a Helix, Ramp or Plunge
 /// lead-in where the Arc entry from the air applies - one advisory
 /// warning that names the selected type, the recommended Arc and the
@@ -124,6 +137,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
         rotary_axis,
         part_solid,
         around_part,
+        open_band,
         mut keep_parts,
         mut neighbour_parts,
         mut area,
@@ -1340,6 +1354,39 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                     .flatten(),
                 around_part: around_band,
             };
+            // #6102: under Auto the plain planners (no rest pass, no "Do
+            // not touch" items) plan an area open past the stock edge
+            // from the air, as Outside does, where that plan passes every
+            // gate; the outline is read for that only, and `side` stays
+            // Auto with no stock, so every other plan is the Auto one.
+            // An open-edge band or blind slot (#1735) keeps the Auto plan:
+            // its walls and the stock plus the extension bound the cut,
+            // and a plan from the air leaves them past the stock edge.
+            let air_stock = (rest.is_none() && *pass_start == machining2d::PassStart::Auto && !around_band && !open_band && avoid_spec.is_none())
+                .then(|| super::pass_start_stock::footprint(stock_region.as_ref(), frame.as_ref(), stock_facets.as_deref(), &src, &params, &material))
+                .flatten();
+            // #6102 review: a part that stands past the stock outline is
+            // no air. Its shadow from the floor up joins the outline the
+            // air plans read (Outside's `side.stock`, Auto's `air_stock`)
+            // and leaves the area; the verdicts read it grown by the stock
+            // to leave. No part past the stock: everything as it was.
+            let part_fold = match side.stock.as_ref().or(air_stock.as_ref()).filter(|_| !around_band) {
+                Some(outline) => {
+                    let own = part_solid.then_some(&m_gen.facets[..]);
+                    let shadow = super::adaptive_part_air::shadow(own, &keep_parts, &neighbour_parts, frame.as_ref(), pp.bottom_z)?;
+                    machining2d::part_air(&region, outline, &shadow)?
+                }
+                None => None,
+            };
+            let (region, side, air_stock, relieved_region) = match &part_fold {
+                Some(fold) => (
+                    fold.region.clone(),
+                    machining2d::StartSide { stock: side.stock.as_ref().map(|_| fold.outline.clone()), ..side },
+                    air_stock.as_ref().map(|_| fold.outline.clone()),
+                    relieved_region.difference(&fold.out)?,
+                ),
+                None => (region, side, air_stock, relieved_region),
+            };
             // #1509 / #1588: the method picks the planner; both cut the same
             // region, the one the op's source and boundary settings give.
             // #1446: a rest pass reads the stock that the earlier
@@ -1359,31 +1406,43 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             } else {
                 (Vec::new(), Vec::new())
             };
-            let adaptive = |pp: &PocketParams| match (rest, method, avoid_spec.as_ref()) {
-                (Some(r), _, _) => machining2d::rest_adaptive_previous(&region, pp, r, ahead_cols.as_ref()),
-                (None, machining2d::AdaptiveMethod::Spiral, Some(spec)) => {
-                    machining2d::adaptive_spiral_avoid_on(&region, pp, spec, corner_relief, &side)
-                }
-                (None, machining2d::AdaptiveMethod::Spiral, None) => {
-                    machining2d::pocket_started_on(&region, pp, &holes, corner_relief, &side)
-                }
-                // #1733: the loops are arcs already; the option is
-                // refused by name, never ignored (`sane` says it first).
-                (None, machining2d::AdaptiveMethod::Trochoidal, _) if *blend_turns => Err(GenError::Invalid(
-                    "arc turns at corners are not available with the Trochoidal method".into(),
-                )),
-                (None, machining2d::AdaptiveMethod::Trochoidal, Some(spec)) => {
-                    machining2d::adaptive_trochoidal_avoid(&region, pp, troch, spec)
-                }
-                (None, machining2d::AdaptiveMethod::Trochoidal, None) => {
-                    machining2d::adaptive_trochoidal_with(&region, pp, troch)
+            // #6102: a zone plan from the air comes with the air its moves
+            // sweep past the stock (`WithAir`); every other plan with none.
+            let adaptive = |pp: &PocketParams| -> Result<machining2d::WithAir, GenError> {
+                let plain = |t: Result<crate::cl::Toolpath, GenError>| t.map(|t| (t, false));
+                match (rest, method, avoid_spec.as_ref()) {
+                    (Some(r), _, _) => plain(machining2d::rest_adaptive_previous(&region, pp, r, ahead_cols.as_ref())),
+                    (None, machining2d::AdaptiveMethod::Spiral, Some(spec)) => {
+                        plain(machining2d::adaptive_spiral_avoid_on(&region, pp, spec, corner_relief, &side))
+                    }
+                    (None, machining2d::AdaptiveMethod::Spiral, None) => {
+                        machining2d::adaptive_op_spiral(&region, pp, &holes, corner_relief, &side, air_stock.as_ref())
+                    }
+                    // #1733: the loops are arcs already; the option is
+                    // refused by name, never ignored (`sane` says it first).
+                    (None, machining2d::AdaptiveMethod::Trochoidal, _) if *blend_turns => Err(GenError::Invalid(
+                        "arc turns at corners are not available with the Trochoidal method".into(),
+                    )),
+                    // #6102: Outside enters an open edge from the air; the
+                    // keep-out planner keeps its bores and says so.
+                    (None, machining2d::AdaptiveMethod::Trochoidal, Some(spec)) => {
+                        plain(machining2d::adaptive_trochoidal_avoid(&region, pp, troch, spec).map(|mut t| {
+                            if *pass_start == machining2d::PassStart::Outside {
+                                t.notes.push(machining2d::TROCHOIDAL_AVOID_OUTSIDE_NOTE.to_owned());
+                            }
+                            t
+                        }))
+                    }
+                    (None, machining2d::AdaptiveMethod::Trochoidal, None) => {
+                        machining2d::adaptive_op_trochoidal(&region, pp, troch, &side, air_stock.as_ref())
+                    }
                 }
             };
-            let mut path = adaptive(&pp)?;
+            let (mut path, mut air) = adaptive(&pp)?;
             if let Some(m) = carry_need!(&relieved_region, &path) {
                 pp.links.approach.material_top = Some(m);
                 lk = pp.links;
-                path = adaptive(&pp)?;
+                (path, air) = adaptive(&pp)?;
             }
             // #1446 / #3355: the rest pass keeps its own order; a pass
             // start choice is named as not used, never dropped silently.
@@ -1391,8 +1450,23 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
                 super::predrilled_entry::say(&mut path, vec![machining2d::PASS_START_REST_NOTE.to_owned()]);
             }
             super::predrilled_entry::say(&mut path, hole_notes);
+            if open_band && rest.is_none() && *pass_start == machining2d::PassStart::Auto {
+                super::predrilled_entry::say(&mut path, vec![format!("adaptive: {}", super::open_band::ADAPTIVE_AUTO_IN_BAND)]);
+            }
             relief_zones = zones;
-            (relieved_region, path)
+            // #6102: the verdicts read the air a zone plan sweeps past the
+            // stock as open beside the region; its open edge is no wall.
+            // Inside the stock the region keeps every wall.
+            // The air is built from the inputs only (the region and the
+            // stock outline), never from the planner's own areas: the
+            // region grown by the zone plan's reach, outside the stock.
+            // A part past the stock is read grown by the stock to leave.
+            let outline = match &part_fold {
+                Some(fold) => Some(fold.verify_outline(*stock_to_leave)?),
+                None => side.stock.clone().or_else(|| air_stock.clone()),
+            };
+            let verified = machining2d::zone_verify_region(relieved_region, outline.as_ref(), air, d * 0.5, *stock_to_leave)?;
+            (verified, path)
         }
         OpParams::Offset2D {
             stepover,
@@ -4977,6 +5051,8 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // #3035: Adaptive areas cut by Offset rings - a warning, not
             // only a note; advisory (the rings are verified above).
             warns.extend(strategy_fallback(&path));
+            // #6102: pieces a zone plan left uncut - advisory, one each.
+            warns.extend(area_left_uncut(&path));
             // #3849: trochoidal clean-up passes that still exceed the
             // engagement limit - advisory (verified path, load risk).
             warns.extend(cleanup_engagement_warning(&path));
@@ -5166,6 +5242,7 @@ fn run_job_arms(job: GenJob) -> Result<(Toolpath, Vec<Warning>), GenError> {
             // Read on the world path: tilting chords the arcs, so its move
             // index is the one the returned path carries.
             warns.extend(strategy_fallback(&path_world));
+            warns.extend(area_left_uncut(&path_world));
             Ok((path_world, warns))
         }
     }
