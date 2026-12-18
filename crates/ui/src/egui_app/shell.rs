@@ -806,7 +806,9 @@ fn viewport_panel(
         }
         // The Boundary group's marks (M11.5 UX): role-coloured picked
         // edges, the edge a click would take, chain ends, machined side.
-        for m in crate::frame_cost::time("ui/viewport.boundary_marks", || crate::boundary_viz::boundary_marks(state, aspect)) {
+        // After them, the cleared side of a 2D Adaptive's picked loops.
+        let sides = crate::frame_cost::time("ui/viewport.loop_side_marks", || crate::loop_side_viz::loop_side_marks(state, aspect));
+        for m in crate::frame_cost::time("ui/viewport.boundary_marks", || crate::boundary_viz::boundary_marks(state, aspect)).into_iter().chain(sides) {
             ui.painter().line_segment(
                 [
                     egui::pos2(rx0 + m.a[0] * rw, ry0 + m.a[1] * rh),

@@ -73,6 +73,19 @@ fn a_feed_plunge_into_a_sub_cell_ridge_is_not_acquitted() {
 }
 
 #[test]
+fn a_centre_cut_plunge_into_a_sub_cell_ridge_is_not_acquitted() {
+    let plunge = vec![Warning::CenterCutPlunge { at: 1 }];
+    let after = |x: f64, thin: bool| {
+        let mut w = plunge.clone();
+        acquit_centre_cut(&descent(x, MoveKind::Plunge), &mut ridge(), 1.0, thin, &mut w);
+        w
+    };
+    assert_eq!(after(0.0, false), plunge, "the ridge stands under the tool");
+    assert!(after(-2.0, false).is_empty(), "the faced floor beside it is open");
+    assert_eq!(after(-2.0, true), plunge, "thin stock no grid holds: the word stands");
+}
+
+#[test]
 fn an_undercut_plunge_into_a_sub_cell_ridge_is_not_acquitted() {
     // A 4 mm T-slot head, 2 mm high, on a 2 mm neck.
     let tool = crate::undercut::cutter(ToolKind::TSlot, 4.0, 2.0, 2.0, 20.0, 0.0);

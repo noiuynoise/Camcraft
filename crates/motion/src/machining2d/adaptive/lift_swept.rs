@@ -7,7 +7,7 @@
 //! already cut: proved square by square (a quadtree over the disc; the
 //! distance to a segment set is 1-Lipschitz, so a square whose center
 //! is within the bound less its half-diagonal is covered whole), and
-//! refused where the proof does not close at [`MIN_SIDE`] - never
+//! refused where the proof does not close at `swept_proof::MIN_SIDE` - never
 //! sampled. Point-to-segment distance and the uniform grid broad phase
 //! are textbook computational geometry (O'Rourke, "Computational
 //! Geometry in C"; de Berg et al., "Computational Geometry", quadtrees).
@@ -15,9 +15,12 @@
 
 use std::collections::HashMap;
 
-use crate::geo2d::Point2;
+use crate::geo2d::{Point2, Region};
+use crate::machining2d::arcs::{ARC_FIT_TOL, Seg, fit_arcs};
+use crate::verify::LINK_SIDE_FILM;
 
 use super::lift_split::seg_dist;
+use super::swept_proof::Proof;
 
 /// What the cut the verifier reads may stand off its planned chord
 /// (mm): the adaptive arc fit (`arcs::ARC_FIT_TOL / 4`, 2.5 um) and the
@@ -25,33 +28,31 @@ use super::lift_split::seg_dist;
 /// 10 um, inside the arc); the output lattice (1e-6) is far under it.
 pub(super) const FIT: f64 = 0.0125;
 
+/// The same of a chord the arc fit posts as the line it is (`fit_arcs`): the
+/// verifier reads it exactly. The fit's tolerance (a quarter of
+/// `ARC_FIT_TOL`), for a line that is fitted after all in a longer walk, and
+/// as much again, so that a link proved here is strictly inside V1 (mm).
+const LINE_FIT: f64 = 0.5 * ARC_FIT_TOL;
+
 /// The landing disc proved is the cutter's less this (mm): the gouge
 /// tolerance every disc reading of the mill laws grants the rim
 /// (`verify::rapids`, the footprint of radius `r - gouge_tol`).
 pub(super) const EDGE: f64 = 0.01;
 
-/// The smallest square the proof divides to (mm, its side; half-diagonal
-/// 0.7 um): what is not proved by then is refused. `FIT` is past `EDGE`,
-/// so a landing ON an earlier cut's own path is not proved by that cut
-/// alone - the stock about it must have been swept by its neighbours
-/// too, as it is anywhere but along a wall.
-const MIN_SIDE: f64 = 0.001;
-
-/// Most squares one proof may open; past it the landing is refused.
-const MAX_SQUARES: usize = 4_000_000;
-
 /// The segments cut so far by a cutter of radius `r`.
 #[derive(Clone, Debug)]
 pub(super) struct Swept {
-    r: f64,
-    segs: Vec<(Point2, Point2)>,
+    pub(super) r: f64,
+    pub(super) segs: Vec<(Point2, Point2)>,
+    /// Is the segment posted as a line?
+    line: Vec<bool>,
     /// Segment indices by the `r`-sized buckets their boxes meet.
     grid: HashMap<(i64, i64), Vec<u32>>,
 }
 
 impl Swept {
     pub(super) fn new(r: f64) -> Self {
-        Swept { r: if r.is_finite() && r > 0.0 { r } else { 0.0 }, segs: Vec::new(), grid: HashMap::new() }
+        Swept { r: if r.is_finite() && r > 0.0 { r } else { 0.0 }, segs: Vec::new(), line: Vec::new(), grid: HashMap::new() }
     }
 
     fn bucket(&self, v: f64) -> i64 {
@@ -66,7 +67,8 @@ impl Swept {
         }
         let one = pts.first().map(|&p| [p, p]);
         let pairs = pts.windows(2).map(|w| (w[0], w[1])).chain(one.iter().filter(|_| pts.len() == 1).map(|w| (w[0], w[1])));
-        for (a, b) in pairs {
+        let lines = posted_lines(pts);
+        for (k, (a, b)) in pairs.enumerate() {
             if !(a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite()) {
                 continue;
             }
@@ -80,6 +82,7 @@ impl Swept {
                 continue;
             }
             self.segs.push((a, b));
+            self.line.push(lines.get(k).copied().unwrap_or(true));
             for ix in x0..=x1 {
                 for iy in y0..=y1 {
                     self.grid.entry((ix, iy)).or_default().push(id);
@@ -88,14 +91,28 @@ impl Swept {
         }
     }
 
-    /// Is a cut segment within `lim` (at most `r`) of `q`?
-    fn near(&self, q: Point2, lim: f64) -> bool {
+    /// The distance from `q` to segment `i`; `link`: less what a line's cut
+    /// reaches past an arc's ([`LINE_FIT`] against [`FIT`]).
+    pub(super) fn to_seg(&self, q: Point2, i: usize, link: bool) -> f64 {
+        let credit = if link && self.line.get(i) == Some(&true) { FIT - LINE_FIT } else { 0.0 };
+        self.segs.get(i).map_or(f64::INFINITY, |s| seg_dist(q, s.0, s.1) - credit)
+    }
+
+    /// Is a cut segment within `lim` (at most `r - FIT`) of `q` by
+    /// [`Self::to_seg`]? `hint`: the last segment that was, tried first.
+    pub(super) fn near(&self, q: Point2, lim: f64, hint: &mut usize, link: bool) -> bool {
+        let hit = |i: usize| self.to_seg(q, i, link) <= lim;
+        if hit(*hint) {
+            return true;
+        }
         let (bx, by) = (self.bucket(q.x), self.bucket(q.y));
         (-1..=1).any(|dx| {
             (-1..=1).any(|dy| {
                 self.grid
                     .get(&(bx.saturating_add(dx), by.saturating_add(dy)))
-                    .is_some_and(|ids| ids.iter().any(|&i| self.segs.get(i as usize).is_some_and(|s| seg_dist(q, s.0, s.1) <= lim)))
+                    .and_then(|ids| ids.iter().map(|&i| i as usize).find(|&i| hit(i)))
+                    .inspect(|&i| *hint = i)
+                    .is_some()
             })
         })
     }
@@ -103,36 +120,67 @@ impl Swept {
     /// Is the whole disc of radius `rad` at `c` cut already - every
     /// point of it within `r - FIT` of a cut segment? Proved, or `false`.
     pub(super) fn covers(&self, c: Point2, rad: f64) -> bool {
+        self.proved(c, c, rad, None, false)
+    }
+
+    /// May a floor link run from `a` to `b`? Every point of its swept disc,
+    /// less [`LINK_SIDE_FILM`], is cut already or off `stock`: the one
+    /// definition of a clear link, the verifier's law V1 reads the same film.
+    pub(super) fn link_clear(&self, a: Point2, b: Point2, stock: &Region) -> bool {
+        self.proved(a, b, self.r - LINK_SIDE_FILM, Some(stock), true)
+    }
+
+    /// May a rapid come down at `c`? The disc a rapid is judged with
+    /// ([`EDGE`] under the cutter's) is cut already or off `stock`.
+    pub(super) fn column_clear(&self, c: Point2, stock: &Region) -> bool {
+        self.proved(c, c, self.r - EDGE, Some(stock), false)
+    }
+
+    /// Is the whole square cell of side `h` about `c` cut already? Read off
+    /// its centre, so `false` says only that it is not proved.
+    pub(super) fn cell_cut(&self, c: Point2, h: f64, hint: &mut usize) -> bool {
+        let lim = self.r - FIT - h * std::f64::consts::FRAC_1_SQRT_2;
+        lim > 0.0 && self.near(c, lim, hint, true)
+    }
+
+    /// Is each point of the capsule of radius `rad` about `a -> b` within
+    /// `r - FIT` of a cut segment, or off `stock` (`None`: all is stock)?
+    /// `link`: lines are credited with their whole cut.
+    fn proved(&self, a: Point2, b: Point2, rad: f64, stock: Option<&Region>, link: bool) -> bool {
         let lim = self.r - FIT;
-        if !(c.x.is_finite() && c.y.is_finite() && rad.is_finite() && rad >= 0.0 && lim > 0.0) {
+        if !(a.x.is_finite() && a.y.is_finite() && b.x.is_finite() && b.y.is_finite() && rad.is_finite() && rad >= 0.0 && lim > 0.0) {
             return false;
         }
-        let mut open = vec![(c, rad.max(0.5 * MIN_SIDE))];
-        let mut spent = 0usize;
-        while let Some((p, half)) = open.pop() {
-            spent += 1;
-            if spent > MAX_SQUARES {
-                return false;
-            }
-            // Wholly off the disc: nothing of it to prove.
-            let off = ((p.x - c.x).abs() - half).max(0.0).hypot(((p.y - c.y).abs() - half).max(0.0));
-            if off > rad {
-                continue;
-            }
-            let diag = half * std::f64::consts::SQRT_2;
-            if lim > diag && self.near(p, lim - diag) {
-                continue;
-            }
-            if 2.0 * half <= MIN_SIDE {
-                return false;
-            }
-            let q = 0.5 * half;
-            for (sx, sy) in [(-q, -q), (q, -q), (-q, q), (q, q)] {
-                open.push((Point2::new(p.x + sx, p.y + sy), q));
+        Proof::new(self, (a, b, rad), lim, stock, link).holds()
+    }
+
+    /// The segments in the buckets within `reach` of `q`, each once.
+    pub(super) fn about(&self, q: Point2, reach: f64) -> Vec<u32> {
+        let (x0, x1) = (self.bucket(q.x - reach), self.bucket(q.x + reach));
+        let (y0, y1) = (self.bucket(q.y - reach), self.bucket(q.y + reach));
+        let mut v: Vec<u32> = (x0..=x1).flat_map(|x| (y0..=y1).map(move |y| (x, y))).filter_map(|k| self.grid.get(&k)).flatten().copied().collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+}
+
+/// Per chord of the walk `pts`: does the arc fit of a posted level (a
+/// quarter of `ARC_FIT_TOL`) leave it the line it is?
+fn posted_lines(pts: &[Point2]) -> Vec<bool> {
+    let mut out = Vec::with_capacity(pts.len());
+    for seg in fit_arcs(pts, 0.25 * ARC_FIT_TOL) {
+        match seg {
+            Seg::Line(to) => out.extend(to.iter().map(|_| true)),
+            Seg::Arc { to, .. } => {
+                out.push(false);
+                while pts.get(out.len()).is_some_and(|&p| p != to) {
+                    out.push(false);
+                }
             }
         }
-        true
     }
+    out
 }
 
 #[cfg(test)]
@@ -203,7 +251,7 @@ mod tests {
         // ... the swept stock does not, and the return is refused.
         assert!(!swept.covers(land, r - EDGE));
         let bite = crate::load::deg_at_rim(0.005, 10.0, rim);
-        let law = |swept| LinkLaw { ras: &ras, center: &center, links: &[], swept, r, rim, step: 0.5, bite, orbit: (p(0.0, 0.0), 0.0) };
+        let law = |swept| LinkLaw { ras: &ras, center: &center, links: &[], swept, stock: None, r, rim, step: 0.5, bite, orbit: (p(0.0, 0.0), 0.0), lift: super::super::lift::MICROLIFT };
         assert_eq!(law(&swept).high(&piece), None, "a rapid onto the wall strip");
         // The strip cut (the lap at y = 9 walked): the same return stands.
         let mut after = swept.clone();
@@ -251,11 +299,12 @@ mod tests {
             center: &center,
             links: &[],
             swept: &swept,
-            r,
+            stock: None, r,
             rim,
             step: 0.5,
             bite: crate::load::deg_at_rim(0.005, 10.0, rim),
             orbit: (p(0.0, 0.0), 0.0),
+            lift: super::super::lift::MICROLIFT,
         };
         let at = p(30.0, 8.96);
         let Some(ret) = law.find(at, &[at, p(28.0, 8.96)], &piece, None) else { panic!("a legal low return") };

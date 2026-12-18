@@ -16,6 +16,7 @@ mod do_not_touch;
 mod edit;
 mod field_refusal;
 mod gates;
+mod stock_contour_gate;
 mod generate;
 mod geometry;
 mod meta;

@@ -79,6 +79,11 @@ fn append(mut joined: Toolpath, next: Toolpath, link_z: f64) -> Toolpath {
         c.last = c.last.saturating_add(base);
         c
     }));
+    joined.roles.extend(next.roles.into_iter().map(|mut r| {
+        r.first = r.first.saturating_add(base);
+        r.last = r.last.saturating_add(base);
+        r
+    }));
     joined.breaks.extend(next.breaks);
     for note in next.notes {
         if !joined.notes.contains(&note) {

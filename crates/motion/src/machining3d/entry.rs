@@ -235,7 +235,7 @@ pub fn pocket3d_air_split(
         // #1015: the air leg stands in front of the material leg's ghost.
         Err(e) => return Err(e.after_moves(&moves)),
     }
-    let path = Toolpath {
+    let path = Toolpath { roles: Vec::new(),
         moves,
         cycles: Vec::new(),
         notes,
@@ -385,7 +385,7 @@ pub(super) fn run_rest_with(
         // #1015: the coarse ladder stands in front of the rest leg's ghost.
         Err(e) => return Err(e.after_moves(&moves)),
     }
-    let path = Toolpath {
+    let path = Toolpath { roles: Vec::new(),
         moves,
         cycles: Vec::new(),
         notes,

@@ -124,7 +124,7 @@ pub(crate) fn ask(state: &State, mods: Mods) -> Ask {
         // #701 / #1448: accept faces, edges and vertices while keeping the
         // toolbar's own pick mode untouched.
         PickKinds { faces: true, edges: true, points: true, centres: false }
-    } else if state.boundary_pick.is_some() {
+    } else if state.boundary_pick.is_some() || crate::stock_contour_pick::collecting(state) {
         // #1727: an armed boundary row takes faces AND edges whatever the
         // toolbar's pick mode - in Faces mode it took faces only, so no
         // edge could ever bound the cut.
@@ -198,6 +198,7 @@ fn drafts_collecting(state: &State) -> bool {
         || crate::start_exit_pick::collecting(state)
         // #6098: the first click toggled the hole; the second keeps it.
         || crate::hole_pick::collecting(state)
+        || crate::stock_contour_pick::collecting(state)
         || state.locate_pick.is_some()
         || state.wire_sync.armed
         || state.points_pick.is_some()
@@ -260,6 +261,10 @@ pub(crate) fn click(state: &mut State, p: [f32; 2], mods: Mods) {
         return;
     };
     let pick = GeoSel { entity: found.entity, feature };
+    if crate::stock_contour_pick::collecting(state) {
+        crate::stock_contour_pick::take(state, pick, mods); // the stock contour of a 2D Adaptive
+        return;
+    }
     if crate::measure_pick::collecting(state) {
         crate::measure_pick::take(state, pick); // #5176: read only, never the selection
         return;

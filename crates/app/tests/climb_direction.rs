@@ -213,6 +213,7 @@ fn first_in_solid(t: &Toolpath) -> Option<Point3> {
 
 fn adaptive2d(climb: bool) -> OpParams {
     OpParams::Adaptive2D {
+        tune: Default::default(),
         rest: None,
         blend_radius: None,
         links: camcraft_app::links::Links::PLANAR,
@@ -236,6 +237,7 @@ fn adaptive2d(climb: bool) -> OpParams {
         corner_relief: Default::default(),
         pass_start: Default::default(),
         picks: Default::default(),
+        loops: Default::default(),
     }
 }
 

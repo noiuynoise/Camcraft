@@ -76,7 +76,7 @@ pub(super) fn seat(center: &Region, p: &PocketParams, holes: &[PreHole], start: 
         )));
     };
     let tess = triangle_about(h.at, 0.01)?;
-    Ok(Ok(EntryRoom { seed: h.at, clear: clear - 1e-6, helix_r: 0.0, tess }))
+    Ok(Ok(EntryRoom { seed: h.at, clear: clear - 1e-6, helix_r: 0.0, tess, in_air: false }))
 }
 
 /// The Adaptive passes of `pocket_hsm_start::adaptive_passes_from`, seated

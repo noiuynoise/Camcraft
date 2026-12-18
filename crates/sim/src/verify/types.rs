@@ -211,6 +211,11 @@ pub struct VerifyContext<'a> {
     /// `None` - every prism stock and every kind that names none - keeps
     /// the law silent and every stored verdict byte-identical.
     pub thin_stock: Option<super::thin_stock::ThinStock<'a>>,
+    /// Whether the tool cuts at its centre (law (d5), V2): `Some(false)`
+    /// arms the check that no axial feed plunge enters standing stock;
+    /// `None` - the tool is not stated - keeps the law silent and every
+    /// stored verdict byte-identical.
+    pub center_cutting: Option<bool>,
 }
 
 /// The inert tool of [`VerifyContext::default`].
@@ -254,6 +259,7 @@ impl Default for VerifyContext<'_> {
             corner_reliefs: &[],
             plunge_stepdown: None,
             thin_stock: None,
+            center_cutting: None,
         }
     }
 }

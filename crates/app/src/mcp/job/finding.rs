@@ -14,6 +14,8 @@ pub(in crate::mcp) fn finding(op: &str, w: &Warning) -> Value {
         Warning::HolderHit { at, .. } => ("holder_hit", *at),
         Warning::SweepHit { at, .. } => ("sweep_hit", *at),
         Warning::RapidInStock { at } => ("rapid_in_stock", *at),
+        Warning::FeedLinkInStock { at, .. } => ("feed_link_in_stock", *at),
+        Warning::AirDescentHitsStock { at, .. } => ("air_descent_hits_stock", *at),
         Warning::RapidNotJudged { at } => ("rapid_not_judged", *at),
         Warning::CenterCutPlunge { at } => ("center_cut_plunge", *at),
         Warning::RapidInPart { at } => ("rapid_in_part", *at),
@@ -37,6 +39,12 @@ pub(in crate::mcp) fn finding(op: &str, w: &Warning) -> Value {
         Warning::PlungeIntoStock { at } => ("plunge_into_stock", *at),
         Warning::StandInDive { at, .. } => ("stand_in_dive", *at),
         Warning::EngagementExceeded { at, .. } => ("engagement_exceeded", *at),
+        Warning::SetupStockAssumed { at } => ("setup_stock_assumed", *at),
+        Warning::StockDeclared { at } => ("stock_declared", *at),
+        Warning::AreaLeftUncut { at, .. } => ("area_left_uncut", *at),
+        Warning::CornerLeft { at, .. } => ("corner_left", *at),
+        Warning::SteeredStopped { at, .. } => ("steered_stopped", *at),
+        Warning::SteeredLaneClosed { at, .. } => ("steered_lane_closed", *at),
     };
     json!({
         "op": op,

@@ -28,6 +28,8 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         | Warning::ShankHit { at, .. }
         | Warning::SweepHit { at, .. }
         | Warning::RapidInStock { at }
+        | Warning::FeedLinkInStock { at, .. }
+        | Warning::AirDescentHitsStock { at, .. }
         | Warning::RapidNotJudged { at }
         | Warning::CenterCutPlunge { at }
         | Warning::RapidInPart { at }
@@ -55,8 +57,16 @@ pub fn moves_named(w: &Warning) -> [Option<usize>; 2] {
         // #3849: clean-up pass above the engagement limit.
         | Warning::EngagementExceeded { at, .. } => [Some(*at), None],
         // #3035: the fallback names areas in the notes, not one move;
-        // #3884: so do the stand-in entries; #5730: and the stand-in dives.
+        // #3884: so do the stand-in entries; #5730: and the stand-in dives;
+        // #6102: a piece left uncut is a place no move reaches.
         Warning::RestUnjudged { .. }
+        // The assumed stock contour is no one move's matter.
+        | Warning::SetupStockAssumed { .. }
+        | Warning::StockDeclared { .. }
+        | Warning::AreaLeftUncut { .. }
+        | Warning::CornerLeft { .. }
+        | Warning::SteeredStopped { .. }
+        | Warning::SteeredLaneClosed { .. }
         | Warning::StrategyFallback { .. }
         | Warning::EntryStandIn { .. }
         | Warning::StandInDive { .. } => [None, None],

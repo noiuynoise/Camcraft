@@ -143,7 +143,8 @@ fn the_trochoidal_slot_passes_tab_locks_auto_and_explains_the_loop_order() {
 }
 
 /// #3355: 2D Adaptive has the same row; under the Trochoidal method a
-/// forced order is said refused by name, never dropped in silence.
+/// forced Inside is said refused by name, never dropped in silence;
+/// Outside is not refused (#6102).
 #[test]
 fn the_adaptive_twin_offers_pass_start_and_says_the_trochoidal_refusal() {
     let mut harness = passes_of(OpType::Adaptive2D);
@@ -163,6 +164,12 @@ fn the_adaptive_twin_offers_pass_start_and_says_the_trochoidal_refusal() {
     }
     harness.run();
     assert_eq!(harness.query_all_by_label(TROCH_PASS_START_REFUSED).count(), 1, "Trochoidal says the refusal");
+    // #6102: Outside is entered from the air under Trochoidal: no refusal.
+    if let OpParams::Adaptive2D { pass_start, .. } = &mut harness.state_mut().state.op_ui.params {
+        *pass_start = PassStart::Outside;
+    }
+    harness.run();
+    assert_eq!(harness.query_all_by_label(TROCH_PASS_START_REFUSED).count(), 0, "Trochoidal takes Outside");
 }
 
 /// #3360 x #2830: a Helical Bore has no ring order; a forced order is

@@ -10,7 +10,7 @@
 //! are posted exactly as they were measured (no arc is fitted over
 //! them, so the posted path is the path that was read).
 
-use crate::cl::{MoveKind, PathBuilder, Toolpath};
+use crate::cl::{MoveKind, MoveRole, PathBuilder, Toolpath};
 use crate::geo2d::Region;
 use crate::geometry::Point3;
 use crate::machining2d::pocket::PocketParams;
@@ -55,17 +55,22 @@ pub(super) fn post(p: &PocketParams, levels: &[(f64, usize)], plans: &[(Region, 
             // the same depth over the retract plane.
             let cur = b.at();
             let travel = cur.z.max(if ci == 0 { clearance } else { hop });
+            b.set_role(Some(MoveRole::AwayLink));
             b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, travel), None);
             b.push(MoveKind::Rapid, Point3::new(e.x, e.y, travel), None);
+            b.set_role(Some(MoveRole::Descent { in_air: false }));
             let above = (p.top_z + p.links.approach.plunge_height.max(0.0)).min(travel).max(z);
             b.push(MoveKind::Rapid, Point3::new(e.x, e.y, above), None);
             b.push(MoveKind::Plunge, Point3::new(e.x, e.y, z), Some(p.plunge_feed));
+            b.set_role(None);
             for q in rest {
                 b.push(MoveKind::Feed, Point3::new(q.x, q.y, z), Some(p.feed));
             }
         }
     }
     let cur = b.at();
+    b.set_role(Some(MoveRole::AwayLink));
     b.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, clearance), None);
+    b.set_role(None);
     b.finish()
 }

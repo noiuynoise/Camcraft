@@ -40,6 +40,7 @@ mod cutter_tools;
 mod cutting_tools;
 mod do_not_touch;
 mod edit;
+mod stock_contour_tool;
 // #5619: a stated stepover under a strategy that spaces by load.
 mod stepover_unread;
 // #3812: external stdio MCP servers - their tools' names, and the client.
@@ -84,6 +85,7 @@ mod hole_pattern_tools;
 // #6098: one picked hole in or out of a hole list.
 mod hole_pick_tools;
 mod pick;
+mod pick_sides;
 // #979: the box pick, the viewport's Ctrl+drag box select headless.
 mod box_pick;
 mod pockets;

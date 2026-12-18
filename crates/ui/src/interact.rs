@@ -149,6 +149,7 @@ pub(crate) fn feature_routed(state: &State) -> bool {
         || crate::wcs_pick::collecting(state)
         || crate::start_exit_pick::collecting(state)
         || crate::hole_pick::collecting(state)
+        || crate::stock_contour_pick::collecting(state)
         || state.text_pick_collecting()
 }
 

@@ -123,12 +123,14 @@ pub(crate) mod machine_axis_chain;
 pub(crate) mod machine_file_editor;
 mod feeds_page;
 mod spindle_row;
+mod adaptive_tune_rows;
 pub(crate) mod approach_page;
 mod lead_page;
 mod offset_pick_rows;
 mod start_exit_rows;
 // #6098: the Geometry tab's Pick holes row.
 mod hole_pick_row;
+mod stock_contour_section;
 mod turning_start_exit_rows;
 mod predrilled_page;
 pub(crate) mod op_tabs;
@@ -230,6 +232,7 @@ mod setup_sheet_job_row;
 mod fields;
 mod fields_search;
 mod geo_page;
+mod loop_side_rows;
 #[cfg(test)]
 pub(crate) use boundary::hints as boundary_hints;
 #[cfg(test)]

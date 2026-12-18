@@ -33,7 +33,7 @@ pub fn elevate_rapid_links(
             out.push(*m);
             continue;
         }
-        let seg_only = Toolpath {
+        let seg_only = Toolpath { roles: Vec::new(),
             moves: vec![*m],
             cycles: Vec::new(),
             notes: Vec::new(),

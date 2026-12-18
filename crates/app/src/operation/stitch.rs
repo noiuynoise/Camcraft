@@ -368,6 +368,11 @@ pub(super) fn stitch(mut a: Toolpath, mut b: Toolpath) -> Toolpath {
         c.last += base;
         a.comps.push(c);
     }
+    for mut r in b.roles {
+        r.first += base;
+        r.last += base;
+        a.roles.push(r);
+    }
     a
 }
 

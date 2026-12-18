@@ -7,7 +7,7 @@
 //! law over the keep-down proof of `ladder_links` (the maintainer's rule
 //! in #3741, the shared design of #3743); no vendor material consulted.
 
-use crate::cl::{MoveKind, PathBuilder};
+use crate::cl::PathBuilder;
 use crate::entry::chord_hits_plan;
 use crate::geo2d::{Point2, Region};
 use crate::geometry::Point3;
@@ -155,7 +155,7 @@ pub(super) fn link(
         }
     };
     for q in walk.iter().skip(1) {
-        b.push(MoveKind::Feed, Point3::new(q.x, q.y, z), Some(m.feed));
+        super::move_role::link_feed(b, Point3::new(q.x, q.y, z), m);
     }
     Ok(walk)
 }

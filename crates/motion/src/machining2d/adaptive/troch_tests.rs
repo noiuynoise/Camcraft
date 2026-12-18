@@ -25,6 +25,7 @@ fn troch(center: &Region, landing: bool) -> (AdaptivePlan, Region) {
         bore: r + hr,
         helix_r: hr,
         smooth: 2.5,
+        tune: crate::adaptive_tune::AdaptiveTune::NONE,
     };
     let Ok(pl) = troch_plan::plan_with(&reach, center, &spec, landing) else { panic!("plan") };
     (pl, reach)

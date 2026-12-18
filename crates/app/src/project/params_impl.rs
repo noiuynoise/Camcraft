@@ -314,6 +314,7 @@ impl ParamsDto {
                 optimal_load,
                 method,
                 troch,
+                tune,
                 blend_turns,
                 blend_radius,
                 rest,
@@ -321,6 +322,7 @@ impl ParamsDto {
                 tilt,
                 pass_start,
                 picks,
+                loops,
             } => {
                 let (troch_return, lift) = match troch.ret {
                     None => (AdaptiveTrochReturnDto::Auto, None),
@@ -353,6 +355,7 @@ impl ParamsDto {
                     method: match method {
                         crate::machining2d::AdaptiveMethod::Spiral => AdaptiveMethodDto::Spiral,
                         crate::machining2d::AdaptiveMethod::Trochoidal => AdaptiveMethodDto::Trochoidal,
+                        crate::machining2d::AdaptiveMethod::Steered => AdaptiveMethodDto::Steered,
                     },
                     blend_turns: *blend_turns,
                     blend_radius: *blend_radius,
@@ -360,11 +363,16 @@ impl ParamsDto {
                     lift,
                     return_feed: troch.return_feed,
                     loop_width: troch.loop_width,
+                    min_cutting_radius: tune.min_radius,
+                    microlift_height: tune.microlift,
+                    link_feed: tune.link_feed,
                     rest: (*rest).map(Into::into),
                     corner_relief: cr_to_dto(corner_relief),
                     tilt: (*tilt).map(Into::into),
                     pass_start: (*pass_start).into(),
                     picks: PathPicksDto::from_picks(picks),
+                    loop_sides: loop_sides_dto(loops),
+                    stock_contour: stock_contour_dto(loops),
                 }
             }
             OpParams::Offset2D {
@@ -628,6 +636,7 @@ impl ParamsDto {
                 method: match method {
                     crate::machining2d::AdaptiveMethod::Spiral => AdaptiveMethodDto::Spiral,
                     crate::machining2d::AdaptiveMethod::Trochoidal => AdaptiveMethodDto::Trochoidal,
+                        crate::machining2d::AdaptiveMethod::Steered => AdaptiveMethodDto::Steered,
                 },
                 max_engagement: None,
                 optimal_load: Some(*optimal_load),
@@ -1829,6 +1838,9 @@ impl ParamsDto {
                 lift,
                 return_feed,
                 loop_width,
+                min_cutting_radius,
+                microlift_height,
+                link_feed,
                 blend_turns,
                 blend_radius,
                 rest,
@@ -1836,6 +1848,8 @@ impl ParamsDto {
                 tilt,
                 pass_start,
                 picks,
+                loop_sides,
+                stock_contour,
             } => OpParams::Adaptive2D {
                 links: links_from_dto(links.as_ref(), crate::links::Links::PLANAR),
                 stepover: *stepover,
@@ -1859,6 +1873,7 @@ impl ParamsDto {
                 method: match method {
                     AdaptiveMethodDto::Spiral => crate::machining2d::AdaptiveMethod::Spiral,
                     AdaptiveMethodDto::Trochoidal => crate::machining2d::AdaptiveMethod::Trochoidal,
+                    AdaptiveMethodDto::Steered => crate::machining2d::AdaptiveMethod::Steered,
                 },
                 troch: crate::machining2d::AdaptiveTrochParams {
                     max_engagement: if optimal_load.is_some() {
@@ -1876,6 +1891,7 @@ impl ParamsDto {
                     return_feed: *return_feed,
                     loop_width: *loop_width,
                 },
+                tune: crate::links::AdaptiveTune { min_radius: *min_cutting_radius, microlift: *microlift_height, link_feed: *link_feed },
                 blend_turns: *blend_turns,
                 blend_radius: *blend_radius,
                 rest: (*rest).map(Into::into),
@@ -1883,6 +1899,7 @@ impl ParamsDto {
                 tilt: (*tilt).map(Into::into),
                 pass_start: (*pass_start).into(),
                 picks: legacy_picks(picks, links.as_ref()),
+                loops: loops_of(loop_sides, stock_contour),
             },
             ParamsDto::Offset2D {
                 links,
@@ -2143,6 +2160,7 @@ impl ParamsDto {
                 method: match method {
                     AdaptiveMethodDto::Spiral => crate::machining2d::AdaptiveMethod::Spiral,
                     AdaptiveMethodDto::Trochoidal => crate::machining2d::AdaptiveMethod::Trochoidal,
+                    AdaptiveMethodDto::Steered => crate::machining2d::AdaptiveMethod::Steered,
                 },
                 optimal_load: load_from_file(*optimal_load, *max_engagement),
                 feed_opt: *feed_opt,

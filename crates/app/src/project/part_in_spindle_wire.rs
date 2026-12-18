@@ -65,7 +65,13 @@ pub(super) fn written_version(entities: &[EntityDto]) -> u32 {
     // them is v97.
     let holds_wcs_from_pivot =
         entities.iter().filter_map(|entity| entity.setup.as_ref()).any(|setup| setup.wcs_from_pivot.is_some());
-    if holds_wcs_from_pivot { geometry.max(super::file::WCS_FROM_PIVOT_PROJECT_VERSION) } else { geometry }
+    let pivot = if holds_wcs_from_pivot { geometry.max(super::file::WCS_FROM_PIVOT_PROJECT_VERSION) } else { geometry };
+    // A 2D Adaptive's loop side or stock contour steps above every other.
+    if super::loop_side_dto::holds_loop_sides(entities) {
+        pivot.max(super::loop_side_dto::LOOP_SIDE_PROJECT_VERSION)
+    } else {
+        pivot
+    }
 }
 
 /// #1449: the operation's saved approach says "pre-drilled only", on any
