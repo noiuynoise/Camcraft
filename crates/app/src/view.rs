@@ -19,6 +19,8 @@
 //! #4563 adds the UI scale: a zoom of the whole UI on top of the scale
 //! that the display reports.
 //!
+//! The mouse navigation preset (Fusion, SolidWorks, ...) is kept as its id.
+//!
 //! Provenance: our own design, specced from #645's review ask (a
 //! toggle in the view settings, persisted, default on); the folder
 //! resolver is `recent`'s (#662) and the atomic write
@@ -77,7 +79,16 @@ pub struct ViewPrefs {
     /// #5499: the ribbon is folded to its tab row. Default open.
     #[serde(default)]
     pub ribbon_folded: bool,
+    /// The mouse navigation preset (which button and keys orbit, pan and
+    /// zoom), as the id the UI names it by. A missing key is the default
+    /// preset, so an old file keeps the mapping it always had; the UI reads
+    /// an unknown id as the default too.
+    #[serde(default = "default_navigation")]
+    pub navigation: String,
 }
+
+/// The id of the default mouse navigation preset: CamCraft's own mapping.
+pub const DEFAULT_NAVIGATION: &str = "camcraft";
 
 /// The key of the default display mode: shaded faces with their edges.
 pub const DEFAULT_DISPLAY: &str = "shaded-edges";
@@ -94,6 +105,7 @@ impl Default for ViewPrefs {
             antialias: Antialias::default(),
             ui_scale: UiScale::default(),
             ribbon_folded: false,
+            navigation: default_navigation(),
         }
     }
 }
@@ -281,6 +293,10 @@ impl<'de> Deserialize<'de> for UiScale {
 
 const fn default_names_on() -> bool {
     true
+}
+
+fn default_navigation() -> String {
+    DEFAULT_NAVIGATION.to_owned()
 }
 
 fn default_display() -> String {

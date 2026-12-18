@@ -480,6 +480,7 @@ fn viewport_panel(
     let (
         pos,
         mods,
+        keys,
         mid_press,
         right_press,
         left_pressed,
@@ -495,6 +496,8 @@ fn viewport_panel(
             p.interact_pos().or_else(|| p.hover_pos()),
             // #5890: the release of a double-click picks tangent faces.
             interact::Mods { double: p.button_double_clicked(egui::PointerButton::Primary), ..interact::Mods::from(a.modifiers) },
+            // The keys as the navigation preset reads them (Ctrl and Cmd apart).
+            a.modifiers,
             p.button_pressed(egui::PointerButton::Middle),
             p.button_pressed(egui::PointerButton::Secondary),
             p.button_pressed(egui::PointerButton::Primary),
@@ -567,11 +570,16 @@ fn viewport_panel(
                     state.drag = Some(tool);
                 }
             } else {
-                if mid_press {
-                    state.drag = Some(DragMode::Orbit);
+                // The navigation preset maps the button and the keys held
+                // at the press to the drag; the drag keeps that mode until
+                // its button is released. A button the preset leaves off
+                // the camera starts nothing.
+                let nav = crate::nav_preset::nav_preset(&state.navigation);
+                if mid_press && let Some(mode) = nav.mode(crate::nav_preset::NavButton::Middle, keys) {
+                    state.drag = Some(mode);
                 }
-                if right_press {
-                    state.drag = Some(DragMode::Pan);
+                if right_press && let Some(mode) = nav.mode(crate::nav_preset::NavButton::Right, keys) {
+                    state.drag = Some(mode);
                 }
                 // #1198 b: a press on a move ball starts the body drag and is
                 // never remembered as a pick/orbit press - the ball wins.
@@ -590,9 +598,11 @@ fn viewport_panel(
         {
             let [x, y] = parr(p);
             let ndc = [(x - rx0) / rw * 2.0 - 1.0, 1.0 - (y - ry0) / rh * 2.0];
+            // The preset may turn the wheel round (SolidWorks).
+            let sign = crate::nav_preset::nav_preset(&state.navigation).wheel_sign();
             state
                 .cam
-                .dolly_cursor(ndc, (rw / rh) as f64, scroll.y / line_px);
+                .dolly_cursor(ndc, (rw / rh) as f64, sign * scroll.y / line_px);
         }
     }
 
@@ -672,7 +682,12 @@ fn viewport_panel(
         match state.drag {
             Some(DragMode::Orbit) => state.cam.orbit(motion.x, motion.y),
             Some(DragMode::Pan) => state.cam.pan(motion.x, motion.y),
-            Some(DragMode::Zoom) => state.cam.zoom(-motion.y * 0.05),
+            Some(DragMode::Zoom) => {
+                // Up zooms in, unless the preset turns it round (Creo). A
+                // latched nav tool keeps up-zooms-in.
+                let sign = if state.nav_tool.is_some() { 1.0 } else { crate::nav_preset::nav_preset(&state.navigation).drag_zoom_sign() };
+                state.cam.zoom(-motion.y * 0.05 * sign);
+            }
             None => {
                 if let Some(b) = state.pick_box.as_mut()
                     && let Some(p) = pos
@@ -684,7 +699,7 @@ fn viewport_panel(
                     // #979: Ctrl/Shift + drag in Edge/Face mode boxes picks.
                     if crate::box_pick::armed(state, mods) {
                         state.pick_box = Some([q, parr(p)]);
-                    } else {
+                    } else if crate::nav_preset::nav_preset(&state.navigation).left_drag_orbits {
                         state.drag = Some(DragMode::Orbit);
                         state.cam.orbit(motion.x, motion.y);
                     }

@@ -6,11 +6,14 @@
 //!
 //! The law, in one breath: a press starts a gesture only while the
 //! viewport is the topmost hovered window and the cursor is inside the
-//! image rect; motion with Middle orbits, with Right pans, and past
-//! [`CLICK_TRAVEL_PX`] travel from a held Left promotes to an orbit; a
-//! Left release under that threshold picks - anchor markers first in pick
-//! mode, else the routing of [`GeoPick`]; idle motion refreshes the hover
-//! highlight; the wheel dollies toward the cursor. Direct two-finger touch
+//! image rect; the mouse navigation preset (`nav_preset`, Settings ›
+//! Mouse navigation) maps a Middle or Right press, with the keys held, to
+//! an orbit, a pan or a zoom (by default Middle orbits and Right pans),
+//! and under the default preset past [`CLICK_TRAVEL_PX`] travel a held
+//! Left promotes to an orbit; a Left release under that threshold picks -
+//! anchor markers first in pick mode, else the routing of [`GeoPick`];
+//! idle motion refreshes the hover highlight; the wheel dollies toward the
+//! cursor (a preset may turn it round). Direct two-finger touch
 //! is owned by `egui_app::viewport_touch`, which suppresses this
 //! one-pointer path while the gesture is live. Everything persistent rides
 //! `State::pending` as a command - picking queues, it never writes
