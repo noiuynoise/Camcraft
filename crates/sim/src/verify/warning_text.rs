@@ -33,6 +33,11 @@ impl core::fmt::Display for Warning {
                 "shank/holder at move {at} collides with the {}",
                 if *part { "part or an island" } else { "uncut stock" }
             ),
+            Warning::ShankEnclosure { at, part, over_mm } => write!(
+                f,
+                "shank/holder at move {at} may meet the {} - an enclosure reading, up to {over_mm:.3} mm past the cylinder",
+                if *part { "part or an island" } else { "uncut stock" }
+            ),
             Warning::SweepHit { at, part } => write!(
                 f,
                 "shank swept through the {} mid-turn at move {at}",
@@ -91,10 +96,14 @@ impl core::fmt::Display for Warning {
                 f,
                 "finish envelope near move {at}: {gouge_mm:.4} mm gouge, {rest_mm:.4} mm rest"
             ),
-            Warning::RestUnjudged { at, cells: 0, claims: 0 } => write!(f, "bull-nose rest unmeasured from move {at}"),
+            Warning::RestUnjudged { at, cells: 0, claims: 0 } => write!(f, "flat or bull-nose rest unmeasured from move {at}"),
             Warning::RestUnjudged { at, cells, claims } => write!(
                 f,
                 "finish envelope from move {at}: hidden rest NOT JUDGED - the scan's budget ran out ({cells} cells, {claims} plane claims); material under an overhang may stand unreported"
+            ),
+            Warning::RestUnformed { at, mm } => write!(
+                f,
+                "{mm:.3} mm left near move {at} where the flat or bull-nose cannot form the model (a corner tighter than the cutter)"
             ),
             Warning::Scallop { at, mm, gate_mm } => write!(
                 f,
@@ -171,6 +180,11 @@ impl core::fmt::Display for Warning {
                 f,
                 "clean-up engagement measured {measured_deg:.1} deg from move {at}, above the {limit_deg:.1} deg limit - \
                  reduce optimal load or increase the engagement limit (the post is not held: the risk is the tool load)"
+            ),
+            Warning::RestMaterialLeft { at, area_mm2 } => write!(
+                f,
+                "rest Adaptive leaves {area_mm2:.2} mm2 of rest material near move {at} where no pass holds the optimal \
+                 load: a finishing pass takes it (the post is not held)"
             ),
         }
     }

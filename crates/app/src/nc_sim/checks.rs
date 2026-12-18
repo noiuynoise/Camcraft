@@ -53,7 +53,10 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         Warning::Crossing { moves } => (K::Path, moves[0]),
         Warning::Gouge { at } | Warning::StockChamferGouge { at } | Warning::StockDeburrGouge { at } => (K::Gouge, *at),
         Warning::RapidInPart { at } => (K::RapidInPart, *at),
-        Warning::ShankHit { at, .. } | Warning::HolderHit { at, .. } | Warning::SweepHit { at, .. } => (K::Body, *at),
+        Warning::ShankHit { at, .. }
+        | Warning::ShankEnclosure { at, .. }
+        | Warning::HolderHit { at, .. }
+        | Warning::SweepHit { at, .. } => (K::Body, *at),
         Warning::FixtureHit { at, .. } | Warning::FirstTraverseUnderTable { at, .. } => (K::Fixture, *at),
         Warning::RapidInStock { at } => (K::RapidInStock, *at),
         Warning::RapidNotJudged { at } => (K::RapidNotJudged, *at),
@@ -63,6 +66,7 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::NonFinite { at }
         | Warning::Envelope { at, .. }
         | Warning::RestUnjudged { at, .. }
+        | Warning::RestUnformed { at, .. }
         | Warning::Scallop { at, .. }
         | Warning::ProbeSearch { at, .. }
         | Warning::SinkerFinishOrder { at, .. }
@@ -75,7 +79,8 @@ fn kind_at(w: &Warning) -> (NcFindingKind, usize) {
         | Warning::EntryStandIn { at, .. }
         | Warning::PlungeIntoStock { at }
         | Warning::StandInDive { at, .. }
-        | Warning::EngagementExceeded { at, .. } => (K::Path, *at),
+        | Warning::EngagementExceeded { at, .. }
+        | Warning::RestMaterialLeft { at, .. } => (K::Path, *at),
     }
 }
 

@@ -96,6 +96,8 @@ fn the_theme_door_opens_the_full_list_for_the_kit_themes() {
     let mut harness = shell_harness();
     harness.run();
     let state = &harness.state().state;
+    // Alone, no earlier test installed the kit (#6694); `install` is idempotent.
+    super::super::theme_files::install();
     let kit = super::super::theme_files::kit_themes();
     assert!(!kit.is_empty(), "the kit's themes are installed");
     let full = state.theme_options();

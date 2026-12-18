@@ -1,6 +1,6 @@
 //! The Settings window (#4493): one window for the per-user application
-//! settings - Appearance (with the UI scale of #4563), Graphics, Graphics
-//! device (read-only), Tools and import, AI, Viewport toolbar, Updates and
+//! settings - Appearance (with the UI scale of #4563), Graphics, Mouse
+//! navigation, Graphics device (read-only), Tools and import, AI, Viewport toolbar, Updates and
 //! About. #4494 (F2) moved three per-user rows in (`settings_moved.rs`).
 //! #5957: the window is SolidCraft's kit Preferences window as it is
 //! (`prefs_window`): the page list, the search over every page, Restore
@@ -16,7 +16,7 @@
 
 use camcraft_app::commands::{color_vision_of, theme_of};
 use camcraft_app::schema::ColorVision;
-use camcraft_app::view::{Antialias, LineWidth, UiScale};
+use camcraft_app::view::{Antialias, UiScale};
 use egui::{ComboBox, Ui};
 use solidcraft_ui_kit::prefs_window::{self, HostPage, Page};
 use solidcraft_ui_kit::{Icon, settings_page};
@@ -60,6 +60,8 @@ pub enum Section {
     #[default]
     Appearance,
     Graphics,
+    /// The mouse navigation preset (Fusion, SolidWorks, ...).
+    Navigation,
     Device,
     /// #4494: the tool library import choices.
     Tools,
@@ -73,8 +75,8 @@ pub enum Section {
 
 impl Section {
     #[cfg(test)]
-    pub(crate) const ALL: [Section; 8] = [
-        Section::Appearance, Section::Graphics, Section::Device, Section::Tools, Section::Ai, Section::Toolbar,
+    pub(crate) const ALL: [Section; 9] = [
+        Section::Appearance, Section::Graphics, Section::Navigation, Section::Device, Section::Tools, Section::Ai, Section::Toolbar,
         Section::Updates, Section::About,
     ];
 
@@ -83,6 +85,7 @@ impl Section {
         match self {
             Section::Appearance => "Appearance",
             Section::Graphics => "Graphics",
+            Section::Navigation => super::settings_navigation::SECTION,
             Section::Device => "Graphics device",
             Section::Tools => "Tools and import",
             Section::Ai => "AI",
@@ -97,6 +100,7 @@ impl Section {
         match self {
             Section::Appearance => "settings:page:Appearance",
             Section::Graphics => "settings:page:Graphics",
+            Section::Navigation => "settings:page:Navigation",
             Section::Device => "settings:page:Device",
             Section::Tools => "settings:page:Tools",
             Section::Ai => "settings:page:Ai",
@@ -135,9 +139,11 @@ pub(crate) fn press(state: &mut State, button: prefs_window::Button) -> Result<(
     prefs_window::press(state, PAGES, button)
 }
 
-/// The entry label of a line width.
+/// The entry label of a line width (the page keeps them as `LINE_NAMES`;
+/// a test pins that the two agree).
+#[cfg(test)]
 #[must_use]
-pub(crate) fn line_label(w: LineWidth) -> String {
+pub(crate) fn line_label(w: camcraft_app::view::LineWidth) -> String {
     format!("{} pt", w.word())
 }
 
@@ -223,9 +229,11 @@ type Draw = fn(&mut Ui, &mut State);
 const PAGES: &[Page<State>] = &[
     page(Section::Appearance, "prefs_appearance", |ui, s| settings_page(ui, |ui| appearance(ui, s)), appearance_defaults),
     page(Section::Graphics, "prefs_graphics", |ui, s| settings_page(ui, |ui| graphics::page(ui, s)), graphics::defaults),
+    page(Section::Navigation, "prefs_navigation", |ui, s| settings_page(ui, |ui| super::settings_navigation::draw(ui, s)), super::settings_navigation::defaults),
     page(Section::Device, "prefs_device", |ui, s| settings_page(ui, |ui| graphics::device(ui, s)), |_| {}),
     page(Section::Tools, "prefs_tools", |ui, s| settings_page(ui, |ui| super::settings_moved::tools(ui, s)), |s| {
         s.set_import_tool_holders(true);
+        super::settings_moved::set_regenerate_linked(s, false);
     }),
     page(Section::Ai, "prefs_ai", |ui, s| settings_page(ui, |ui| super::settings_moved::ai(ui, s)), |s| {
         super::settings_moved::set_offline_only(s, false);

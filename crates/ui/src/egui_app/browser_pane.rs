@@ -79,11 +79,11 @@ pub fn browser(ui: &mut Ui, state: &mut State, pal: &Tokens, icons: Option<&Icon
     let pane = ui.min_rect();
     super::model_group_menu::tree_picker(ui, state, pal, &drawn, &leaves);
     if super::browser_tree::setup_hint_shown(state) {
-        ui.add_space(8.0);
+        ui.add_space(4.0);
         // Wrap inside the card width, not the scroll area's virtual width.
         ui.scope(|ui| {
             ui.set_max_width(pane.width());
-            ui.add(egui::Label::new(egui::RichText::new(super::browser_tree::SETUP_HINT).color(pal.text_dim)).wrap());
+            super::first_steps::guide(ui);
         });
     }
 }
@@ -142,6 +142,12 @@ fn run(ctx: &egui::Context, state: &mut State, leaves: &[Leaf], act: Act) {
         }
         // #5887: opens the Issues card at the row of its operation (and
         // selects the operation, as a click on the row does).
+        // #6955: stops the generation of that operation (the Jobs tab's rule).
+        Act::CancelGeneration(ix) => {
+            if let Some(Leaf::Op(name)) = leaf(ix) {
+                state.cancel_generation_of(&name);
+            }
+        }
         Act::ShowIssues(ix) => {
             if let Some(Leaf::Op(name)) = leaf(ix) {
                 click(state, Leaf::Op(name.clone()));

@@ -52,12 +52,19 @@ pub(crate) struct Row {
 /// open operation (or a hidden one) gives no rows, and no card.
 #[must_use]
 pub(crate) fn rows(state: &State) -> Vec<Row> {
+    let u = state.units();
     interact::height_planes(state)
         .iter()
-        .map(|p| Row {
-            rgb: p.rgb,
-            name: p.name.to_string(),
-            value: crate::height_display::value_with_unit(state, p.z),
+        .map(|p| {
+            let mut value = crate::height_display::value_with_unit(state, p.z);
+            if matches!(p.name, "Bottom" | "Cut")
+                && let Some(stock) = state.op_ui.params.floor_stock().filter(|stock| *stock != 0.0)
+            {
+                value.push_str(" (Floor stock ");
+                value.push_str(&camcraft_app::units::len_signed(stock, u, 2));
+                value.push(')');
+            }
+            Row { rgb: p.rgb, name: p.name.to_string(), value }
         })
         .collect()
 }

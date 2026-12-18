@@ -11,6 +11,7 @@
 //! #1873: so does the optional path of the cadmpeg program.
 //! #3812: so do the external MCP servers - and never a secret.
 //! #5892: so does the floating viewport toolbar's button list (command-table ids).
+//! #6721: so does the linked-model regenerate choice (`view_prefs/regenerate_linked.rs`).
 //!
 //! Gate map (M4.4): covers app::prefs, app::prefs_mcp, app::commands (theme, color_vision).
 
@@ -20,6 +21,9 @@ use camcraft_app::commands::{check_theme, color_vision_of, color_vision_set, the
 use camcraft_app::prefs::{self, FILE_NAME, FORMAT, ViewPrefs};
 use camcraft_app::schema::{ColorVision, ThemeRef};
 use camcraft_app::world::new_world as world;
+
+#[path = "view_prefs/regenerate_linked.rs"]
+mod regenerate_linked;
 
 /// A fresh, empty folder for one test.
 fn dir(tag: &str) -> PathBuf {

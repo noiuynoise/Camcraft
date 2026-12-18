@@ -58,13 +58,18 @@ pub(super) const OUTER_OFFSET_HINT: &str = "Moves only the outer side of an open
 const CORNER_HINT: &str = "How the offset treats convex corners: Round arcs them, Sharp keeps them square.";
 const EXTEND_HINT: &str = "Carries the area past its exterior edges - edges with no part material beyond them - by this distance. An open boundary is never crossed.";
 
+/// The state word of a kind with no machining area; the reason is an Issues
+/// row (#6300).
+pub(crate) const NOT_USED: &str = "Boundary not used - see Issues";
+
 /// Draw the group for the open operation's draft; a kind without a
 /// machining area says why instead of drawing controls it would ignore
 /// - the app's one list (`area_unsupported`), never a UI copy.
 pub(super) fn boundary_group(ui: &mut Ui, state: &mut State) {
-    if let Some(why) = area_unsupported(state.op_ui.params.kind()) {
-        state.boundary_pick = None;
-        list_row(ui, RichText::new(format!("Boundary settings do not apply to it: {why}.")).weak());
+    if area_unsupported(state.op_ui.params.kind()).is_some() {
+        // #6300: the state word only; the reason is an Issues row (page_reasons).
+        list_row(ui, RichText::new(NOT_USED).weak());
+        protected_only(ui, state);
         return;
     }
     let u = state.units();
@@ -74,6 +79,26 @@ pub(super) fn boundary_group(ui: &mut Ui, state: &mut State) {
     state.boundary_view.shown = open;
     if !open {
         state.boundary_pick = None;
+    }
+}
+
+/// #5370: a kind without a machining area that still honors "Do not
+/// touch" (a Slot) shows only the protected rows; any other boundary
+/// collecting stops.
+fn protected_only(ui: &mut Ui, state: &mut State) {
+    let applies = operation::do_not_touch_applies(state.op_ui.params.kind());
+    if !applies || state.boundary_pick != Some(BoundaryPick::DoNotTouch) {
+        state.boundary_pick = None;
+    }
+    if !applies {
+        return;
+    }
+    let mut acts = Vec::new();
+    collecting_line(ui, state, &mut acts);
+    let u = state.units();
+    do_not_touch_ui(ui, state, u, &mut acts);
+    for act in acts {
+        apply(state, act);
     }
 }
 
@@ -235,10 +260,11 @@ fn entry_row(ui: &mut Ui, state: &State, n: usize, e: &Entry, acts: &mut Vec<Act
         consequence(ui, &boundary_summary::side_caption(state, e.role));
         let other = if e.role == Role::OpenA { Role::OpenB } else { Role::OpenA };
         prop_row(ui, "Machined side", |ui| {
+            // Left to right (#5962): the side, then the flip beside it.
+            list_row(ui, if e.role == Role::OpenA { "A" } else { "B" });
             if small_button(ui, "Machine the other side").on_hover_text(format!("switch to {}", other.label())).clicked() {
                 acts.push(Act::Role(e.at, other));
             }
-            list_row(ui, if e.role == Role::OpenA { "A" } else { "B" });
         });
     }
     ui.horizontal_wrapped(|ui| {

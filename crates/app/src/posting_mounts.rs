@@ -243,7 +243,7 @@ fn post_mounts_with(
     explicit: Option<(Option<&PostRef>, &str)>,
     extra: Option<&BTreeMap<String, OptionValue>>,
 ) -> Result<Vec<PostedMount>, String> {
-    refuse_per_op(world, "one file per mount")?;
+    refuse_per_op(world, "one file per mount").and_then(|()| super::preview::option_conflicts(world))?; // #7054
     // #1532: "One file per setup" writes each setup as its own mount's file.
     let mounts = super::setup_change::split(world, program_mounts(world, explicit.is_none()));
     if mounts.len() > 1 && match explicit {
@@ -350,25 +350,38 @@ fn post_each(
             extra,
         )?;
         let mch = posted_machine_for(&mount.machine).map_err(|why| format!("{}: {why}", mount.label()))?;
-        let out = engine::run_program_with(&cps, &mch, &cnc::serialize(&records), &options, &id)
+        let mut mount_id = id.clone();
+        mount_id
+            .notes
+            .extend(super::wcs_rotation_bake::bake_yaw_header_notes(world, &mount.setups));
+        let out = engine::run_program_with(&cps, &mch, &cnc::serialize(&records), &options, &mount_id)
             .map_err(|e| format!("{}: post engine: {e}", mount.label()))?;
         if !out.warnings.is_empty() {
             return Err(format!(
-                "post blocked - {}: {} warning(s): {}",
+                "post blocked - {}: {}",
                 mount.label(),
-                out.warnings.len(),
-                out.warnings.join("; ")
+                crate::post_refusal_groups::warning_list(&out.warnings)
             ));
         }
         let ext = sanitise(&engine::extension_of(&cps).map_err(|e| format!("post engine: {e}"))?, "nc");
         let path = dir.join(format!("{}.{ext}", file_stem(program, k + 1, &mount.setups.join("_"))));
         let ops = records.iter().filter(|r| matches!(r, cnc::Record::Section { begin: true })).count();
         let line_pos = viewer_map(&records, &out);
+        let mut warnings: Vec<String> = super::post_mismatch_warning(&mount.machine.1, mount_post, &cps)
+            .into_iter()
+            .collect();
+        warnings.extend(super::wcs_rotation_bake::bake_yaw_warnings_for_setups(
+            world,
+            &mount.setups,
+            mount_post,
+            Some(&cps),
+        ));
         files.push(PostedMount {
             path,
             mount,
             posted: Posted {
                 bundle_files: Vec::new(),
+                readback_source: Err("a split program has no whole-program read-back".into()),
                 controller_review: None,
                 ops,
                 lines: out.program.lines().count(),
@@ -376,6 +389,7 @@ fn post_each(
                 line_pos,
                 blocks: out.blocks,
                 not_judged: report.not_judged.clone(),
+                warnings,
             },
         });
     }

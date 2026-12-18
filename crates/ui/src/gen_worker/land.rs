@@ -7,11 +7,13 @@
 //! from the Jobs log.
 //! Provenance: our own code; no HSMWorks material.
 
-use camcraft_app::commands::{CommandError, GenerateOperation, RecordGenerationFailure};
+use camcraft_app::commands::{record_refusal, CommandError, GenerateOperation};
+use camcraft_app::mcp::LiveGenerate;
 use camcraft_app::{model, operation};
 
 use super::{GENERATE_FAILED, Read};
 use super::ended::job_end;
+use crate::mcp_generate::Landed;
 use crate::state::{ErrorScope, State};
 
 impl State {
@@ -24,6 +26,7 @@ impl State {
                 // #5504: no operation state records a discarded result, so
                 // the Jobs tab keeps it until the operation generates again.
                 self.gen_jobs.ended.fail(name, "the operation changed while it generated");
+                self.gen_jobs.live.note(name, Landed::Discarded);
                 self.refuse(
                     ErrorScope::Operation,
                     format!("generation of {name} discarded: the operation changed while it generated - generate it again"),
@@ -32,6 +35,7 @@ impl State {
             Ok(command) => {
                 self.history.execute(&self.world, command);
                 self.doc_version += 1;
+                self.gen_jobs.live.note(name, Landed::Generated);
                 let cache = model::find_by_name(&self.world, name).and_then(|e| model::toolpath_of(&self.world, &e));
                 // The feed in the summary reads in the document's unit
                 // (M1.1); the path itself is mm law, always.
@@ -59,14 +63,12 @@ impl State {
                 // A staged run records only against the inputs it read: an
                 // edit while it ran leaves the new inputs untried (the
                 // success path discards a stale result the same way).
-                let record = match read {
-                    Read::Now => RecordGenerationFailure::new(&self.world, name, &err),
-                    Read::At(stamp) => RecordGenerationFailure::for_inputs(&self.world, name, &err, stamp),
-                };
-                if let Ok(record) = record {
-                    self.history.execute(&self.world, record);
+                // #6876: the one app helper that MCP, the CLI and scripts use too.
+                if record_refusal(&self.world, &mut self.history, name, &err, read) {
                     self.doc_version += 1;
                 }
+                // #7031: a live generate call answers with the same text.
+                self.gen_jobs.live.note(name, Landed::Refused(LiveGenerate::refusal_text(name, &err)));
                 // #5504: a failure that the operation does not record (its
                 // inputs changed while it ran) stays in the Jobs tab.
                 let recorded = model::find_by_name(&self.world, name)
@@ -89,5 +91,35 @@ impl State {
     #[cfg(test)]
     pub(crate) fn land_for_test(&mut self, name: &str, result: Result<GenerateOperation, CommandError>, background: bool) {
         self.land_generation(name, result, background, Read::Now);
+    }
+}
+
+impl super::GenJobs {
+    /// #4444 S2: a new request for the operation that runs now owns its
+    /// result. The running run is retired: its cancel flag is set and its
+    /// receiver dropped, so it lands nothing, also when the operation's
+    /// values return to those it read (an edit, then an undo). Its thread
+    /// still runs to its next cancel point; a bound on such draining runs
+    /// is slice S3's work.
+    pub(super) fn supersede(&mut self, name: &str) {
+        if self.running.as_ref().is_some_and(|r| r.name == name) {
+            self.rx = None;
+            if let Some(old) = self.running.take() {
+                old.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                // As `abandon`: the Jobs tab names the retired run.
+                self.ended.push(&old.name, super::JobEnd::Cancelled);
+            }
+        }
+    }
+
+    /// #7031: `name` runs on the worker or waits in its queue.
+    pub(crate) fn holds(&self, name: &str) -> bool {
+        self.running.as_ref().is_some_and(|r| r.name == name) || self.queue.iter().any(|q| q == name)
+    }
+
+    /// For tests: what the running job read, for its refusal record.
+    #[cfg(test)]
+    pub(crate) fn running_read(&self) -> Option<super::Read> {
+        self.running.as_ref().map(|r| r.read)
     }
 }

@@ -44,7 +44,7 @@ pub(super) fn page(ui: &mut Ui, state: &mut State, target: &str, label: &str, li
     // B. Status band, only for an operation that exists.
     let key = banner_key(ui, "op_status");
     let entity = model::find_by_name(&state.world, target);
-    let os = entity.as_ref().filter(|_| exists).map(|e| OperationState::of(&state.world, e));
+    let os = entity.as_ref().filter(|_| exists).map(|e| OperationState::read(state, e));
     let mut details = Vec::new();
     let mut details_open = false;
     match &os {
@@ -213,7 +213,8 @@ fn section_body(
 }
 
 /// The warn hover of the Feeds group header (#6006): a blocked operation
-/// names the state; the reason is in the Issues card, once.
+/// names the state; the reason is in the Issues card, once. Skips a
+/// machine misfit (#5489): that is not a tool problem.
 pub(crate) fn feeds_warn(os: Option<&OperationState>) -> Option<String> {
-    os.filter(|o| o.word == Word::Blocked).map(|_| "Blocked - see Issues".to_owned())
+    os.filter(|o| o.word == Word::Blocked && !o.misfit).map(|_| "Blocked - see Issues".to_owned())
 }

@@ -116,6 +116,12 @@ fn draw_header(ui: &mut Ui, state: &mut State, pal: &theme::Tokens) {
         &model,
         state.ai_chat.offline_only,
     );
+    // #6300: a failed provider run is a word in the panel and a row of the Issues card.
+    if let Some(why) = state.ai_chat.settings.failure.take() {
+        state.fail("AI provider", "Provider check failed", why);
+    } else if std::mem::take(&mut state.ai_chat.settings.worked) {
+        state.clear_reason("AI provider");
+    }
 
     ui.label("Viewport screenshot capture is unavailable.");
 }

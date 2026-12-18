@@ -1,6 +1,8 @@
 //! Laws (f) and (f2), the finish-envelope verdict and posed contact.
 //! Ball-rolling paths use `stock_sim::envelope_scan`. Upright, straight
-//! bull-nose cuts use the solid sweep for gouge and leave rest unjudged.
+//! flat and bull-nose cuts use the solid sweep for gouge; a Waterline of
+//! them at a stated stepdown has its rest measured (`shaped_rest`,
+//! #1531), any other leaves rest unjudged.
 
 use super::laws::dist2_seg;
 use super::midpose;
@@ -67,14 +69,22 @@ pub(super) fn finish_envelope(
         if cx.mode == Mode::Envelope
             && !nose_centers
             && let Some(cutter) = cx.cutter.filter(|c| {
-                c.corner_r > 0.0 && c.corner_r < c.radius && c.tip_angle == 0.0 && c.undercut.is_none()
+                // #1531: a flat end mill (corner 0) too. Turning tools
+                // never reach here: they state a nose, and their kinds
+                // refuse a zero one.
+                c.corner_r >= 0.0 && c.corner_r < c.radius && c.tip_angle == 0.0 && c.undercut.is_none()
             })
         {
             match bullnose_gouge(path, cx, cutter, first_cut) {
-                Ok(gouge) => {
-                    warns.extend(gouge.map(|at| Warning::Gouge { at }));
-                    warns.push(Warning::RestUnjudged { at: first_cut, cells: 0, claims: 0 });
-                }
+                // #1531: a gouge-free Waterline at a stated stepdown has
+                // its rest measured; any other path leaves it unjudged.
+                Ok(gouge) => match (gouge, cx.level_stepdown.zip(cx.finish_tol)) {
+                    (None, Some((s, tol))) => warns.extend(super::shaped_rest::judge(path, cx, cutter, tol, s, first_cut)),
+                    (gouge, _) => {
+                        warns.extend(gouge.map(|at| Warning::Gouge { at }));
+                        warns.push(Warning::RestUnjudged { at: first_cut, cells: 0, claims: 0 });
+                    }
+                },
                 // Law (f) holds the post when the geometry cannot be judged.
                 Err(at) => warns.push(Warning::Gouge { at }),
             }
@@ -87,7 +97,7 @@ pub(super) fn finish_envelope(
                 // and lets a rough's own leave stand.
                 crate::stock_sim::envelope_scan_turned(facets, &path.moves, r, tol, (cx.lathe_axis, cx.stock_to_leave))
             } else {
-                crate::stock_sim::envelope_scan(facets, &path.moves, r, tol)
+                crate::stock_sim::envelope_scan_with_stock(facets, cx.stock_model, &path.moves, r, tol)
             } {
                 Ok(rep) => {
                     // The hidden half unjudged (M13.1): said by name,
@@ -169,7 +179,7 @@ pub(super) fn finish_envelope(
     }
 }
 
-/// First gouging move of an upright, straight bull-nose cut. An error
+/// First gouging move of an upright, straight flat or bull-nose cut. An error
 /// locates a cut we cannot judge. The cutting atoms intersect the model
 /// solid; they carry no evidence about remaining stock.
 fn bullnose_gouge(

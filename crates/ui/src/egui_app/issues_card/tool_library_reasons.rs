@@ -25,14 +25,22 @@ fn row(failed: bool, site: &str, text: &str) -> IssueRow {
         level: if failed { Level::Failed } else { Level::Review },
         cause: format!("Tool library: {text}"),
         fix: Fix::ToolLibrary(site.to_owned()),
+        op: None,
     }
 }
 
-/// The rows of the open tool library window; none when it is closed.
+/// The rows of the Tool-scope refusal of the last command. A row exists only
+/// while a surface that shows its word is open: the tool library window, the
+/// tool shape window or a tool page (Properties). With none open, a refusal
+/// has no word and no row.
 pub(crate) fn rows(state: &State) -> Vec<IssueRow> {
-    if state.tool_library.is_none() {
+    let shown = state.tool_library.is_some()
+        || state.tool_shape_editor.is_some()
+        || state.new_tool_form
+        || matches!(state.pane_target(), crate::state::UiTarget::Tool(_));
+    if !shown {
         return Vec::new();
-    };
+    }
     let mut out = Vec::new();
     if let Some(msg) = state.error_for(ErrorScope::Tool) {
         out.push(row(true, "refusal", msg));

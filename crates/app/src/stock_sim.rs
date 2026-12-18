@@ -32,6 +32,8 @@ pub mod carry;
 pub mod held;
 #[path = "stock_sim_breaks.rs"]
 pub mod breaks;
+#[path = "stock_sim_bores.rs"]
+mod bores;
 // #1595: the marks an Engrave or Trace on the part declares.
 #[path = "stock_sim_marks.rs"]
 mod marks;
@@ -52,7 +54,7 @@ use crate::geometry::Triangle;
 mod grid;
 #[path = "stock_sim_incoming.rs"]
 mod incoming;
-pub use grid::stock_grid;
+pub use grid::{stock_box_xy, stock_grid};
 
 // The plan both the verdict and the field eye walk (#2528 split).
 #[path = "stock_sim_plan.rs"]
@@ -120,6 +122,13 @@ fn simulate_program(
     // #2400: declared pocket/slot corner reliefs, bounded by cutter radius and cut floor.
     let reliefs = program_corner_reliefs(world, &planned, walked.spanned, &walked.frame);
     credit_corner_reliefs(&mut dev, &display, &model_facets, &reliefs);
+    // #7091: a column in a through bore's chord band is air, though the
+    // mesh's chord of the bore's wall stands in it - named, not judged.
+    let credited = if dev.gouge_cells > 0 {
+        credit_through_bores(&mut dev, &display, &model_facets, &bores::through_bores(&model_facets))
+    } else {
+        Vec::new()
+    };
     // #320: a gouge on a block a later setup set aside for a new one.
     if let Some(left) = &walked.left {
         carry::fold_left(&mut dev, left);
@@ -129,7 +138,7 @@ fn simulate_program(
     } else {
         None
     };
-    Ok((dev, display, inherited))
+    Ok((dev, display, bores::join(inherited, bores::credit_note(world, &credited))))
 }
 
 /// The kinds the column verdict cannot judge, refused by name before

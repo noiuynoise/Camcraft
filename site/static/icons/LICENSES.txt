@@ -55,6 +55,8 @@ the Tabler set below. (The exclusion lists here are the only record of
 which pixels are ours, so both headings name the same files.) The
 Rotary Flow glyph (`op-rotary-flow`, #2827) joins the same set: drawn
 original for #2826's flow band, on the same 24-unit grid, no vendor
+material. The Rotary Guided glyph (`op-rotary-guided`, #6463) joins it
+too: drawn original for the guided passes, on the same grid, no vendor
 material.
 
 ## Tabler Icons (file-plus, folder-open, file-import, device-floppy, arrow-back-up, arrow-forward-up, trash, tools PNGs, act-report PNG and assets/ui/svg/act-report.svg - loaded by crates/ui/src/egui_app/icons.rs; the chevron-down and chevron-right geometry, as SVG source in crates/ui/src/egui_app/layout/kit_icons.rs)
@@ -200,9 +202,12 @@ the SMLib and SM_API components of NVIDIA's USD BRep, Apache-2.0. Linked as a
 dependency of camcraft-kernel only; no source copied into this repo. Since
 #916 it is taken as a git dependency at one commit of the owner's fork,
 https://github.com/NeoTech/solidcore, rev
-fa67b3f560b7a8d59e99cb728f72f85e91dee2da (the fork's main, fast-forwarded
-to upstream tangency-labs/solidcore main on 2026-11-24, #3767); before that
-it was the crates.io release 1.0.1.
+3e0426aadbdd391394c86ea70d4c80a27c1cd22c (#6304). That commit is upstream
+tangency-labs/solidcore main of 2026-12-08, the solidcore tree that
+SolidCraft 0.59.0 ships, and the fork's URL serves it from its parent.
+Before #6304 the rev was fa67b3f560b7a8d59e99cb728f72f85e91dee2da (the
+fork's main, fast-forwarded to upstream main on 2026-11-24, #3767); before
+that it was the crates.io release 1.0.1.
 
 The same commit supplies the other crates of that workspace camcraft-kernel
 links: `solidcore-step` (the STEP reader, written from ISO 10303-21 and
@@ -214,14 +219,19 @@ NOTICE file. `solidcore-step` and the Part 21 parser in `solidcore-record`
 say in their sources that they came from the SolidCraft project (MIT OR
 Apache-2.0) with their history, and `solidcore-tess` that its mesher was
 moved from SolidCraft; all are taken here under Apache-2.0, as the
-workspace licenses them.
+workspace licenses them. From #6304 `solidcore` links more crates of the
+same workspace, each Apache-2.0 by the workspace's licence and covered by
+the same LICENSE and NOTICE: `solidcore-kernel`, `solidcore-numerics`,
+`solidcore-sweep`, `solidcore-blend`, `solidcore-offset`,
+`solidcore-deform`, `solidcore-forms`, `solidcore-failure`, `cad-values`,
+`cad-geom`, `cad-mesh`, `cad-refusals` and `cad-nurbs`.
 
 Apache-2.0 section 4 asks that redistributions carry the License and
 the NOTICE file's attribution text: both follow, verbatim. The NOTICE and
 LICENSE files at the pinned commit are byte-identical to those of the
 published 1.0.1 crate (checked with `git diff solidcore-v1.0.1 55d0e763 --
-NOTICE LICENSE`: no difference; the blobs at fa67b3f5 are the same as at
-55d0e763).
+NOTICE LICENSE`: no difference; the blobs at fa67b3f5 and at 3e0426aa are
+the same as at 55d0e763).
 
 NOTICE (verbatim):
 
@@ -467,8 +477,9 @@ LICENSE (verbatim):
 `solidcraft-ui-kit`, `solidcraft-theme` and `solidcraft-look` come from
 SolidCraft (https://github.com/tangency-labs/solidcraft), rev
 feb7a6ceaafe7c436fd439ac3932cfeb60b3b636, unchanged, as a git dependency
-(the same rev as the egui family above, #658). No source is copied into this
-repository. Decision: `RECOMMENDED.md`, entry "#655 - Use the SolidCraft UI kit from a pinned git revision".
+(the same rev as the egui family above, #658). No source of the kit is copied
+into this repository (the navigation presets are: their own section below).
+Decision: `RECOMMENDED.md`, entry "#655 - Use the SolidCraft UI kit from a pinned git revision".
 
 Licence. At this rev the SolidCraft workspace `Cargo.toml` states
 `license = "MIT OR Apache-2.0"`, and each SolidCraft crate below takes it from
@@ -650,6 +661,57 @@ DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
+
+## SolidCraft navigation presets (crates/ui/src/nav_preset.rs, crates/ui/src/egui_app/settings_navigation.rs)
+
+Source copied and adapted from SolidCraft
+(https://github.com/tangency-labs/solidcraft), not a dependency:
+
+- `crates/ui-egui/src/prefs.rs`: `NavButton`, `NavKeys`, `NavBinding`,
+  `bind`, `NavPreset`, `NavPreset::mode`, `nav_preset`, and the Fusion,
+  Onshape, SolidWorks, Creo, Inventor, Blender and Tinkercad rows of
+  `NAV_PRESETS`;
+- `crates/ui-egui/src/prefs/navigation.rs`: `mapping_rows` and the shape of
+  the preferences page.
+
+The commit that was read at the time of the port was not recorded. The
+parts above were compared with rev feb7a6ceaafe7c436fd439ac3932cfeb60b3b636
+(the rev of the UI kit above), which has them.
+
+Changes: CamCraft's own mapping is added as the default preset; the
+presets with two-button chords or Alt+left drags, the per-button overrides
+and the middle double-click settings are left out; SolidWorks has no
+right-drag orbit; the left-drag flag and the viewport hint line are new; the
+help and legend texts are edited.
+
+Licence. SolidCraft's code is `MIT OR Apache-2.0`, at the user's option;
+CamCraft takes these parts under MIT. No SolidCraft brand material (name,
+logo, app icon, icon artwork) is used. The product names name the mouse
+mapping that a preset follows and are trademarks of their owners.
+
+MIT (verbatim):
+
+    MIT License
+
+    Copyright (c) 2026 SolidCraft contributors
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
 
 ## CamCraft logotype (assets/logo/)
 

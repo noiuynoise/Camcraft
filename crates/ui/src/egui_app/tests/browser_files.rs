@@ -255,6 +255,7 @@ fn faced_state() -> State {
     let loc = Location { pos: Point3::ZERO, rot: IDENTITY_Q };
     let tool = camcraft_app::tools::catalog().into_iter().find(|(n, _)| *n == "EM-0400-2FL").map(|(_, t)| t).expect("catalog entry");
     let params = OpParams::Face {
+        floor_stock: 0.0,
         holes: Default::default(),
         tilt: None,
         stepover: 3.0,

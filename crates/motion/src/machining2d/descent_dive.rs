@@ -27,7 +27,7 @@ use super::levels::{Cert, Motion};
 /// under the retract plane, then the feed. A zero plunge height feeds
 /// the whole way, as every pre-M11.3 path did.
 pub(super) fn feed_down(b: &mut PathBuilder, xy: Point2, z: f64, mat_top: f64, m: &Motion, feed: f64) {
-    feed_down_over(b, xy, z, mat_top, m, feed, true);
+    feed_down_over(b, xy, z, mat_top, m, feed, m.over_stock(xy));
 }
 
 /// [`feed_down`] with an explicit `over_stock` signal (#5438): callers that
@@ -87,7 +87,10 @@ pub(super) fn link_at_depth(
         // A second dive into solid refuses a tool that is not
         // centre-cutting, by the one plunge law.
         let cc = m.links.approach.center_cutting;
-        plunge_law::guard(b, cc, m.tool_r(), e, z, mat_top, "the second dive at the pass start");
+        let over_stock = m.over_stock(e);
+        if over_stock {
+            plunge_law::guard(b, cc, m.tool_r(), e, z, mat_top, "the second dive at the pass start");
+        }
         b.note(format!(
             "entry: a second dive at the pass start ({:.3}, {:.3}) - the link from the entry at ({:.3}, {:.3}) \
              is not proved clear at depth",
@@ -95,7 +98,7 @@ pub(super) fn link_at_depth(
         ));
         crate::fed_retract::lift_approach(b, m.hop_z, mat_top, m.hop_z, &m.links.approach);
         b.push(MoveKind::Rapid, Point3::new(e.x, e.y, m.hop_z), None);
-        feed_down(b, e, z, mat_top, m, m.links.approach.plunge(m.plunge_feed));
+        feed_down_over(b, e, z, mat_top, m, m.links.approach.plunge(m.plunge_feed), over_stock);
     }
 }
 
@@ -192,7 +195,7 @@ pub(super) fn helix_cross_fallback(b: &mut PathBuilder, l: &Lvl, e: Point2, z: f
         b.note_once("entry: the helix crosses an earlier cut - ramp along the pass instead");
         return push(b, &r, l, z, safe_tz, m);
     }
-    if !m.links.approach.center_cutting {
+    if !m.links.approach.center_cutting && m.over_stock(dive_point(l, e, m).unwrap_or(e)) {
         b.note_once(&format!("{CENTER_CUT_REFUSAL} - any helix or ramp crosses an earlier cut at Z {z:.3}"));
         return Vec::new();
     }

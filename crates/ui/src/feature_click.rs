@@ -209,6 +209,16 @@ fn drafts_collecting(state: &State) -> bool {
         || crate::origin_pick::collecting(state)
 }
 
+/// The feature a click named, or `None` with the body-only words on the
+/// status line (#6366). Only a degenerate facet has no name
+/// (`WeldedFace::sel`), so tests call this arm directly.
+pub(crate) fn named_or_body_only(state: &mut State, entity: &str, sel: Option<FeatureSel>, noun: &str) -> Option<FeatureSel> {
+    if sel.is_none() {
+        *state.status = crate::pick_words::body_only(entity, noun);
+    }
+    sel
+}
+
 /// A Face/Edge/Vertex click: resolve it by the one rule, then hand it to
 /// whoever collects - in main's order: a fixture locate draft, the
 /// three-points plane, a #701 WCS role draft, an axis or plane row, the
@@ -255,8 +265,7 @@ pub(crate) fn click(state: &mut State, p: [f32; 2], mods: Mods) {
         crate::hole_pick::take(state, &found);
         return;
     }
-    let Some(feature) = sel else {
-        *state.status = format!("the pick on '{}' names no feature - try beside it", found.entity);
+    let Some(feature) = named_or_body_only(state, &found.entity, sel, ask.noun()) else {
         return;
     };
     let pick = GeoSel { entity: found.entity, feature };
@@ -314,6 +323,7 @@ pub(crate) fn click(state: &mut State, p: [f32; 2], mods: Mods) {
             crate::edge_pick::queue_edge_pick(state, pick, mods)
         }
         (_, true) => queue_boundary_pick(state, pick, mods),
+        _ if mods.command && !mods.double => crate::geo_pick_toggle::toggle_feature_pick(state, pick),
         _ => queue_feature_pick_as(state, pick, append, mods.double),
     }
 }

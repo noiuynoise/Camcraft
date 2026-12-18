@@ -22,6 +22,11 @@ pub enum Warning {
     /// whether the offended material is the part/an island (never to be
     /// cut) rather than stock the op simply has not cleared yet.
     ShankHit { at: usize, part: bool },
+    /// #5645: move `at` was read by the enclosing column because the
+    /// tool axis is no direction, so the cylinder could not be judged.
+    /// `over_mm` is how far that column may stand past the cylinder.
+    /// It holds the post: an unreadable pose fails closed.
+    ShankEnclosure { at: usize, part: bool, over_mm: f64 },
     /// The assembly swept through material DURING a turn (M5.1 stage
     /// G): the move commands a new pose, and somewhere in the swing -
     /// with the table partway along and the head partway round, in
@@ -95,6 +100,12 @@ pub enum Warning {
     /// Zero cells and claims mark the bull-nose sweep, which measures no
     /// rest. Reported at the first cutting move; holds the post.
     RestUnjudged { at: usize, cells: usize, claims: usize },
+    /// A flat or bull-nose Waterline leaves `mm` (worst) where its cutter
+    /// cannot form the model - a corner tighter than the cutter (#1531):
+    /// posed to touch the point, the cutter would enter the model. Measured
+    /// against this operation's own cuts, at the cutting move nearest it.
+    /// Holds the post.
+    RestUnformed { at: usize, mm: f64 },
     /// A 3-D finish's spacing left a scallop past tolerance (M13.9,
     /// the ridge flank law): `mm` standing outside every ball at a
     /// point the pass flanked, against the `gate_mm` the scan holds
@@ -202,6 +213,10 @@ pub enum Warning {
     /// gouge): shown on the operation and status line; does not hold the
     /// post.
     EngagementExceeded { at: usize, measured_deg: f64, limit_deg: f64 },
+    /// #3696: a 2D Adaptive rest pass held back `area_mm2` of rest
+    /// material near move `at` where no pass held the optimal load.
+    /// Advisory: a finishing pass takes it; does not hold the post.
+    RestMaterialLeft { at: usize, area_mm2: f64 },
 }
 
 impl Warning {
@@ -223,7 +238,8 @@ impl Warning {
                 | Warning::EntryStandIn { .. }
                 | Warning::PlungeIntoStock { .. }
                 | Warning::StandInDive { .. }
-                | Warning::EngagementExceeded { .. })
+                | Warning::EngagementExceeded { .. }
+                | Warning::RestMaterialLeft { .. })
     }
 
     /// The envelope report's unjudged hidden half, as the warning that

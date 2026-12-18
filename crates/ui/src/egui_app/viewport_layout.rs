@@ -13,9 +13,10 @@
 #[cfg(test)]
 use super::viewport_bar::bar_rect;
 
-/// The hint line the shell paints under the Display pill (#5231). Its text
-/// lives here so the layout and the tests measure the same string the shell
-/// draws.
+/// The hint line the shell paints under the Display pill (#5231) with the
+/// default mouse preset, as the tests pin it. The shell passes the chosen
+/// preset's `NavPreset::hint_line`.
+#[cfg(test)]
 pub(crate) const LEGEND: &str =
     "Mouse: left pick/orbit · middle orbit · right pan · wheel zoom · F fit";
 /// The line while the native input layer has active touch points.
@@ -149,20 +150,21 @@ pub(crate) fn furniture(
     cube: Option<egui::Rect>,
     small: &egui::FontId,
 ) -> Furniture {
-    furniture_with_bar(ctx, pane, has_model, cube, small, bar_rect(pane))
+    furniture_with_bar(ctx, pane, LEGEND, has_model, cube, small, bar_rect(pane))
 }
 
 #[must_use]
 pub(crate) fn furniture_with_bar(
     ctx: &egui::Context,
     pane: egui::Rect,
+    legend: &str,
     has_model: bool,
     cube: Option<egui::Rect>,
     small: &egui::FontId,
     bar: egui::Rect,
 ) -> Furniture {
     let wrap = wrap_width(pane);
-    let legend_text = galley(ctx, LEGEND, small.clone(), wrap);
+    let legend_text = galley(ctx, legend, small.clone(), wrap);
     let empty_text = (!has_model).then(|| galley(ctx, EMPTY_LINE, empty_font(small), wrap));
     let placed = place_with_bar(
         pane,
@@ -265,7 +267,7 @@ mod tests {
         let pane = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(700.0, 600.0));
         let cube = viewport_hud::Hud::with_controls(pane, true).map(|hud| hud.compass);
         let expanded = super::super::viewport_bar::panel_rect(pane, true);
-        let f = furniture_with_bar(&ctx, pane, false, cube, &font, expanded);
+        let f = furniture_with_bar(&ctx, pane, LEGEND, false, cube, &font, expanded);
         if let Some(r) = f.placed.legend {
             assert!(!r.intersects(expanded), "legend {r:?} clears expanded bar {expanded:?}");
         }

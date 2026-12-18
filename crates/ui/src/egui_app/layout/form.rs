@@ -30,7 +30,7 @@
 //! property grid is the generic pattern of desktop property inspectors.
 //! No vendor material, strings or layouts copied.
 
-use egui::{Label, Response, RichText, TextEdit, Ui, Vec2};
+use egui::{Label, Response, RichText, Ui, Vec2};
 
 use super::kit_row::{self, label_floor, label_gap, label_width};
 use super::row_name::name_by_row;
@@ -92,12 +92,14 @@ fn searched_row<R>(ui: &mut Ui, label: &str, tip: Option<&str>, add: impl FnOnce
     out
 }
 
-/// A property row whose control is a single-line text field, named by the
-/// row's label (#1119). `width` sizes the field; the label keeps its cell.
+/// A property row whose control is the kit's single-line text field
+/// (#5962 slice 2), named by the row's label (#1119). The field fills the
+/// row's control column, as the kit's fields do; `width` is its width only
+/// where no kit row gives a column. `id_salt` keeps its identity.
 pub fn text_row(ui: &mut Ui, label: &str, text: &mut String, id_salt: &str, width: f32) -> Response {
     prop_row(ui, label, |ui| {
-        let r = ui.add(TextEdit::singleline(text).id_salt(id_salt).desired_width(width));
-        super::kit_bevel(ui, &r);
+        let size = Vec2::new(super::field_width(ui, width), solidcraft_ui_kit::row_height());
+        let r = ui.push_id(id_salt, |ui| ui.allocate_ui(size, |ui| solidcraft_ui_kit::text_field_reserving(ui, text, "", 0.0).1).inner).inner;
         name_by_row(ui, r)
     })
 }
@@ -214,6 +216,32 @@ pub fn group_tip<R>(
     group_inner(ui, title, enabled, true, Some(switch_tip), add)
 }
 
+/// The egui id of the group `title` in this ui: the one place that names it,
+/// so a page that reads or sets a group's fold state cannot drift from it.
+#[must_use]
+pub fn group_id(ui: &Ui, title: &str) -> egui::Id {
+    ui.make_persistent_id(("camcraft.group", title))
+}
+
+/// Whether the group `title` of this ui shows its body now: its fold is
+/// open (the state [`group`] keeps; `default_open` is the group's first-frame
+/// state) and, with a header switch, `switch_on`. A page reads it to put a
+/// one-line summary under a closed group (#6369).
+#[must_use]
+pub fn group_body_shown(ui: &Ui, title: &str, switch_on: bool, default_open: bool) -> bool {
+    switch_on && fold_open(ui.ctx(), group_id(ui, title), default_open)
+}
+
+/// The fold of the group under `id`, the one reader of it: the kit
+/// section's bool first (#5962), then the old heading's egui collapsing
+/// state, then `default_open`.
+#[must_use]
+pub fn fold_open(ctx: &egui::Context, id: egui::Id, default_open: bool) -> bool {
+    ctx.data_mut(|d| d.get_persisted::<bool>(id))
+        .or_else(|| egui::collapsing_header::CollapsingState::load(ctx, id).map(|s| s.is_open()))
+        .unwrap_or(default_open)
+}
+
 fn group_inner<R>(
     ui: &mut Ui,
     title: &str,
@@ -222,7 +250,26 @@ fn group_inner<R>(
     switch_tip: Option<&str>,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> GroupOut<R> {
-    let id = ui.make_persistent_id(("camcraft.group", title));
+    let id = group_id(ui, title);
+    // #5962: a group without a header switch is the kit's section. The kit
+    // has no header checkbox yet, so a switched group keeps the drawing
+    // below (a gap to propose to SolidCraft). Where the kit's semibold face
+    // is not bound (a context without the theme's fonts), the heading below
+    // draws instead: egui paints no glyphs for a family with no faces.
+    let semibold = egui::FontFamily::Name(solidcraft_ui_kit::type_face::SEMIBOLD_FAMILY.into());
+    let kit_faces = ui.ctx().fonts(|f| f.definitions().families.get(&semibold).is_some_and(|v| !v.is_empty()));
+    if enabled.is_none() && kit_faces {
+        // The kit keeps the fold as a bool under the same key; the fold the
+        // old heading stored carries over once.
+        let ctx = ui.ctx().clone();
+        if ctx.data_mut(|d| d.get_persisted::<bool>(id)).is_none() {
+            let open = fold_open(&ctx, id, default_open);
+            ctx.data_mut(|d| d.insert_persisted(id, open));
+        }
+        let inner = solidcraft_ui_kit::section_with_key(ui, id, title, default_open, |ui| super::field_ring::in_group(ui, id, add));
+        ui.add_space(GROUP_GAP);
+        return GroupOut { toggled: false, inner };
+    }
     let state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
     let mut toggled = false;
     let mut on = true;
@@ -264,7 +311,7 @@ fn group_inner<R>(
 pub fn value_with_unit(ui: &mut Ui, v: &mut f64, unit: &str, speed: f64) -> Response {
     use super::super::fields::numeric;
     let suffix = if unit.is_empty() { String::new() } else { format!(" {unit}") };
-    let size = Vec2::new(CTRL_W, ui.spacing().interact_size.y);
+    let size = Vec2::new(super::field_width(ui, CTRL_W), ui.spacing().interact_size.y);
     let field = numeric::Field { suffix: &suffix, size: Some(size), ..numeric::Field::new(speed) };
     let r = numeric::add(ui, v, numeric::UNBOUNDED, field);
     name_by_row(ui, r)

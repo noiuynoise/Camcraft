@@ -197,10 +197,23 @@ A desktop model import from a file records a link to that source file.
 When that file changes, CamCraft imports it again through the normal
 import command. This keeps the model
 identity and makes dependent toolpaths stale. Regenerate and verify the
-job after a source change. Nothing generates or posts automatically.
+job after a source change. By default, nothing generates or posts
+automatically.
 The import is one undo step. Undo keeps the old model until the file
 changes again. A missing or unreadable file keeps the model and reports
 the problem on the status line.
+
+To make the toolpaths follow without a click, turn on **Regenerate
+toolpaths when a linked model changes** on the **Tools and import** page
+of **Settings**. It is off by default. When it is on, CamCraft waits until
+the file has not changed for about a second, imports it again, and then
+regenerates the operations that the change made Stale, as **Regenerate all
+stale** does. An operation that was Stale before the change is left for
+you. An operation that cannot be regenerated keeps its old toolpath, stays
+Stale and is named on the status line. Nothing is posted or saved. The
+regeneration is its own undo step after the import. If the file changes
+while a regeneration runs, CamCraft lets it finish and then imports the
+file and regenerates again.
 
 A model from a SolidCraft `.sc` file keeps its picks across such a
 re-import where it can. A face or patch pick follows the face with the
