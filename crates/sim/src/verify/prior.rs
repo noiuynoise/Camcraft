@@ -1,6 +1,7 @@
 //! Issue #96 review: law (d)'s vertical dives read the stock the setup's earlier operations left standing (the re-machining rest grid), not only the raw block - our own reading of the shop rule "never traverse through uncut stock" on the dexel model; no vendor material consulted.
 
 use super::reach_points::{reach_points, reach_step};
+use super::thin_stock::GRAZE;
 use super::types::{VerifyContext, Warning};
 use super::upright::is_upright;
 
@@ -76,6 +77,27 @@ pub fn acquit_plunge_by_prior(path: &Toolpath, prior: &Columns<'_>, tool_r: f64,
             Some(top) => (top - m.to.z).partial_cmp(&(limit_mm + z_tol)).is_none_or(|o| o.is_gt()),
             None => true,
         }
+    });
+}
+
+/// `warns` without the convictions of law (d5), the plunge of a tool that
+/// is not centre-cutting (V2), over stock the program ahead of this
+/// operation already took away. The law judges the plunge against this
+/// path's own cuts and the raw stock top; `top` - the highest material the
+/// program ahead left under the tool's full disc at a point, `None` where it
+/// cannot be read - is a third term of that min, held to the law's own graze
+/// ([`GRAZE`]). An unreadable prior, a NaN and every other move keep the
+/// conviction.
+pub fn acquit_centre_cut_by_prior(path: &Toolpath, top: impl Fn(Point2) -> Option<f64>, z_tol: f64, warns: &mut Vec<Warning>) {
+    warns.retain(|w| {
+        let Warning::CenterCutPlunge { at } = *w else { return true };
+        let Some(m) = path.moves.get(at) else { return true };
+        let (dx, dy) = (m.to.x - m.from.x, m.to.y - m.from.y);
+        let axial = m.kind != MoveKind::Rapid && m.arc.is_none() && dx * dx + dy * dy <= z_tol * z_tol && m.to.z < m.from.z;
+        if !axial {
+            return true; // not the axial plunge: keep the word
+        }
+        top(Point2::new(m.to.x, m.to.y)).is_none_or(|t| (t - m.to.z).partial_cmp(&GRAZE).is_none_or(|o| o.is_gt()))
     });
 }
 

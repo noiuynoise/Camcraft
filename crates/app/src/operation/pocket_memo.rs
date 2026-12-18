@@ -22,14 +22,14 @@ const CAP: usize = 4;
 
 /// A kept answer: the region, or a refusal by its words.
 #[derive(Clone)]
-enum Answer {
+pub(super) enum Answer {
     Region(Region),
     Invalid(String),
     Empty(String),
 }
 
 impl Answer {
-    fn of(r: &Result<Region, GenError>) -> Option<Self> {
+    pub(super) fn of(r: Result<&Region, &GenError>) -> Option<Self> {
         match r {
             Ok(region) => Some(Self::Region(region.clone())),
             Err(GenError::Invalid(m)) => Some(Self::Invalid(m.clone())),
@@ -38,7 +38,7 @@ impl Answer {
         }
     }
 
-    fn into_result(self) -> Result<Region, GenError> {
+    pub(super) fn into_result(self) -> Result<Region, GenError> {
         match self {
             Self::Region(r) => Ok(r),
             Self::Invalid(m) => Err(GenError::Invalid(m)),
@@ -84,7 +84,7 @@ pub(super) fn pocket_region_memo(
     SLICES.with(|n| n.set(n.get().saturating_add(1)));
     let key = loops.clone();
     let result = pocket_region_on_part(loops, part, planes, unit);
-    if let Some(answer) = Answer::of(&result) {
+    if let Some(answer) = Answer::of(result.as_ref()) {
         MEMO.with(|m| {
             let mut m = m.borrow_mut();
             if m.len() >= CAP {

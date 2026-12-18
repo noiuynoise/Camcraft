@@ -23,6 +23,7 @@
 extern crate self as camcraft_motion;
 
 pub mod stock_top_frame;
+pub mod adaptive_tune;
 pub mod approach;
 // #4719: fed vertical retract out of a cut level for 2D Pocket.
 pub mod fed_retract;

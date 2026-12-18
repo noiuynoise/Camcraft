@@ -44,7 +44,7 @@ fn level() -> (Region, Region) {
 }
 
 fn spec(at: Point2) -> AdaptiveSpec {
-    AdaptiveSpec { r: R, load: DEFAULT_OPTIMAL_LOAD, tol: PLAN_TOL, climb: true, seed: at, start: at, bore: 0.0, helix_r: 0.0, smooth: 0.5 * R }
+    AdaptiveSpec { r: R, load: DEFAULT_OPTIMAL_LOAD, tol: PLAN_TOL, climb: true, seed: at, start: at, bore: 0.0, helix_r: 0.0, smooth: 0.5 * R, tune: crate::adaptive_tune::AdaptiveTune::NONE }
 }
 
 fn material(center: &Region) -> Region {

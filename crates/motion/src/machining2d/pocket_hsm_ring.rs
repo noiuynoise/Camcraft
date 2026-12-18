@@ -129,7 +129,7 @@ fn an_air_plan_over_the_load_bound_is_refused_by_name() {
     let r = 5.0;
     let Ok(reach) = ring.offset(r) else { panic!("reach") };
     let at = Point2::new(0.0, 0.0);
-    let tight = AdaptiveSpec { r, load: DEFAULT_OPTIMAL_LOAD, tol: -0.3, climb: true, seed: at, start: at, bore: 0.0, helix_r: 0.0, smooth: 0.5 * r };
+    let tight = AdaptiveSpec { r, load: DEFAULT_OPTIMAL_LOAD, tol: -0.3, climb: true, seed: at, start: at, bore: 0.0, helix_r: 0.0, smooth: 0.5 * r, tune: crate::adaptive_tune::AdaptiveTune::NONE };
     let Ok(Some(Err(why))) = air_plan(&reach, ring, &tight, Some(&stock())) else { panic!("an overloaded air plan must be refused") };
     assert!(why.contains("over the") && why.contains("optimal load"), "{why}");
     let ok = AdaptiveSpec { tol: PLAN_TOL, ..tight };
@@ -146,7 +146,7 @@ fn probe_air_slack() {
     let Ok(reach) = ring.offset(5.0) else { panic!("reach") };
     let Ok(mat) = reach.intersect(&stock()) else { panic!("mat") };
     let at = Point2::new(0.0, 0.0);
-    let s = AdaptiveSpec { r: 5.0, load: DEFAULT_OPTIMAL_LOAD, tol: PLAN_TOL, climb: true, seed: at, start: at, bore: 0.0, helix_r: 0.0, smooth: 2.5 };
+    let s = AdaptiveSpec { r: 5.0, load: DEFAULT_OPTIMAL_LOAD, tol: PLAN_TOL, climb: true, seed: at, start: at, bore: 0.0, helix_r: 0.0, smooth: 2.5, tune: crate::adaptive_tune::AdaptiveTune::NONE };
     let Ok(Some(p)) = super::super::adaptive::plan_from_air(&mat, &stock(), ring, &s) else { panic!("air") };
     eprintln!("worst {:.6} at {:?}, ends {:.6}, slack {:.9} deg, over {:?}, hops {}", p.worst.0, p.worst.1, p.ends.0, p.slack_deg, p.over, p.plan.travel.hops);
 }

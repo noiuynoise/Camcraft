@@ -609,6 +609,13 @@ pub enum CommandKind {
         name: String,
         items: Vec<GeoSel>,
     },
+    /// The machined side of the picks of a 2D Adaptive (the Geometry tab's
+    /// Inside / Outside toggle); `items` is the pick list as it stands.
+    SetLoopSides {
+        name: String,
+        items: Vec<GeoSel>,
+        sides: Vec<camcraft_app::operation::LoopSideRow>,
+    },
     /// The second click of a double-click (#5890): undo the pick step the
     /// first click made, then set the list, so the pair is one undo step.
     ReplaceOperationGeometry {
@@ -1170,6 +1177,8 @@ pub struct OpUi {
     pub start_exit_pick: Option<crate::start_exit_pick::StartExitRole>,
     /// #6098: the Geometry tab's hole pick is armed.
     pub hole_pick: bool,
+    /// The Geometry tab's stock contour pick of a 2D Adaptive is armed.
+    pub stock_pick: bool,
 }
 
 impl Default for OpUi {
@@ -1183,6 +1192,7 @@ impl Default for OpUi {
             area: AreaControls::default(),
             start_exit_pick: None,
             hole_pick: false,
+            stock_pick: false,
             // A facing pass over a small billet, in references: 25 above
             // the stock top, skimming the stock top itself. `retype`
             // carries this clearance into every kind, so the draft
@@ -1229,6 +1239,7 @@ impl OpUi {
             area: op.area.clone(),
             start_exit_pick: None,
             hole_pick: false,
+            stock_pick: false,
         }
     }
 
@@ -3373,6 +3384,7 @@ impl State {
         self.boundary_view.shown = false;
         self.op_ui.start_exit_pick = None;
         self.op_ui.hole_pick = false;
+        self.op_ui.stock_pick = false;
         self.rename_draft = None;
         self.close_model_group_editors();
     }
@@ -4147,6 +4159,7 @@ impl State {
                 }
             }
             CommandKind::SetOperationGeometry { name, items } => self.set_geometry(&name, items, false),
+            CommandKind::SetLoopSides { name, items, sides } => self.set_loop_sides(&name, items, sides),
             CommandKind::ReplaceOperationGeometry { name, items } => self.set_geometry(&name, items, true),
             CommandKind::DeleteOperation(name) => match DeleteOperation::new(&self.world, &name) {
                 Ok(command) => {

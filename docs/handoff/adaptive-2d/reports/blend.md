@@ -1,0 +1,12 @@
+# blend: passes first, loops where passes stop, repeat (design, 2026-12-14)
+1. One strategy for both methods. Switch: `LOOPS_UNDER_SPIRAL` in zones/blend.rs (false = loops only with method Trochoidal). `Ask.loops` then only carries the loop width.
+2. The map stays, but its width test only says WHERE a lane's line can run (a pass at front radius F holds step x (F-R)/F, so 1.5 D wide = a third of the step: the same number as the fit test below). Order comes from the rounds, not the map. No neck in the map = today's code path, byte for byte.
+3. Round: (a) each zone with an open side, most open first: passes in FIT mode; (b) no zone takes a fitting pass: the necks that touch cleared floor get a lane; (c) repeat. After the rounds: each zone once more without the fit limit (crumbs), then the corner passes (DH).
+4. A pass FITS when it holds the load at a fillet of 0.5 R or more and a depth of a third of the step or more. In FIT mode `clear` holds no spot, refuses nothing, and returns "no pass fits"; the stock stays for the loops.
+5. Lane line: the medial line of the neck, traced on at both ends along the widest clearance. Band at each place = the clearance there (the largest disc that fits between the walls), so the loop width follows the walls.
+6. Lane start: the nearest place on the line where the whole disc plus the tool stands in cleared floor; loops that cut nothing are not walked, so the first loop is at the real front.
+7. Lane end: past the neck the discs widen with the walls. From a band of 0.5 R on, each loop first asks if a pass fits in the zone ahead; if so the lane ends there and the next round takes over. Else it ends where the line ends or where no advance holds (named).
+8. Loop: the part of the disc ahead, from wall contact to wall contact (medial axis transform: Elber, Cohen & Drake 2005, MATHSM), each at the largest advance that holds the load. Back on the floor through the crescent it cut, then along the wall to the next start.
+9. With a minimum radius: the same arcs (tangent to the walls, radius = band >= the minimum), each linked by the normal microlift link. A floor return would have to cross the front before it.
+10. Channel too narrow for the minimum radius: no loops, nothing moved out of `reach`; a note names both numbers of that channel. The leftover bound judges the rest as today.
+11. Termination: a round counts only if the standing area falls by > 0.05 mm2; each neck gets a lane at most once per front change; at most 2 x zones + 2 rounds. What no round reaches is refused by name as today.

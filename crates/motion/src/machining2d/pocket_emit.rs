@@ -102,7 +102,7 @@ pub(super) fn emit_pocket_passes(
             segs
         }
     };
-    let helix_r = room.as_ref().map_or(p.helix_radius, |e| e.helix_r);
+    let helix_r = room.as_ref().map_or(p.helix_radius, |e| e.restart_r.unwrap_or(e.helix_r));
     let motion = Motion::new(p.clearance_z, p.retract_z, p.feed, p.plunge_feed)
         .with_entry(p.entry, helix_r)
         .with_arc_radius(p.tool_diameter)
@@ -113,8 +113,12 @@ pub(super) fn emit_pocket_passes(
         .with_holes(holes)
         .with_solid_restart()
         .with_cleared_links(cleared_links)
+        .with_floor_links(strategy == PocketStrategy::Adaptive)
         .with_ring_links(ring_links)
-        .with_air(air);
+        .with_air(air)
+        .with_air_seat(room.as_ref().filter(|e| e.in_air).map(|e| (e.seed, e.helix_r)))
+        .with_seat_straight(room.as_ref().is_some_and(|e| e.in_air && e.restart_r.is_some()))
+        .with_vleads(room.as_ref().and_then(|e| e.vleads.clone()));
     let fitted: Option<Vec<Vec<Seg>>> = fit.map(|tol| passes.iter().map(|p| fit_pass(p, tol)).collect());
     // #1733: the corner arcs asked for. They round the walks as fitted
     // (a pass with no fit: its own chords).
@@ -158,7 +162,8 @@ pub(super) fn emit_pocket_passes(
                 Some(&Cert::Region(links_center)),
             )
         };
-        crate::fed_retract::lift_approach(b, p.clearance_z, last_mat_top, motion.hop_z, &p.links.approach);
+        super::vlead::level_exit(b, &motion);
+        super::move_role::away_lift(b, p.clearance_z, last_mat_top, motion.hop_z, &p.links.approach);
     };
     // #2240: enforce the crossing law on every arc-fitted pocket pass,
     // including Offset rings (used directly or as Adaptive's fallback) and

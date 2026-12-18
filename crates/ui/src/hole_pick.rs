@@ -52,8 +52,10 @@ pub(crate) fn apply(state: &mut State, picked: Picked) {
 /// so the next click picks the next hole.
 pub(crate) fn remirror(state: &mut State, name: &str, op: &camcraft_app::schema::Operation) {
     let armed = state.op_ui.hole_pick && state.op_ui.name == name;
+    let stock_armed = state.op_ui.stock_pick && state.op_ui.name == name;
     state.op_ui = OpUi::from_op(name, op);
     state.op_ui.hole_pick = armed;
+    state.op_ui.stock_pick = stock_armed;
 }
 
 /// Does this draft keep a hole list that a pick can edit?

@@ -133,16 +133,18 @@ pub(super) fn emit_cleanup(bld: &mut PathBuilder, chains: &[CleanChain], p: &Poc
     for ch in chains {
         let cur = bld.at();
         if (cur.z - hop).abs() > 1e-6 {
-            bld.push(MoveKind::Rapid, Point3::new(cur.x, cur.y, hop), None);
+            super::move_role::rapid(bld, Point3::new(cur.x, cur.y, hop));
         }
-        bld.push(MoveKind::Rapid, p3(ch.pts[0], hop), None);
-        bld.push(MoveKind::Rapid, p3(ch.pts[0], near), None);
-        bld.push(MoveKind::Feed, p3(ch.pts[0], z), Some(p.plunge_feed));
-        for &pt in ch.pts.iter().skip(1) {
-            bld.push(MoveKind::Feed, p3(pt, z), Some(p.feed));
-        }
+        super::move_role::rapid(bld, p3(ch.pts[0], hop));
+        super::move_role::rapid(bld, p3(ch.pts[0], near));
+        super::move_role::descent_feed(bld, p3(ch.pts[0], z), p.plunge_feed);
+        super::move_role::tagged(bld, crate::cl::MoveRole::Cut, |bld| {
+            for &pt in ch.pts.iter().skip(1) {
+                bld.push(MoveKind::Feed, p3(pt, z), Some(p.feed));
+            }
+        });
         let end = bld.at();
-        bld.push(MoveKind::Rapid, Point3::new(end.x, end.y, hop), None);
+        super::move_role::rapid(bld, Point3::new(end.x, end.y, hop));
     }
 }
 

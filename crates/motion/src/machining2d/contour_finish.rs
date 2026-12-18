@@ -261,6 +261,11 @@ pub(super) fn append_band(path: &mut Toolpath, mut next: Toolpath, clearance_z: 
         c.last = c.last.saturating_add(base);
         path.comps.push(c);
     }
+    for mut r in next.roles {
+        r.first = r.first.saturating_add(base);
+        r.last = r.last.saturating_add(base);
+        path.roles.push(r);
+    }
     for n in next.notes {
         if !path.notes.contains(&n) {
             path.notes.push(n);

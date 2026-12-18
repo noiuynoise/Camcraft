@@ -16,7 +16,7 @@ use super::material::{GOUGE_TOL, Z_TOL};
 /// it is no proof of air (#6260). No sure grid: the convictions stand.
 /// Cut only when one of these laws convicted: the simulation is the
 /// costly half, and a clean path needs no second word.
-pub(super) fn acquit_dives(path: &Toolpath, prior: &mut PriorCell, tool_r: f64, warns: &mut Vec<Warning>) {
+fn acquit_dives(path: &Toolpath, prior: &mut PriorCell, tool_r: f64, warns: &mut Vec<Warning>) {
     if !warns.iter().any(|w| matches!(w, Warning::RapidInStock { .. } | Warning::PlungeTooDeep { .. })) {
         return;
     }
@@ -24,6 +24,27 @@ pub(super) fn acquit_dives(path: &Toolpath, prior: &mut PriorCell, tool_r: f64, 
     let prior = Columns::of_grid(dex);
     verify::acquit_by_prior(path, &prior, tool_r, Z_TOL, warns);
     verify::acquit_plunge_by_prior(path, &prior, tool_r, Z_TOL, warns);
+}
+
+/// [`acquit_dives`] and [`acquit_centre_cut`]: every descent over ground the
+/// program ahead opened.
+pub(super) fn acquit_descents(path: &Toolpath, prior: &mut PriorCell, tool_r: f64, thin: bool, warns: &mut Vec<Warning>) {
+    acquit_dives(path, prior, tool_r, warns);
+    acquit_centre_cut(path, prior, tool_r, thin, warns);
+}
+
+/// Law V2 (`CenterCutPlunge`) judges a plunge against the raw block and this
+/// path's own cuts; the hole it goes down may be one the program ahead made,
+/// read on what that program SURELY cut (#6260).
+/// `thin`: law (d4) read stock here that no column grid holds, under the
+/// same warning, so nothing is acquitted.
+fn acquit_centre_cut(path: &Toolpath, prior: &mut PriorCell, tool_r: f64, thin: bool, warns: &mut Vec<Warning>) {
+    if thin || !warns.iter().any(|w| matches!(w, Warning::CenterCutPlunge { .. })) {
+        return;
+    }
+    let Some(dex) = prior.sure() else { return };
+    let cols = Columns::of_grid(dex);
+    verify::acquit_centre_cut_by_prior(path, |q| verify::prior_surface(&cols, q, tool_r), Z_TOL, warns);
 }
 
 /// #1444: an undercut's Z-move and neck convictions re-read against

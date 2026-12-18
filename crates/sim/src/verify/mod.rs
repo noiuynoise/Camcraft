@@ -195,6 +195,9 @@ mod engine;
 mod entry_advice;
 mod excess;
 mod fine_bore;
+mod air_descent;
+mod feed_link;
+mod lead_load;
 mod finish;
 mod first_traverse;
 mod first_traverse_posed;
@@ -276,6 +279,7 @@ mod undercut;
 // #3679: the feed plunge depth law (d3).
 mod plunge_depth;
 // #5681: law (d4), descents into thin stock the prism footprint misses.
+mod centre_cut;
 mod thin_stock;
 pub use thin_stock::ThinStock;
 mod upright;
@@ -291,15 +295,16 @@ pub use first_traverse_posed::{first_traverse_low_posed, posed_top, PosedTurn, P
 pub use live_traverse::{live_first_traverse, LiveHit, LiveSolids, LiveStart, LiveUnjudged};
 pub use nc_rapids::{StockRapidSection, simulate_and_check_rapids};
 pub use entry_advice::{AdvisedEntry, entry_advice};
-pub use types::{FallbackCause, FixturePart, Mode, VerifyContext, Warning};
+pub use feed_link::LINK_SIDE_FILM;
+pub use types::{FallbackCause, FixturePart, LeadLaw, Mode, VerifyContext, Warning};
 #[doc(hidden)]
-pub use crossing::{crossed_pairs, crossed_pairs_all};
+pub use crossing::{crossed_pairs, crossed_pairs_all, crossed_pairs_all_lead, crossed_pairs_lead};
 pub use laws::CROSSING_TOUCH;
 pub use engine::{verify, verify_bodies, verify_bodies_with_prior};
 pub use flute_reach::{flute_note, flute_reach};
 pub use thread_bore::{CHORD_CREDIT, ThreadBore};
 pub use air::cuts_no_material;
-pub use prior::{acquit_by_prior, acquit_plunge_by_prior, prior_material_top, prior_surface};
+pub use prior::{acquit_by_prior, acquit_centre_cut_by_prior, acquit_plunge_by_prior, prior_material_top, prior_surface};
 pub use undercut::acquit_undercut_by_prior;
 pub use prior_traverse::{acquit_traverses_by_prior, Traverse};
 pub use prior_leave::{convict_rapids_through_leave, is_vertical_rapid, part_top_in_disc, LeaveLaw, FEED_NEAR, LEAVE_TOL, VERTICAL_TOL};

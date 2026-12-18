@@ -96,6 +96,19 @@ impl Raster {
         self.wall = std::rc::Rc::new(self.wall.iter().zip(&a).map(|(&w, &o)| w && !o).collect());
     }
 
+    /// The cells inside `wall` that hold no stock read wall (#5568: a
+    /// route's walls widened by a margin).
+    pub(super) fn close(&mut self, wall: &Region) {
+        let a = self.fill(wall);
+        self.wall = std::rc::Rc::new(self.wall.iter().zip(&a).zip(&self.cells).map(|((&w, &c), &s)| w || (c && !s)).collect());
+    }
+
+    /// The free cells `i` with `shut(i, center)` read wall (a routing map's).
+    pub(super) fn shut(&mut self, shut: impl Fn(usize, Point2) -> bool) {
+        let wall = (0..self.cells.len()).map(|i| self.blocked(i) || shut(i, self.center(i))).collect();
+        self.wall = std::rc::Rc::new(wall);
+    }
+
     /// What the rim sample at `p` stands in (off the grid: wall).
     #[inline]
     fn rim(&self, p: Point2) -> crate::quality::Rim {
@@ -219,6 +232,12 @@ impl Raster {
         self.cells.len() != other.cells.len() || self.cells.iter().zip(&other.cells).any(|(&a, &b)| a && !b)
     }
 
+    /// The centres of the material cells standing (a test's picture).
+    #[cfg(test)]
+    pub(super) fn standing_at(&self) -> Vec<Point2> {
+        self.cells.iter().enumerate().filter(|c| *c.1).map(|c| self.center(c.0)).collect()
+    }
+
     /// Material cells standing (the progress yardstick of a round).
     pub(super) fn standing(&self) -> usize {
         self.cells.iter().filter(|&&c| c).count()
@@ -306,7 +325,7 @@ impl Raster {
 /// The x-interval of the capsule `{q : dist(q, ab) <= r}` on the line
 /// `y`: the union of the two end discs' chords and the band's, which is
 /// one interval because the capsule is convex.
-fn capsule_row(a: Point2, b: Point2, r: f64, y: f64) -> Option<(f64, f64)> {
+pub(super) fn capsule_row(a: Point2, b: Point2, r: f64, y: f64) -> Option<(f64, f64)> {
     let mut lo = f64::INFINITY;
     let mut hi = f64::NEG_INFINITY;
     for c in [a, b] {

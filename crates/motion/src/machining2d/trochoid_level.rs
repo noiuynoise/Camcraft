@@ -3,11 +3,12 @@
 //! loops. Moved out of `trochoid_slot` (#2004, the 400-line law). Ours,
 //! no vendor material.
 
-use crate::cl::{MoveKind, PathBuilder, lattice};
+use crate::cl::{MoveKind, MoveRole, PathBuilder, lattice};
 use crate::geo2d::Point2;
 use crate::geometry::Point3;
 
 use super::face::GenError;
+use super::move_role::{descent_feed, rapid, tagged};
 use super::trochoid_bore::bore;
 use super::trochoid_loops::{El, Layout};
 use super::trochoid_slot::{TrochoidParams, TrochoidReturn};
@@ -21,10 +22,17 @@ pub(super) fn emit_level(b: &mut PathBuilder, lay: &Layout, p: &TrochoidParams, 
     bore(b, lay, p, z, from, open)?;
     let n = lay.pieces.len();
     for (i, pc) in lay.pieces.iter().enumerate() {
-        b.push(MoveKind::Feed, p3(pc.start, z), Some(p.feed));
+        // The way along the wall is a cut: it takes the cusp two loops leave
+        // there, and the engagement gauge (`quality::measure`) reads it with
+        // the arcs. So it is no `Lead`, which claims air or cleared floor.
+        tagged(b, MoveRole::Cut, |b| {
+            b.push(MoveKind::Feed, p3(pc.start, z), Some(p.feed))
+        });
         for el in &pc.cut {
             let El::Arc { center, to, ccw } = *el;
-            b.push_arc(MoveKind::Feed, p3(to, z), Some(p.feed), center, ccw);
+            tagged(b, MoveRole::Cut, |b| {
+                b.push_arc(MoveKind::Feed, p3(to, z), Some(p.feed), center, ccw)
+            });
         }
         if i + 1 == n {
             break;
@@ -33,20 +41,23 @@ pub(super) fn emit_level(b: &mut PathBuilder, lay: &Layout, p: &TrochoidParams, 
         match p.ret {
             TrochoidReturn::Microlift { height } => {
                 let zl = z + height;
-                b.push(MoveKind::Feed, p3(e, zl), Some(p.return_feed));
+                // The rise off the cut's end is a non-cutting move over cleared floor.
+                tagged(b, MoveRole::FloorLink, |b| b.push(MoveKind::Feed, p3(e, zl), Some(p.return_feed)));
                 for el in pc.retrace() {
                     let El::Arc { center, to, ccw } = el;
-                    b.push_arc(MoveKind::Feed, p3(to, zl), Some(p.return_feed), center, ccw);
+                    tagged(b, MoveRole::FloorLink, |b| {
+                        b.push_arc(MoveKind::Feed, p3(to, zl), Some(p.return_feed), center, ccw)
+                    });
                 }
-                b.push(MoveKind::Feed, p3(pc.start, z), Some(p.plunge_feed));
+                descent_feed(b, p3(pc.start, z), p.plunge_feed);
             }
             TrochoidReturn::Retract => {
                 let hop = if levels { p.retract_z.unwrap_or(p.clearance_z) } else { z + 0.5 };
                 let near = (z + crate::approach::DEFAULT_PLUNGE_HEIGHT).min(hop);
-                b.push(MoveKind::Rapid, p3(e, hop), None);
-                b.push(MoveKind::Rapid, p3(pc.start, hop), None);
-                b.push(MoveKind::Rapid, p3(pc.start, near), None);
-                b.push(MoveKind::Feed, p3(pc.start, z), Some(p.plunge_feed));
+                rapid(b, p3(e, hop));
+                rapid(b, p3(pc.start, hop));
+                rapid(b, p3(pc.start, near));
+                descent_feed(b, p3(pc.start, z), p.plunge_feed);
             }
         }
     }

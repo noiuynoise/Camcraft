@@ -37,7 +37,7 @@ pub struct ThinStock<'a> {
 }
 
 /// The stock depth (mm) a descent may graze before it is convicted.
-const GRAZE: f64 = 0.01;
+pub(super) const GRAZE: f64 = 0.01;
 /// A tiny fixed offset of each vertical line, off the mesh's edges and
 /// vertices, so the crossing count is read off faces only.
 const JITTER: (f64, f64) = (1.3e-7, 2.9e-7);
